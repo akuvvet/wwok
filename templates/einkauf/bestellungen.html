@@ -14,13 +14,19 @@
       <button type="submit">Anlegen</button>
     </form>
   </div>
-  <div class="scroll" style="margin-top:12px"><table>
+  <div data-ergebnis style="margin-top:12px">
+  <div class="belegliste{% if gewaehlt %} geteilt{% endif %}">
+  <div class="scroll"><table>
     <thead><tr><th>Nr.</th><th>Datum</th><th>Lieferant</th><th>aus Beleg</th><th class="zahl">Summe netto</th><th>Status{% status_legende "bestellung" %}</th></tr></thead>
-    <tbody>{% for b in bestellungen %}<tr><td><a href="{% url 'einkauf:bestellung' b.pk %}">{% if b.vorlaeufig %}Bestellung <span class="marke gesperrt" title="Nicht gespeichert: wird verworfen, wenn sie nicht mit „Speichern: abschließen &amp; Nummer vergeben“ gespeichert wird">nicht gespeichert</span>{% else %}{{ b.nummer }}{% endif %}</a></td><td>{{ b.datum|date:"d.m.Y" }}</td><td><a href="{% url 'einkauf:lieferant' b.lieferant_id %}" title="{{ b.lieferant.nummer }} – {{ b.lieferant.name1 }}">{{ b.lieferant.kurz }}</a></td>
+    <tbody>{% for b in bestellungen %}<tr data-beleg="{{ b.pk }}" tabindex="{% if gewaehlt.pk == b.pk or not gewaehlt and forloop.first %}0{% else %}-1{% endif %}"{% if gewaehlt.pk == b.pk %} aria-selected="true"{% endif %}><td><a href="{% url 'einkauf:bestellung' b.pk %}">{% if b.vorlaeufig %}Bestellung <span class="marke gesperrt" title="Nicht gespeichert: wird verworfen, wenn sie nicht mit „Speichern: abschließen &amp; Nummer vergeben“ gespeichert wird">nicht gespeichert</span>{% else %}{{ b.nummer }}{% endif %}</a></td><td>{{ b.datum|date:"d.m.Y" }}</td><td><a href="{% url 'einkauf:lieferant' b.lieferant_id %}" title="{{ b.lieferant.nummer }} – {{ b.lieferant.name1 }}">{{ b.lieferant.kurz }}</a></td>
       <td>{% if b.aus_beleg %}<a href="{% url 'verkauf:beleg' b.aus_beleg.pk %}">{{ b.aus_beleg.nummer|default:b.aus_beleg }}</a>{% endif %}</td>
       <td class="zahl">{{ b.summe_netto|floatformat:"2g" }}</td><td>{% status_symbol "bestellung" b.status b.get_status_display %}</td></tr>
     {% empty %}<tr><td colspan="6">Keine Bestellungen.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% include "seiten.html" %}
+  <div data-positionen>{% if gewaehlt %}{% include "einkauf/bestellung_positionen.html" %}{% elif bestellungen.object_list %}<p class="hinweis-klick"><small>Eine Zeile anklicken (oder mit ↑ ↓ wählen) zeigt hier unten die Positionen der Bestellung.</small></p>{% endif %}</div>
+  </div>
+  </div>
 </div>
+{% include "teilliste.html" %}
 {% endblock %}

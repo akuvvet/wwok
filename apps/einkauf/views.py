@@ -268,8 +268,16 @@ def bestellungen(request):
     elif status in BestellStatus.values:
         liste = liste.filter(status=status)
     seite, parameter = blaettern(request, liste.order_by("-datum", "-id"))
+    parameter = "&".join(t for t in parameter.split("&") if t and not t.startswith("pos="))  # Blättern zeigt andere Bestellungen
+    # Geteilte Ansicht wie „Alle Belege“ (Wunsch des Nutzers 29.11.2026): unten die Positionen der angeklickten Zeile.
+    # Gewählt wird nur aus der angezeigten Seite – damit gehört die Bestellung immer dem Mandanten.
+    gewaehlt = None
+    if (pos := request.GET.get("pos", "")).isdigit():
+        gewaehlt = next((b for b in seite.object_list if b.pk == int(pos)), None)
+    positionen = list(gewaehlt.positionen.select_related("artikel", "preisliste_artikel")) if gewaehlt else []
     return render(request, "einkauf/bestellungen.html", {
-        "bestellungen": seite, "seite": seite, "parameter": parameter, "status": status, "lieferanten": lieferanten_auswahl()})
+        "bestellungen": seite, "seite": seite, "parameter": parameter, "status": status, "lieferanten": lieferanten_auswahl(),
+        "gewaehlt": gewaehlt, "positionen": positionen, "mit_lieferung": any(p.geliefert for p in positionen)})
 
 
 @mit_mandant
