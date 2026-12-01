@@ -77,8 +77,9 @@ class LieferantenImportTest(TestCase):
         """Mention-Export (01.12.2026): keine Lieferantennummer, „Name 2“ = Firma, „Name 1“ = Person, „Name 3“ = Zusatz,
         zweite „Titel“-Spalte = Anrede (1 Herr, 2 Frau, 3 Firma, 0 keine), „Kunden-Nr.“ gilt für den gewählten Mandanten."""
         from .models import Anrede
-        for nr, name in ((1, "Firma"), (2, "Herr"), (3, "Frau")):
-            Anrede.objects.get_or_create(bezeichnung=name, defaults={"nummer": nr})
+        Anrede.objects.all().delete()  # Nummern wie auf dem Server
+        for nr, name in ((1, "Herr"), (2, "Frau"), (3, "Firma")):
+            Anrede.objects.create(nummer=nr, bezeichnung=name)
         Stammnummer.setzen(Stammnummer.Art.LIEFERANT, 1)
         kopf = ["Kunden-Nr.", "Name 2", "Name 3", "Titel", "Strasse", "Land", "PLZ", "Ort", "Web-Seite", "Bemerkung", "Hinweis",
                 "Titel", "Name 1", "E-Mail", "Telefon 1", "Telefon 2", "Fax-Nr."]

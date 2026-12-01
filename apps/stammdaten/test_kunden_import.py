@@ -27,8 +27,9 @@ class KundenImportTest(TestCase):
         self.okay = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
         self.zone = Mandant.objects.create(kurzname="ZONE", firmenname="ZONE Handel")
         self.zb = Zahlungsbedingung.objects.create(nummer=93, bezeichnung="Test 14 Tage", tage_netto=14)
-        for nr, name in ((2, "Herr"), (3, "Frau")):
-            Anrede.objects.get_or_create(bezeichnung=name, defaults={"nummer": nr})
+        Anrede.objects.all().delete()  # Nummern wie auf dem Server
+        for nr, name in ((1, "Herr"), (2, "Frau"), (3, "Firma")):
+            Anrede.objects.create(nummer=nr, bezeichnung=name)
 
     def test_mention_kundenstamm_mit_kontakten_fuer_beide_mandanten(self):
         ergebnis = importieren("k.csv", csv_datei(
@@ -117,9 +118,6 @@ class KundenImportTest(TestCase):
     def test_anrede_des_kunden_und_titel_der_person(self):
         """Hinweis des Nutzers 01.12.2026: „Anrede“ ist die Anrede des Kunden als Nummer der Anrede-Tabelle (3 = Firma auf
         dem Server), „Titel“ die der Person (1 Herr, 2 Frau)."""
-        Anrede.objects.all().delete()
-        for nr, name in ((1, "Herr"), (2, "Frau"), (3, "Firma")):
-            Anrede.objects.create(nummer=nr, bezeichnung=name)
         kopf = ["Kunden-Nr.", "Name 2", "Name 3", "Anrede", "Strasse", "Land", "PLZ", "Ort", "Web-Seite", "Bemerkung", "Hinweis",
                 "Titel", "Name 1", "E-Mail"]
         importieren("k.csv", csv_datei(

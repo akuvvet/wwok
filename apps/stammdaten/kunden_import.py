@@ -51,7 +51,6 @@ KUNDENART = {"ek": Kundenart.ENDKUNDE, "endkunde": Kundenart.ENDKUNDE, "privat":
              "gk": Kundenart.GEWERBLICH, "gewerblich": Kundenart.GEWERBLICH, "gewerblicherendkunde": Kundenart.GEWERBLICH,
              "gh": Kundenart.WIEDERVERKAEUFER, "wiederverkaeufer": Kundenart.WIEDERVERKAEUFER,
              "wiederverkäufer": Kundenart.WIEDERVERKAEUFER, "haendler": Kundenart.WIEDERVERKAEUFER, "händler": Kundenart.WIEDERVERKAEUFER}
-ANREDE_ZAHL = {"1": "Herr", "2": "Frau", "3": "Firma"}  # Mention-Spalte „Titel“ (die zweite): 1 Herr, 2 Frau, 3 Firma
 LAENDER = {"deutschland": "DE", "germany": "DE", "österreich": "AT", "oesterreich": "AT", "austria": "AT", "schweiz": "CH",
            "niederlande": "NL", "holland": "NL", "belgien": "BE", "luxemburg": "LU", "frankreich": "FR", "italien": "IT",
            "spanien": "ES", "polen": "PL", "dänemark": "DK", "daenemark": "DK", "tschechien": "CZ", "türkei": "TR",
@@ -124,8 +123,8 @@ def _ganzzahl(wert, feld) -> int:
 
 
 def titel_spalten(namen, spalten) -> dict:
-    """Mention (Hinweis des Nutzers 01.12.2026): „Anrede“ ist die Anrede des Kunden/Lieferanten als Nummer der Anrede-Tabelle
-    (z. B. 3 = Firma), „Titel“ die Anrede der Person (1 Herr, 2 Frau). Stehen zwei Spalten „Titel“ und keine „Anrede“ in der
+    """Mention (Hinweis des Nutzers 01.12.2026): „Anrede“ ist die Anrede des Kunden/Lieferanten, „Titel“ die der Person, beide
+    als Nummer der Anrede-Tabelle (Verwaltung → Anreden, auf dem Server 1 Herr, 2 Frau, 3 Firma). Stehen zwei Spalten „Titel“ und keine „Anrede“ in der
     Kopfzeile, ist die erste die des Kunden/Lieferanten und die zweite die der Person."""
     titel = [i for i, n in enumerate(namen) if n == "titel"]
     neu = {}
@@ -154,16 +153,9 @@ def partner_anrede(wert, anreden):
 
 
 def _anrede(wert, anreden):
-    t = text(wert)
-    if t in ("", "0"):
-        return None
-    bezeichnung = ANREDE_ZAHL.get(t, t)
-    treffer = anreden.get(bezeichnung.lower())
-    if treffer is None and t.isdigit():
-        return None  # andere Zahl aus Mention: ohne Anrede
-    if treffer is None:
-        raise ValueError(f"Anrede unbekannt: '{t}'")
-    return treffer
+    """Anrede des Ansprechpartners: wie beim Kunden/Lieferanten über die Nummer der Anrede-Tabelle (Vorgabe des Nutzers
+    01.12.2026, Spalte „Titel“) oder die Bezeichnung."""
+    return partner_anrede(wert, anreden)
 
 
 def importieren(dateiname: str, inhalt: bytes) -> dict:
