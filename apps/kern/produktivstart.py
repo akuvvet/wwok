@@ -2,8 +2,9 @@
 
 Bleibt: Benutzer, Mandanten (Firmendaten, Logo, Bank, Mail, Steuer-ID), Steuersätze, Zahlungsbedingungen, Anreden, Kategorien,
 Hersteller, Textbausteine/Mailvorlagen, Versandarten, Mahnstufen, Preisvorgaben, Shop-Einstellungen, Preislisten-Profile mit
-FTP-Zugängen und die Lieferanten, an denen ein Profil hängt (nur Stammdaten), Stammnummern (Zähler für Kunden-, Artikel- und
-Lieferantennummern stellt der Nutzer selbst unter „Laufende Nummern“ ein).
+FTP-Zugängen und die Lieferanten, an denen ein Profil hängt (nur Stammdaten).
+Zurückgesetzt (Entscheidung 01.12.2026): Stammnummern-Zähler für Kunden, Lieferanten und Artikel A/L/G auf Anfang (belegte
+Nummern werden übersprungen; Startwerte unter „Laufende Nummern“ frei einstellbar).
 Gelöscht: alle Belege und Positionen, Zahlungen, Mahnungen, Bank, Kasse, Lastschriften, Lager, Seriennummern, Bestellungen,
 Wareneingänge, Rücksendungen, Lieferantenrechnungen und -gutschriften, RMA, Werkstatt, ESD, Artikel (samt Bildern), Kunden,
 übrige Lieferanten, Preislistenartikel und Importläufe, Shop-Abgleich, Änderungsprotokoll; die Belegnummernkreise werden geleert
@@ -55,6 +56,9 @@ LOESCHEN = {
 # Lieferanten mit Preislisten-Profil bleiben (nur Stammdaten), ebenso ihre Mandantendaten und Ansprechpartner
 TEILWEISE = {"stammdaten.Lieferant", "stammdaten.LieferantMandant", "stammdaten.Ansprechpartner"}
 
+# Zeilen bleiben, Zähler werden auf Anfang gestellt
+ZURUECKSETZEN = {"stammdaten.Stammnummer"}
+
 BESTAETIGUNG = "PRODUKTIVSTART"
 
 
@@ -99,7 +103,8 @@ def vorschau() -> dict:
             behalten[name] = gesamt - weg
         else:
             behalten[name] = gesamt
-    return {"loeschen": loeschen, "behalten": behalten, "unklassifiziert": unklassifiziert()}
+    zurueck = {name: behalten.pop(name) for name in ZURUECKSETZEN if name in behalten}
+    return {"loeschen": loeschen, "behalten": behalten, "zuruecksetzen": zurueck, "unklassifiziert": unklassifiziert()}
 
 
 def sichern(ordner: str) -> str:
@@ -153,6 +158,7 @@ def ausfuehren(bestaetigung: str) -> dict:
                 geloescht[name] = qs._raw_delete(qs.db)
             tabellen = [m._meta.db_table for m in projektmodelle()] + \
                        [f.remote_field.through._meta.db_table for m in projektmodelle() for f in m._meta.many_to_many]
+            apps.get_model("stammdaten", "Stammnummer").objects.update(letzte_nummer=0)
             connection.check_constraints(table_names=tabellen)  # wirft IntegrityError → alles wird zurückgerollt
     for speicher, name in dateien:
         try:

@@ -14,7 +14,7 @@ from apps.kern import produktivstart as ps
 
 
 class Command(BaseCommand):
-    help = "Alle Probedaten löschen (Belege, Artikel, Kunden, Lieferanten ohne Preislisten-Profil …), Einstellungen behalten."
+    help = "Alle Probedaten löschen (Belege, Artikel, Kunden, Lieferanten ohne Preislisten-Profil …), Zähler auf Anfang, Einstellungen behalten."
 
     def add_arguments(self, parser):
         parser.add_argument("--ausfuehren", action="store_true", help="Wirklich löschen (sonst nur Vorschau).")
@@ -33,6 +33,9 @@ class Command(BaseCommand):
         for name, anzahl in sorted(v["behalten"].items()):
             if anzahl:
                 self.stdout.write(f"  {name:45} {anzahl:>8}")
+        self.stdout.write("Wird AUF ANFANG gesetzt (Zähler):")
+        for name, anzahl in sorted(v["zuruecksetzen"].items()):
+            self.stdout.write(f"  {name:45} {anzahl:>8}")
         if v["unklassifiziert"]:
             raise CommandError("Nicht zugeordnete Tabellen (erst im Code einordnen): " + ", ".join(v["unklassifiziert"]))
         if not opt["ausfuehren"]:
