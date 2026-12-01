@@ -62,8 +62,11 @@ BILDSPALTEN = {pos: (f"abbildung{pos}", f"bild{pos}", *(("abbildung", "bild", "h
                for pos in range(1, MAX_BILDER + 1)}
 MAX_IMPORT_BILD = 2 * 1024 * 1024
 MAX_ZIP = 100 * 1024 * 1024
-MAX_ZIP_EINTRAEGE = 5000
+MAX_ZIP_EINTRAEGE = 10000
 BILDENDUNGEN = (".jpg", ".jpeg", ".png", ".webp")
+# Zuordnung über den Dateinamen (Wunsch des Nutzers 01.12.2026): „23995-1.jpg“ ist Bild 1 (Hauptbild) von Artikel 23995,
+# „23995-10.jpg“ Bild 10. Eine gefüllte Spalte „Abbildung n“ hat für ihre Position Vorrang.
+BILDMUSTER = re.compile(r"(?P<nummer>.+)-(?P<pos>[1-9]|10)\.(jpg|jpeg|png|webp)", re.IGNORECASE)
 EXCEL_FEHLER = re.compile(r"#(N/A|NULL!|DIV/0!|VALUE!|REF!|NAME\?|NUM!)", re.IGNORECASE)
 
 
@@ -92,10 +95,26 @@ class BilderZip:
             self.zip.close()
             raise ImportFehler(f"Das ZIP enthält mehr als {MAX_ZIP_EINTRAEGE} Dateien.")
         self.dateien = {}  # kleiner Name -> ZipInfo, None = mehrfach vorhanden
+        self.muster = {}  # (kleine Artikelnummer, Position) -> [Dateinamen]
         for info in eintraege:
             name = bilddateiname(info.filename)
             if name and not name.startswith("."):
                 self.dateien[name.lower()] = None if name.lower() in self.dateien else info
+                treffer = BILDMUSTER.fullmatch(name)
+                if treffer and name.lower() not in {n.lower() for n in self.muster.get(
+                        (treffer["nummer"].lower(), int(treffer["pos"])), [])}:
+                    self.muster.setdefault((treffer["nummer"].lower(), int(treffer["pos"])), []).append(name)
+
+    def nach_nummer(self, nummer, pos):
+        """Dateiname für Bild pos von Artikel nummer („23995-1.jpg“) oder "" – zwei Endungen für dieselbe Stelle sind mehrdeutig."""
+        namen = self.muster.get((nummer.lower(), pos), [])
+        if len(namen) > 1:
+            raise ValueError(f"Für Bild {pos} gibt es mehrere Dateien im ZIP: {', '.join(sorted(namen))}.")
+        return namen[0] if namen else ""
+
+    def bildnamen(self) -> set:
+        """Kleine Namen aller Bilddateien im ZIP (für die Meldung, was keinem Artikel zugeordnet wurde)."""
+        return {n for n in self.dateien if n.endswith(BILDENDUNGEN)}
 
     @classmethod
     def oeffnen(cls, datei):
@@ -308,10 +327,12 @@ def _zeile_uebernehmen(a, zelle, saetze, typ=Artikeltyp.L):
 
 def importieren(dateiname: str, inhalt: bytes, typ=Artikeltyp.L, bilder=None, statistik=None):
     """Gibt (neu, geändert, unverändert, neue Kategorien) zurück. typ: L = Leistungsartikel, A = Artikel (Lagerartikel).
-    bilder: BilderZip für die Spalten „Abbildung 1–10“; ohne ZIP werden diese Spalten übersprungen. In statistik (dict)
-    stehen danach „bilder“ (neu oder ersetzt) und „ohne_zip“ (übersprungene Bildangaben)."""
+    bilder: BilderZip für die Spalten „Abbildung 1–10“ und die Dateien „<Nummer>-1.jpg“ … „<Nummer>-10.jpg“; ohne ZIP werden
+    die Bildspalten übersprungen. In statistik (dict) stehen danach „bilder“ (neu oder ersetzt), „ohne_zip“ (übersprungene
+    Bildangaben) und „nicht_zugeordnet“ (Bilder im ZIP, die zu keinem Artikel der Datei gehören)."""
     statistik = {} if statistik is None else statistik
-    statistik.update(bilder=0, ohne_zip=0)
+    statistik.update(bilder=0, ohne_zip=0, nicht_zugeordnet=0)
+    verwendet = set()
     zeilen = datei_lesen(dateiname, inhalt)
     if not zeilen:
         raise ImportFehler("Die Datei ist leer.")
@@ -386,6 +407,8 @@ def importieren(dateiname: str, inhalt: bytes, typ=Artikeltyp.L, bilder=None, st
         try:
             for pos in range(1, MAX_BILDER + 1):
                 name = bilddateiname(zelle(f"bild{pos}")) if f"bild{pos}" in spalten else ""
+                if not name and bilder is not None and typ == Artikeltyp.A:
+                    name = bilder.nach_nummer(nummer, pos)
                 if not name:
                     continue
                 if bilder is None:
@@ -393,6 +416,7 @@ def importieren(dateiname: str, inhalt: bytes, typ=Artikeltyp.L, bilder=None, st
                     continue
                 bild_pruefen(name, bilder.holen(name))
                 geplante_bilder.append((pos, name))
+                verwendet.add(name.lower())
         except ValueError as e:
             fehler.append(f"Zeile {nr}: {e}")
             continue
@@ -402,6 +426,8 @@ def importieren(dateiname: str, inhalt: bytes, typ=Artikeltyp.L, bilder=None, st
         geplant.append((a, kategorie, hersteller, neu, geaendert, geplante_bilder))
     if fehler:
         raise ImportFehler("Nichts importiert. Bitte diese Zeilen in der Datei korrigieren:", fehler)
+    if bilder is not None:
+        statistik["nicht_zugeordnet"] = len(bilder.bildnamen() - verwendet)
 
     zaehler = {"neu": 0, "geaendert": 0, "gleich": 0}
     kategorien, neue_kategorien = {}, []
