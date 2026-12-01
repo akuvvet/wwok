@@ -838,8 +838,15 @@ def wareneingaenge(request):
     services.leere_wareneingaenge_entfernen(request.mandant, benutzer=request.user)  # ohne Position wird nicht aufbewahrt
     seite, parameter = blaettern(request, Wareneingang.objects.filter(mandant=request.mandant)
                                  .select_related("lieferant", "bestellung").prefetch_related("rechnungen").order_by("-datum", "-id"))
+    parameter = "&".join(t for t in parameter.split("&") if t and not t.startswith("pos="))  # Blättern zeigt andere Eingänge
+    # Geteilte Ansicht wie „Alle Belege“ (Wunsch des Nutzers 30.11.2026): unten die Positionen der angeklickten Zeile.
+    # Gewählt wird nur aus der angezeigten Seite – damit gehört der Wareneingang immer dem Mandanten.
+    gewaehlt = None
+    if (pos := request.GET.get("pos", "")).isdigit():
+        gewaehlt = next((w for w in seite.object_list if w.pk == int(pos)), None)
+    positionen = list(gewaehlt.positionen.select_related("artikel", "bestellposition")) if gewaehlt else []
     return render(request, "einkauf/wareneingaenge.html", {
-        "liste": seite, "seite": seite, "parameter": parameter,
+        "liste": seite, "seite": seite, "parameter": parameter, "gewaehlt": gewaehlt, "positionen": positionen,
         "lieferanten": lieferanten_auswahl(),
         "offene": Bestellung.objects.filter(mandant=request.mandant, status__in=[BestellStatus.BESTELLT, BestellStatus.TEIL])
         .select_related("lieferant")})

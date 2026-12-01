@@ -59,3 +59,43 @@ class BestellungenPositionenTest(TestCase):
     def test_alle_belege_nutzt_denselben_baustein(self):
         antwort = self.client.get(reverse("verkauf:belege"))
         self.assertContains(antwort, "klickzeilen")
+
+
+class WareneingaengePositionenTest(BestellungenPositionenTest):
+    """Wunsch des Nutzers 30.11.2026: dieselbe geteilte Ansicht in der Liste der Wareneingänge."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("einkauf:wareneingaenge")
+
+    def _we(self, mandant=None, nummer="WE2026-00001"):
+        from .models import Wareneingang, WareneingangPosition
+        we = Wareneingang.objects.create(mandant=mandant or self.m, lieferant=self.lf, nummer=nummer, lieferschein="LS-77")
+        WareneingangPosition.objects.create(wareneingang=we, artikel=self.maus, menge=D("2"), ek=D("4.25"),
+                                            seriennummern="SN-A1\nSN-A2", esd_keys="GEHEIM-KEY")
+        return we
+
+    def test_ohne_auswahl_nur_hinweis(self):
+        self._we()
+        antwort = self.client.get(self.url)
+        self.assertContains(antwort, "data-beleg=")
+        self.assertContains(antwort, "hinweis-klick")
+        self.assertNotContains(antwort, "Positionen zu")
+
+    def test_angeklickte_bestellung_zeigt_positionen(self):
+        we = self._we()
+        antwort = self.client.get(self.url, {"pos": we.pk})
+        self.assertContains(antwort, "Positionen zu")
+        self.assertContains(antwort, 'title="MAUS-4711"')
+        self.assertContains(antwort, "LS-77")
+        self.assertContains(antwort, "SN-A1")
+        self.assertContains(antwort, "8,50")
+        self.assertNotContains(antwort, "GEHEIM-KEY")  # ESD-Keys nie in der Liste
+        self.assertContains(antwort, 'class="belegliste geteilt"')
+        self.assertContains(antwort, 'href="?" data-zu')
+
+    def test_fremder_mandant_wird_nicht_gezeigt(self):
+        fremd = self._we(mandant=self.fremd, nummer="WE2026-09999")
+        antwort = self.client.get(self.url, {"pos": fremd.pk})
+        self.assertNotContains(antwort, "Positionen zu")
+        self.assertNotContains(antwort, "SN-A1")
