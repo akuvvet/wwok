@@ -272,10 +272,13 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         "<li>Kategorie über Nummer oder Namen; fehlende Kategorien werden auf oberster Ebene angelegt (offline). Fehlende Hersteller werden angelegt.</li>"
         "<li>EK wird als manueller EK eingetragen. Ohne Steuersatz gilt der höchste Satz (19 oder 1 = 19 %, 7 oder 2 = 7 %).</li>"
         "<li>Der Bestand wird nicht importiert, dafür die Inventur verwenden.</li>"
-        "<li><strong>Bilder:</strong> In „Abbildung 1“ (Hauptbild) bis „Abbildung 10“ steht der Dateiname, z. B. 21882.jpg; ein "
-        "Pfad wie C:\\Mention\\Bilder\\21882.jpg geht auch, es zählt nur der Dateiname. Die Bilddateien unten als ZIP mitgeben "
-        "(JPG, PNG oder WEBP, höchstens 2 MB pro Bild, ZIP bis 100 MB). Ein vorhandenes Bild an derselben Stelle wird ersetzt, "
-        "eine leere Zelle lässt es stehen. Ohne ZIP werden die Bildspalten übersprungen.</li>"
+        "<li><strong>Bilder:</strong> Die Bilddateien unten als ZIP mitgeben (JPG, PNG oder WEBP, höchstens 2 MB pro Bild, ZIP bis "
+        "100 MB und 10.000 Dateien, bei mehr Bildern in mehreren Teilen importieren). Zugeordnet wird über den Dateinamen: "
+        "<strong>23995-1.jpg</strong> ist Bild 1 (Hauptbild) von Artikel 23995, 23995-2.jpg Bild 2 … bis 23995-10.jpg. "
+        "Wahlweise steht in „Abbildung 1“ bis „Abbildung 10“ ein eigener Dateiname (z. B. 21882.jpg, ein Pfad wie "
+        "C:\\Mention\\Bilder\\21882.jpg geht auch); eine gefüllte Spalte hat für ihre Stelle Vorrang. Ein vorhandenes Bild an "
+        "derselben Stelle wird ersetzt, ohne passende Datei bleibt es stehen. Bilder im ZIP ohne passenden Artikel in der "
+        "Datei werden übersprungen.</li>"
         "<li>Bei einem Fehler in einer Zeile (auch ein fehlendes oder zu großes Bild) wird nichts importiert.</li></ul>")
     import_bilder = True
 
@@ -287,6 +290,8 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         meldung = f"{neu} neu, {geaendert} geändert, {gleich} unverändert, {kategorien} neue Kategorie(n)."
         if statistik["bilder"]:
             meldung += f" {statistik['bilder']} Bild(er) übernommen."
+        if statistik["nicht_zugeordnet"]:
+            meldung += f" {statistik['nicht_zugeordnet']} Bild(er) im ZIP ohne passenden Artikel in der Datei übersprungen."
         if statistik["ohne_zip"]:
             meldung += (f" {statistik['ohne_zip']} Bildangabe(n) übersprungen: Für Bilder die Bilddateien als ZIP mit "
                         "hochladen.")

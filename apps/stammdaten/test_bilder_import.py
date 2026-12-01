@@ -98,6 +98,49 @@ class BilderImportTest(TestCase):
         self.assertEqual((neu, statistik["ohne_zip"], statistik["bilder"]), (1, 2, 0))
         self.assertFalse(ArtikelBild.objects.exists())
 
+    # Zuordnung über den Dateinamen „<Nummer>-<Position>.jpg“ (Wunsch des Nutzers 01.12.2026)
+    def _import_ohne_bildspalten(self, *zeilen, **dateien):
+        statistik = {}
+        with BilderZip.oeffnen(zip_datei(**dateien)) as bilder:
+            ergebnis = importieren("a.csv", csv_datei(["Nummer", "Bezeichnung"], *zeilen), Artikeltyp.A, bilder=bilder,
+                                   statistik=statistik)
+        return ergebnis, statistik
+
+    def test_bilder_ueber_dateinamen_mit_nummer_und_position(self):
+        (neu, *_), statistik = self._import_ohne_bildspalten(
+            ["23995", "Notebook"], ["AB-7", "Kabel"],
+            **{"bilder__23995-1.jpg": bild(), "23995-2.JPEG": bild("blue"), "23995-10.png": bild("green", "PNG"),
+               "ab-7-1.webp": bild(format_="WEBP"), "99999-1.jpg": bild(), "23995-11.jpg": bild(), "23995.jpg": bild(),
+               "liesmich.txt": b"x"})
+        self.assertEqual(neu, 2)
+        self.assertEqual(list(Artikel.objects.get(nummer="23995").bilder.values_list("position", flat=True)), [1, 2, 10])
+        self.assertEqual(Artikel.objects.get(nummer="AB-7").bilder.get().position, 1)
+        # 99999-1, 23995-11 und 23995.jpg passen zu keinem Artikel/keiner Stelle; die Textdatei zählt nicht als Bild
+        self.assertEqual((statistik["bilder"], statistik["nicht_zugeordnet"]), (4, 3))
+
+    def test_gefuellte_bildspalte_hat_vorrang_leere_nimmt_dateinamen(self):
+        self._import(["V1", "Drucker", "eigen.jpg", ""],
+                     **{"eigen.jpg": bild("yellow"), "V1-1.jpg": bild(), "V1-2.jpg": bild("blue")})
+        a = Artikel.objects.get(nummer="V1")
+        self.assertEqual(a.bilder.count(), 2)
+        for pos, erwartet in ((1, bild("yellow")), (2, bild("blue"))):  # Inhalt prüfen, der Speicher benennt Dateien um
+            with a.bilder.get(position=pos).bild.open("rb") as datei:
+                self.assertEqual(datei.read(), erwartet)
+
+    def test_zwei_endungen_fuer_dieselbe_stelle_sind_mehrdeutig(self):
+        with self.assertRaises(ImportFehler) as f:
+            self._import_ohne_bildspalten(["M1", "x"], **{"M1-1.jpg": bild(), "M1-1.png": bild("blue", "PNG")})
+        self.assertIn("Zeile 2: Für Bild 1 gibt es mehrere Dateien im ZIP", " ".join(f.exception.fehler))
+        self.assertFalse(Artikel.objects.filter(nummer="M1").exists())
+
+    def test_vorhandenes_bild_bleibt_ohne_passende_datei(self):
+        self._import_ohne_bildspalten(["W1", "x"], **{"W1-1.jpg": bild(), "W1-2.jpg": bild("blue")})
+        a = Artikel.objects.get(nummer="W1")
+        alt2 = a.bilder.get(position=2).pk
+        _, statistik = self._import_ohne_bildspalten(["W1", ""], **{"W1-1.jpg": bild("green")})
+        self.assertEqual(statistik["bilder"], 1)  # Bild 1 ersetzt
+        self.assertEqual(a.bilder.get(position=2).pk, alt2)
+
     def test_kein_zip(self):
         with self.assertRaisesMessage(ImportFehler, "kein gültiges ZIP"):
             BilderZip(io.BytesIO(b"kein zip"))
@@ -124,6 +167,14 @@ class BilderImportSeiteTest(TestCase):
             follow=True)
         self.assertContains(antwort, "1 Bild(er) übernommen")
         self.assertEqual(Artikel.objects.get(nummer="S1").bilder.count(), 1)
+
+    def test_meldung_nennt_nicht_zugeordnete_bilder(self):
+        antwort = self.client.post(reverse("admin:stammdaten_artikel_import"), {
+            "datei": SimpleUploadedFile("a.csv", csv_datei(["Nummer", "Bezeichnung"], ["S3", "Monitor"])),
+            "bilder": SimpleUploadedFile("bilder.zip", zip_datei(**{"S3-1.jpg": bild(), "X9-1.jpg": bild()}).getvalue())},
+            follow=True)
+        self.assertContains(antwort, "1 Bild(er) übernommen")
+        self.assertContains(antwort, "1 Bild(er) im ZIP ohne passenden Artikel")
 
     def test_ohne_zip_hinweis(self):
         antwort = self.client.post(reverse("admin:stammdaten_artikel_import"), {
