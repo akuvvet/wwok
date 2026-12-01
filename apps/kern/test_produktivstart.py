@@ -38,7 +38,10 @@ class ProduktivstartTest(TestCase):
         Ansprechpartner.objects.create(kunde=self.kunde, nachname="Kunde")
         self.artikel = Artikel.objects.create(nummer="A1", bezeichnung="Netzteil", steuersatz=Steuersatz.objects.get(nummer=1),
                                               vk1=D("80"), kategorie=self.kat, hersteller=self.herst)
-        Stammnummer.objects.update_or_create(art="K", defaults={"letzte_nummer": 40667})
+        Artikel.objects.create(nummer="L1", typ="L", bezeichnung="Montage", steuersatz=Steuersatz.objects.get(nummer=1), vk1=D("30"))
+        Artikel.objects.create(nummer="G1", typ="G", bezeichnung="PC-Paket", steuersatz=Steuersatz.objects.get(nummer=1), vk1=D("900"))
+        for art, wert in (("K", 40667), ("LF", 70300), ("A", 12000), ("L", 50), ("G", 7)):
+            Stammnummer.objects.update_or_create(art=art, defaults={"letzte_nummer": wert})
         # Bewegungsdaten: Wareneingang (Lager), Rechnung mit Zahlung, Lieferantenrechnung
         we = einkauf.wareneingang_anlegen(self.m, self.mit_profil)
         einkauf.wareneingang_erfassen(we, self.artikel, D("5"), D("50"))
@@ -72,7 +75,10 @@ class ProduktivstartTest(TestCase):
         self.assertTrue(Preislistenprofil.objects.filter(pk=self.profil.pk, adresse="ftp.kosatec.test").exists())
         for modell, pk in ((Kategorie, self.kat.pk), (Hersteller, self.herst.pk), (Zahlungsbedingung, self.zb.pk)):
             self.assertTrue(modell.objects.filter(pk=pk).exists())
-        self.assertEqual(Stammnummer.objects.get(art="K").letzte_nummer, 40667)  # stellt der Nutzer selbst ein
+        # alle Stammnummern-Zähler auf Anfang (Entscheidung 01.12.2026), Zeilen bleiben
+        self.assertEqual(dict(Stammnummer.objects.values_list("art", "letzte_nummer")), {"K": 0, "LF": 0, "A": 0, "L": 0, "G": 0})
+        self.assertEqual(Stammnummer.vorschlag("K"), "1")
+        self.assertEqual(Stammnummer.vorschlag("LF"), "1")
 
     def test_danach_beginnen_die_belegnummern_bei_eins_und_sind_frei_einstellbar(self):
         ps.ausfuehren(ps.BESTAETIGUNG)
@@ -90,6 +96,7 @@ class ProduktivstartTest(TestCase):
         call_command("produktivstart", stdout=aus)
         self.assertIn("Nur Vorschau", aus.getvalue())
         self.assertIn("verkauf.Beleg", aus.getvalue())
+        self.assertIn("stammdaten.Stammnummer", aus.getvalue().split("AUF ANFANG")[1])
         self.assertTrue(Beleg.objects.exists())
         with self.assertRaisesMessage(CommandError, "Bestätigung fehlt"):
             call_command("produktivstart", "--ausfuehren", stdout=io.StringIO())
