@@ -12,7 +12,7 @@ from apps.kern.models import Mandant
 
 from .leistung_import import ImportFehler
 from .lieferanten_import import importieren
-from .models import Lieferant, LieferantMandant
+from .models import Lieferant, LieferantMandant, Stammnummer
 
 
 def csv_datei(*zeilen):
@@ -34,7 +34,7 @@ class LieferantenImportTest(TestCase):
             kopf, ["70016", "Kosatec", "KOSATEC Computer GmbH", "Braunschweig", "Deutschland",
                    "a@kosatec.example, b@kosatec.example", "www.kosatec.example", "50", "9,90", "1", "24000", "23000"],
             ["70272", "API", "api GmbH", "Baesweiler", "", "", "", "", "", "", "", "88"]))
-        self.assertEqual(ergebnis, {"neu": 2, "geaendert": 0, "gleich": 0})
+        self.assertEqual(ergebnis, {"neu": 2, "geaendert": 0, "gleich": 0, "ansprechpartner": 0})
         k = Lieferant.objects.get(nummer="70016")
         self.assertEqual((k.kurzname, k.land, k.email, k.email_weitere, k.webseite, k.mindestbestellwert, k.versandkosten,
                           k.lieferzeit_tage), ("Kosatec", "DE", "a@kosatec.example", "b@kosatec.example",
@@ -65,14 +65,43 @@ class LieferantenImportTest(TestCase):
             importieren("l.csv", csv_datei(kopf, ["1", "Gut", "", "", "", "", ""], ["2", "x", "99", "", "", "", ""],
                                            ["3", "x", "", "Atlantis", "", "", ""], ["4", "x", "", "", "viel", "", ""],
                                            ["5", "x", "", "", "", "kaputt", ""], ["6", "x", "", "", "", "", "-5"],
-                                           ["1", "doppelt", "", "", "", "", ""], ["7", "", "", "", "", "", ""]))
+                                           ["7", "", "", "", "", "", ""]))
         text = " ".join(f.exception.fehler)
         for teil in ("Zeile 3 (Lieferant 2): Zahlungsbedingung 99", "Zeile 4 (Lieferant 3): Land unbekannt",
                      "Zeile 5 (Lieferant 4): Spalte Lieferzeit", "Zeile 6 (Lieferant 5): E-Mail",
-                     "Zeile 7 (Lieferant 6): Betrag ungültig", "Zeile 8 (Lieferant 1): Lieferantennummer 1 steht doppelt",
-                     "Zeile 9 (Lieferant 7): Der Name fehlt"):
+                     "Zeile 7 (Lieferant 6): Betrag ungültig", "Zeile 8 (Lieferant 7): Der Name fehlt"):
             self.assertIn(teil, text)
         self.assertFalse(Lieferant.objects.exists())
+
+    def test_mehrere_zeilen_einer_firma_werden_ansprechpartner(self):
+        """Wunsch des Nutzers 01.12.2026: gleiche Nummer oder ohne Nummer gleicher Name = ein Lieferant mit Ansprechpartnern;
+        die Nummer gewinnt; ohne Nummer die nächste freie Lieferantennummer."""
+        Stammnummer.setzen(Stammnummer.Art.LIEFERANT, 80000)
+        kopf = ["Lieferantennummer", "Name", "Strasse", "Vorname", "Nachname", "Telefon", "E-Mail", "Kundennummer OKAY"]
+        ergebnis = importieren("l.csv", csv_datei(
+            kopf,
+            ["107673", "JET Tankstellen Deutschland GmbH", "Caffamacherreihe 1", "Jan", "Jet", "040 1", "a@jet.example", "J1"],
+            ["107673", "JET Tankstellen Deutschland GmbH", "", "Ina", "Card", "040 2", "b@jet.example", ""],
+            ["", "Casino Menüservice GmbH", "Giebel 30", "Kai", "Koch", "", "", ""],
+            ["", "Casino Menüservice GmbH", "Giebel 30", "Lea", "Lange", "", "", ""],
+            ["", "casino menüservice gmbh", "", "", "Mertens", "", "", ""],
+            ["", "IDO-Verband e.V", "Uhlandstraße 1", "", "", "", "", ""],
+            ["", "IDO-Verband e.V", "", "", "", "", "", ""]))
+        self.assertEqual((ergebnis["neu"], ergebnis["ansprechpartner"]), (3, 5))
+        jet = Lieferant.objects.get(nummer="107673")
+        self.assertEqual(list(jet.ansprechpartner.order_by("nachname").values_list("vorname", "nachname", "telefon",
+                                                                                     "hauptkontakt")),
+                         [("Ina", "Card", "040 2", False), ("Jan", "Jet", "040 1", True)])
+        self.assertEqual((jet.email, jet.email_weitere, self.kdnr(jet)["OKAY"]), ("a@jet.example", "b@jet.example", "J1"))
+        casino = Lieferant.objects.get(name1="Casino Menüservice GmbH")
+        self.assertEqual(casino.nummer, "80000")
+        self.assertEqual(casino.ansprechpartner.count(), 3)
+        ido = Lieferant.objects.get(name1="IDO-Verband e.V")
+        self.assertEqual((ido.nummer, ido.strasse, ido.ansprechpartner.count()), ("80001", "Uhlandstraße 1", 0))
+        # zweiter Lauf: ohne Nummer wird der vorhandene Lieferant mit dem Namen gefunden, nichts doppelt
+        importieren("l.csv", csv_datei(kopf, ["", "Casino Menüservice GmbH", "Giebel 31", "Kai", "Koch", "", "", ""]))
+        casino.refresh_from_db()
+        self.assertEqual((Lieferant.objects.count(), casino.strasse, casino.ansprechpartner.count()), (3, "Giebel 31", 3))
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)

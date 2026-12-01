@@ -6,7 +6,6 @@ Kunden gelten für beide Mandanten: das Kreditlimit wird für jeden Mandanten ei
 aktualisiert, leere Zellen lassen den alten Wert stehen. Alles oder nichts: Bei einem Fehler wird nichts importiert.
 """
 import re
-from collections import OrderedDict
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -17,7 +16,8 @@ from apps.einkauf.preislisten import text
 from apps.kern.models import Mandant
 
 from .leistung_import import ImportFehler, datei_lesen, geld, kopfname
-from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Zahlungsbedingung
+from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Stammnummer, Zahlungsbedingung
+from .partner_gruppen import gruppieren
 
 SPALTEN = {
     "nummer": ("kundennr", "kundennummer", "kdnr", "nummer", "nr"),
@@ -144,25 +144,22 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
             return "" if wert is None else wert
         return zelle
 
-    # Zeilen je Kundennummer sammeln (Reihenfolge der Datei, innerhalb des Kunden nach Lfd.Nr.)
-    gruppen, fehler = OrderedDict(), []
+    # Zeilen zu Kunden zusammenfassen: gleiche Nummer, ohne Nummer gleicher Firmenname (partner_gruppen)
+    eintraege, fehler = [], []
     for nr, zeile in enumerate(zeilen[1:], start=2):
         if not any(text(w) for w in zeile):
             continue
         zelle = zellen(zeile)
-        nummer = text(zelle("nummer"))
-        if not nummer:
-            fehler.append(f"Zeile {nr}: Die Kundennummer fehlt.")
+        if len(text(zelle("nummer"))) > 20:
+            fehler.append(f"Zeile {nr}: Kundennummer {text(zelle('nummer'))} ist länger als 20 Zeichen.")
             continue
-        if len(nummer) > 20:
-            fehler.append(f"Zeile {nr}: Kundennummer {nummer} ist länger als 20 Zeichen.")
-            continue
-        gruppen.setdefault(nummer.lower(), []).append((nr, zelle))
+        eintraege.append((nr, zelle))
+    gruppen = gruppieren(eintraege, lambda e: text(e[1]("nummer")), lambda e: text(e[1]("name2")), Kunde, fehler)
 
     zb = {z.nummer: z for z in Zahlungsbedingung.objects.exclude(nummer=None)}
     anreden = {a.bezeichnung.lower(): a for a in Anrede.objects.all()}
     geplant = []
-    for gruppe in gruppen.values():
+    for nummer, gruppe in gruppen:
         def lfd(eintrag):
             try:
                 return (0, float(text(eintrag[1]("lfdnr")).replace(",", ".")))
@@ -170,16 +167,15 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
                 return (1, eintrag[0])
         gruppe.sort(key=lfd)
         erste_nr, _ = gruppe[0]
-        nummer = text(gruppe[0][1]("nummer"))
 
         def erster(feld):
             return next((text(z(feld)) for _, z in gruppe if text(z(feld))), "")
 
         try:
-            k = Kunde.objects.filter(nummer__iexact=nummer).first()
+            k = Kunde.objects.filter(nummer__iexact=nummer).first() if nummer else None
             neu = k is None
             if neu:
-                k = Kunde(nummer=nummer)
+                k = Kunde(nummer=nummer or "")  # ohne Nummer: nächste freie beim Speichern
             vorher = {f: getattr(k, f) for f in KUNDENFELDER}
             firma = erster("name2") or erster("name1")
             if firma:
@@ -234,15 +230,16 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
                                  "shop_zugang": (online in JA) if online else None})  # leer: bleibt
             if neu and not k.name1:
                 raise ValueError("Name fehlt (Name 1 oder Name 2).")
-            k.clean_fields(exclude=["zahlungsbedingung", "anrede", "standard_versandart", "erstkontakt"])
+            k.clean_fields(exclude=["zahlungsbedingung", "anrede", "standard_versandart", "erstkontakt",
+                                    *([] if nummer else ["nummer"])])
             for kontakt in kontakte:
                 Ansprechpartner(**{f: w for f, w in kontakt.items() if w is not None}).clean_fields(
                     exclude=["kunde", "lieferant", "mandant", "anrede"])
         except ValueError as e:
-            fehler.append(f"Zeile {erste_nr} (Kunde {nummer}): {e}")
+            fehler.append(f"Zeile {erste_nr} (Kunde {nummer or 'neu'}): {e}")
             continue
         except ValidationError as e:
-            fehler.append(f"Zeile {erste_nr} (Kunde {nummer}): " + " ".join(
+            fehler.append(f"Zeile {erste_nr} (Kunde {nummer or 'neu'}): " + " ".join(
                 f"{Kunde._meta.get_field(f).verbose_name if f in [x.name for x in Kunde._meta.fields] else f}: {' '.join(m)}"
                 for f, m in e.message_dict.items()))
             continue
@@ -256,6 +253,8 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
     try:
         with transaction.atomic():
             for k, neu, geaendert, erstkontakt, limit, kontakte in geplant:
+                if not k.nummer:  # erst jetzt: alle Nummern aus der Datei sind schon gespeichert
+                    k.nummer = Stammnummer.naechste(Stammnummer.Art.KUNDE)
                 if geaendert:
                     k.save()
                 if erstkontakt and erstkontakt != k.erstkontakt:

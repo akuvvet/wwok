@@ -1,9 +1,11 @@
 """Lieferanten aus CSV oder Excel in der Verwaltung importieren (Wunsch des Nutzers 01.12.2026).
 
-Eine Zeile je Lieferant. Lieferanten gelten für beide Mandanten; nur unsere Kundennummer beim Lieferanten ist je Mandant
-verschieden und steht in eigenen Spalten „Kundennummer <Kurzname des Mandanten>“, z. B. „Kundennummer OKAY“ und
-„Kundennummer ZONE“. Vorhandene Lieferantennummern werden aktualisiert, leere Zellen lassen den alten Wert stehen.
-Alles oder nichts: Bei einem Fehler wird nichts importiert.
+Eine Zeile je Lieferant oder je Ansprechpartner: Zeilen mit derselben Lieferantennummer, ohne Nummer mit demselben
+Firmennamen, sind ein Lieferant, ihre Personen seine Ansprechpartner (siehe partner_gruppen; die Nummer gewinnt).
+Lieferanten gelten für beide Mandanten; nur unsere Kundennummer beim Lieferanten ist je Mandant verschieden und steht in
+eigenen Spalten „Kundennummer <Kurzname des Mandanten>“, z. B. „Kundennummer OKAY“ und „Kundennummer ZONE“. Vorhandene
+Lieferanten werden aktualisiert, leere Zellen lassen den alten Wert stehen. Alles oder nichts: Bei einem Fehler wird nichts
+importiert.
 """
 from django.core.exceptions import ValidationError
 from django.db import DataError, IntegrityError, transaction
@@ -11,12 +13,13 @@ from django.db import DataError, IntegrityError, transaction
 from apps.einkauf.preislisten import text
 from apps.kern.models import Mandant
 
-from .kunden_import import _ganzzahl, _land, adressen
+from .kunden_import import _anrede, _ganzzahl, _land, adressen
 from .leistung_import import ImportFehler, datei_lesen, geld, kopfname
-from .models import Lieferant, LieferantMandant, Zahlungsbedingung
+from .models import Anrede, Ansprechpartner, Lieferant, LieferantMandant, Stammnummer, Zahlungsbedingung
+from .partner_gruppen import gruppieren
 
 SPALTEN = {
-    "nummer": ("lieferantennr", "lieferantennummer", "liefnr", "lieferant", "nummer", "nr"),
+    "nummer": ("lieferantennr", "lieferantennummer", "liefnr", "nummer", "nr"),
     "kurzname": ("kurzname", "kurzbezeichnung", "suchname"),
     "name1": ("name1", "name", "firma", "firmenname"),
     "name2": ("name2",),
@@ -40,6 +43,13 @@ SPALTEN = {
     "lieferzeit_tage": ("lieferzeit", "lieferzeittage"),
     "bemerkung": ("bemerkung",),
     "hinweis": ("hinweis",),
+    # Ansprechpartner, je Zeile einer
+    "anrede": ("anrede",),
+    "vorname": ("vorname",),
+    "nachname": ("nachname",),
+    "ansprechpartner": ("ansprechpartner", "kontakt", "kontaktperson"),
+    "abteilung": ("abteilung", "position"),
+    "mobil": ("mobil", "handy", "mobiltelefon", "telefon2"),
 }
 TEXTFELDER = ("kurzname", "name1", "name2", "name3", "strasse", "plz", "ort", "telefon", "ust_id", "iban", "bic", "bank",
               "kontoinhaber")
@@ -57,6 +67,9 @@ def spalten_finden(kopf, mandanten) -> tuple:
         treffer = next((namen.index(n) for n in moegliche if n in namen), None)
         if treffer is not None:
             spalten[feld] = treffer
+    titel = [i for i, n in enumerate(namen) if n == "titel"]  # wie bei Kunden: zweite Spalte „Titel“ = Anrede (1/2)
+    if "anrede" not in spalten and len(titel) > 1:
+        spalten["anrede"] = titel[1]
     kdnr = {}
     for m in mandanten:
         kurz = kopfname(m.kurzname)
@@ -75,92 +88,116 @@ def spalten_finden(kopf, mandanten) -> tuple:
 
 
 def importieren(dateiname: str, inhalt: bytes) -> dict:
-    """Gibt {neu, geaendert, gleich} zurück; wirft ImportFehler mit allen fehlerhaften Zeilen."""
+    """Gibt {neu, geaendert, gleich, ansprechpartner} zurück; wirft ImportFehler mit allen fehlerhaften Zeilen."""
     zeilen = datei_lesen(dateiname, inhalt)
     if not zeilen:
         raise ImportFehler("Die Datei ist leer.")
     mandanten = list(Mandant.objects.order_by("kurzname"))
     spalten, kdnr_spalten = spalten_finden(zeilen[0], mandanten)
     zb = {z.nummer: z for z in Zahlungsbedingung.objects.exclude(nummer=None)}
+    anreden = {a.bezeichnung.lower(): a for a in Anrede.objects.all()}
 
-    fehler, gesehen, geplant = [], set(), []
+    def zellen(zeile):
+        def zelle(feld):
+            i = kdnr_spalten.get(feld) if isinstance(feld, Mandant) else spalten.get(feld)
+            return text(zeile[i]) if i is not None and i < len(zeile) and zeile[i] is not None else ""
+        return zelle
+
+    eintraege, fehler = [], []
     for nr, zeile in enumerate(zeilen[1:], start=2):
         if not any(text(w) for w in zeile):
             continue
+        zelle = zellen(zeile)
+        if len(zelle("nummer")) > 20:
+            fehler.append(f"Zeile {nr}: Lieferantennummer {zelle('nummer')} ist länger als 20 Zeichen.")
+            continue
+        eintraege.append((nr, zelle))
+    gruppen = gruppieren(eintraege, lambda e: e[1]("nummer"), lambda e: e[1]("name1"), Lieferant, fehler, "Lieferantennummern")
 
-        def zelle(feld, zeile=zeile):
-            i = spalten.get(feld)
-            return text(zeile[i]) if i is not None and i < len(zeile) and zeile[i] is not None else ""
+    geplant = []
+    for nummer, gruppe in gruppen:
+        erste_nr = gruppe[0][0]
 
-        nummer = zelle("nummer")
+        def erster(feld, gruppe=gruppe):
+            return next((z(feld) for _, z in gruppe if z(feld)), "")
+
         try:
-            if not nummer:
-                raise ValueError("Die Lieferantennummer fehlt.")
-            if len(nummer) > 20:
-                raise ValueError(f"Lieferantennummer {nummer} ist länger als 20 Zeichen.")
-            if nummer.lower() in gesehen:
-                raise ValueError(f"Lieferantennummer {nummer} steht doppelt in der Datei.")
-            gesehen.add(nummer.lower())
-            lf = Lieferant.objects.filter(nummer__iexact=nummer).first()
+            lf = Lieferant.objects.filter(nummer__iexact=nummer).first() if nummer else None
             neu = lf is None
             if neu:
-                lf = Lieferant(nummer=nummer)
+                lf = Lieferant(nummer=nummer or "")  # ohne Nummer: nächste freie beim Speichern
             vorher = {f: getattr(lf, f) for f in FELDER}
             for feld in TEXTFELDER:
-                if zelle(feld):
-                    setattr(lf, feld, zelle(feld))
+                if erster(feld):
+                    setattr(lf, feld, erster(feld))
             for feld in GELDFELDER:
-                if zelle(feld):
-                    setattr(lf, feld, geld(zelle(feld)))
+                if erster(feld):
+                    setattr(lf, feld, geld(erster(feld)))
             if lf.iban and not lf.kontoinhaber:
                 lf.kontoinhaber = lf.name1
-            if zelle("land"):
-                lf.land = _land(zelle("land"))
-            mails = list(dict.fromkeys(adressen(zelle("email"))))
+            if erster("land"):
+                lf.land = _land(erster("land"))
+            mails = list(dict.fromkeys(a for _, z in gruppe for a in adressen(z("email"))))
             if mails:
                 lf.email, lf.email_weitere = mails[0], ", ".join(mails[1:])
-            if zelle("webseite"):
-                web = zelle("webseite")
+            if erster("webseite"):
+                web = erster("webseite")
                 lf.webseite = web if web.lower().startswith(("http://", "https://")) else f"https://{web}"
-            if zelle("lieferzeit_tage"):
-                tage = _ganzzahl(zelle("lieferzeit_tage"), "Lieferzeit")
+            if erster("lieferzeit_tage"):
+                tage = _ganzzahl(erster("lieferzeit_tage"), "Lieferzeit")
                 if not 0 <= tage <= 999:
-                    raise ValueError(f"Lieferzeit ungültig: '{zelle('lieferzeit_tage')}'")
+                    raise ValueError(f"Lieferzeit ungültig: '{erster('lieferzeit_tage')}'")
                 lf.lieferzeit_tage = tage
-            if zelle("zahlungsbedingung") not in ("", "0"):
-                zb_nr = _ganzzahl(zelle("zahlungsbedingung"), "Zahlungsbedingung")
+            if erster("zahlungsbedingung") not in ("", "0"):
+                zb_nr = _ganzzahl(erster("zahlungsbedingung"), "Zahlungsbedingung")
                 if zb_nr not in zb:
                     raise ValueError(f"Zahlungsbedingung {zb_nr} gibt es nicht (Verwaltung → Zahlungsbedingungen).")
                 lf.zahlungsbedingung = zb[zb_nr]
-            hinweis = "\n".join(t for t in (zelle("bemerkung"), zelle("hinweis")) if t)
+            hinweis = "\n".join(t for t in (erster("bemerkung"), erster("hinweis")) if t)
             if hinweis:
                 lf.hinweis = hinweis
             if neu and not lf.name1:
                 raise ValueError("Der Name fehlt.")
             kdnr = {}
-            for m, i in kdnr_spalten.items():
-                wert = text(zeile[i]) if i < len(zeile) and zeile[i] is not None else ""
+            for m in kdnr_spalten:
+                wert = erster(m)
                 if len(wert) > 50:
                     raise ValueError(f"Kundennummer {m.kurzname} ist länger als 50 Zeichen.")
                 if wert:
                     kdnr[m] = wert
-            lf.clean_fields(exclude=["zahlungsbedingung", "anrede", "standard_versandart"])
+            kontakte = []
+            for _, z in gruppe:
+                nachname = z("nachname") or z("ansprechpartner") or z("vorname")
+                if not nachname:
+                    continue
+                zeilen_mails = adressen(z("email"))
+                kontakte.append({"vorname": z("vorname")[:100] if z("nachname") else "", "nachname": nachname[:100],
+                                 "anrede": _anrede(z("anrede"), anreden), "abteilung": z("abteilung")[:100],
+                                 "email": zeilen_mails[0] if zeilen_mails else "", "telefon": z("telefon"),
+                                 "mobil": z("mobil")})
+            lf.clean_fields(exclude=["zahlungsbedingung", "anrede", "standard_versandart", *([] if nummer else ["nummer"])])
+            for kontakt in kontakte:
+                Ansprechpartner(**{f: w for f, w in kontakt.items() if w is not None}).clean_fields(
+                    exclude=["kunde", "lieferant", "mandant", "anrede"])
         except ValueError as e:
-            fehler.append(f"Zeile {nr}" + (f" (Lieferant {nummer})" if nummer else "") + f": {e}")
+            fehler.append(f"Zeile {erste_nr} (Lieferant {nummer or 'neu'}): {e}")
             continue
         except ValidationError as e:
-            fehler.append(f"Zeile {nr} (Lieferant {nummer}): " + " ".join(
-                f"{Lieferant._meta.get_field(f).verbose_name}: {' '.join(m)}" for f, m in e.message_dict.items()))
+            felder = {f.name: f.verbose_name for f in Lieferant._meta.fields}
+            fehler.append(f"Zeile {erste_nr} (Lieferant {nummer or 'neu'}): " + " ".join(
+                f"{felder.get(f, f)}: {' '.join(m)}" for f, m in e.message_dict.items()))
             continue
         geaendert = neu or any(getattr(lf, f) != w for f, w in vorher.items())
-        geplant.append((lf, neu, geaendert, kdnr))
+        geplant.append((lf, neu, geaendert, kdnr, kontakte))
     if fehler:
         raise ImportFehler("Nichts importiert. Bitte diese Zeilen in der Datei korrigieren:", fehler)
 
-    ergebnis = {"neu": 0, "geaendert": 0, "gleich": 0}
+    ergebnis = {"neu": 0, "geaendert": 0, "gleich": 0, "ansprechpartner": 0}
     try:
         with transaction.atomic():
-            for lf, neu, geaendert, kdnr in geplant:
+            for lf, neu, geaendert, kdnr, kontakte in geplant:
+                if not lf.nummer:  # erst jetzt: alle Nummern aus der Datei sind schon gespeichert
+                    lf.nummer = Stammnummer.naechste(Stammnummer.Art.LIEFERANT)
                 if geaendert:
                     lf.save()
                 for m in mandanten:  # Lieferanten gelten für beide Mandanten
@@ -168,6 +205,21 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
                     if m in kdnr and lm.unsere_kundennummer != kdnr[m]:
                         lm.unsere_kundennummer = kdnr[m]
                         lm.save()
+                        geaendert = True
+                hat_haupt = (not neu) and lf.ansprechpartner.filter(hauptkontakt=True).exists()
+                for i, kontakt in enumerate(kontakte):
+                    werte = {f: w for f, w in kontakt.items() if f not in ("vorname", "nachname") and w not in ("", None)}
+                    if i == 0 and not hat_haupt:
+                        werte["hauptkontakt"] = True
+                    ap, angelegt = Ansprechpartner.objects.get_or_create(
+                        lieferant=lf, vorname=kontakt["vorname"], nachname=kontakt["nachname"], defaults=werte)
+                    if not angelegt and any(getattr(ap, f) != w for f, w in werte.items()):
+                        for f, w in werte.items():
+                            setattr(ap, f, w)
+                        ap.save()
+                        angelegt = True
+                    if angelegt:
+                        ergebnis["ansprechpartner"] += 1
                         geaendert = True
                 ergebnis["neu" if neu else "geaendert" if geaendert else "gleich"] += 1
     except (IntegrityError, DataError):

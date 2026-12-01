@@ -12,7 +12,7 @@ from apps.kern.models import Mandant
 
 from .kunden_import import importieren
 from .leistung_import import ImportFehler
-from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Zahlungsbedingung
+from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Stammnummer, Zahlungsbedingung
 
 KOPF = ["Kunden-Nr.", "Lfd.Nr.", "Titel", "Name 1", "Name 2", "Name 3", "Strasse", "PLZ", "Ort", "Land", "Telefon 1", "E-Mail",
         "Kategorie", "Preis (1-6)", "Steuerart", "ZB 1", "IBAN", "Eingabedatum", "Limit", "Titel", "Online"]
@@ -81,10 +81,45 @@ class KundenImportTest(TestCase):
         text = " ".join(f.exception.fehler)
         for teil in ("Zeile 3 (Kunde 60002): Kundenart unbekannt", "Zeile 4 (Kunde 60003): Zahlungsbedingung 99 gibt es nicht",
                      "Zeile 5 (Kunde 60004): Land unbekannt", "Zeile 6 (Kunde 60005): Steuerart muss 1, 2 oder 3 sein",
-                     "Zeile 7 (Kunde 60006): E-Mail", "Zeile 8 (Kunde 60007): Spalte Online", "Zeile 9: Die Kundennummer fehlt",
+                     "Zeile 7 (Kunde 60006): E-Mail", "Zeile 8 (Kunde 60007): Spalte Online",
                      "Zeile 10 (Kunde 60008): Name fehlt"):
             self.assertIn(teil, text)
+        self.assertNotIn("Zeile 9", text)  # ohne Nummer: neuer Kunde mit der nächsten freien Nummer
         self.assertFalse(Kunde.objects.exists())
+
+    def test_gleiche_firma_ohne_nummer_wird_ein_kunde_nummer_gewinnt(self):
+        """Entscheidung 01.12.2026: Zeilen ohne Nummer mit gleicher Firma (Name 2) sind ein Kunde; steht die Firma mit einer
+        Nummer in der Datei, gehören sie dazu; verschiedene Nummern bleiben verschiedene Kunden; Privatkunden nie über den
+        Namen."""
+        Stammnummer.setzen(Stammnummer.Art.KUNDE, 70000)
+        Kunde.objects.create(nummer="40100", name1="Alt Vorhanden GmbH")
+        kopf = ["Kunden-Nr.", "Name 1", "Name 2", "Ort"]
+        ergebnis = importieren("k.csv", csv_datei(
+            kopf,
+            ["", "Koch A", "Casino Menüservice GmbH", "Hannover"], ["", "Koch B", "casino  menüservice gmbh", ""],
+            ["", "Koch C", "Casino Menüservice GmbH", ""],
+            ["", "Petra", "Muster AG", ""], ["40200", "Paul", "Muster AG", "Köln"],
+            ["40300", "Eva", "Gleich GmbH", ""], ["40301", "Udo", "Gleich GmbH", ""],
+            ["", "Neu", "Alt Vorhanden GmbH", "Essen"],
+            ["", "Thomas Müller", "", "Bonn"], ["", "Thomas Müller", "", "Berlin"]))
+        casino = Kunde.objects.get(name1="Casino Menüservice GmbH")
+        self.assertEqual(casino.nummer, "70000")
+        self.assertEqual(sorted(casino.ansprechpartner.values_list("nachname", flat=True)), ["Koch A", "Koch B", "Koch C"])
+        muster = Kunde.objects.get(nummer="40200")
+        self.assertEqual(sorted(muster.ansprechpartner.values_list("nachname", flat=True)), ["Paul", "Petra"])
+        self.assertEqual(Kunde.objects.filter(name1="Gleich GmbH").count(), 2)  # die Nummer gewinnt
+        alt = Kunde.objects.get(nummer="40100")
+        self.assertEqual((alt.ort, list(alt.ansprechpartner.values_list("nachname", flat=True))), ("Essen", ["Neu"]))
+        self.assertEqual(sorted(Kunde.objects.filter(name1="Thomas Müller").values_list("ort", flat=True)), ["Berlin", "Bonn"])
+        self.assertEqual(Kunde.objects.count(), 7)
+        self.assertEqual(ergebnis["neu"], 6)
+
+    def test_firma_ohne_nummer_mit_mehreren_nummern_ist_fehler(self):
+        kopf = ["Kunden-Nr.", "Name 1", "Name 2"]
+        with self.assertRaisesMessage(ImportFehler, "Nichts importiert") as f:
+            importieren("k.csv", csv_datei(kopf, ["1", "A", "Doppelt GmbH"], ["2", "B", "Doppelt GmbH"], ["", "C", "Doppelt GmbH"]))
+        self.assertIn("Zeile 4: „Doppelt GmbH“ steht mit mehreren Kundennummern in der Datei (1, 2)",
+                      " ".join(f.exception.fehler))
 
     def test_kopfzeile_ohne_kundennummer(self):
         with self.assertRaisesMessage(ImportFehler, "Kundennummer"):

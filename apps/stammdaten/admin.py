@@ -129,6 +129,10 @@ class KundeAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin, 
         "<li>Wie in Mention ist jede Zeile ein Kontakt: Zeilen mit derselben Kunden-Nr. gehören zu einem Kunden und werden "
         "seine Ansprechpartner, die kleinste Lfd.Nr. ist der Hauptkontakt. „Name 1“ ist die Person, „Name 2“ die Firma "
         "(leer bei Privatkunden, dann gilt Name 1), „Name 3“ ein Zusatz.</li>"
+        "<li>Zeilen <strong>ohne Kunden-Nr.</strong> mit derselben Firma (Name 2) werden ebenfalls ein Kunde: zu der Nummer, "
+        "unter der die Firma in der Datei steht, sonst zu einem vorhandenen Kunden mit diesem Namen, sonst neu mit der "
+        "nächsten freien Kundennummer. Die Nummer gewinnt: verschiedene Nummern bleiben verschiedene Kunden. Privatkunden "
+        "(ohne Firma) werden nie über den Namen zusammengefasst.</li>"
         "<li>Kunden gelten für beide Mandanten; das Limit wird als Kreditlimit bei beiden eingetragen.</li>"
         "<li>Vorhandene Kunden-Nr.: Der Kunde wird aktualisiert, leere Zellen lassen den alten Wert stehen. Mehrere "
         "E-Mail-Adressen: die erste ist die Hauptadresse, die übrigen kommen unter „weitere E-Mail-Adressen“.</li>"
@@ -179,10 +183,15 @@ class LieferantAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMix
     import_art = "lieferant"
     import_titel = "Lieferanten importieren"
     import_hinweis = (
-        "Importiert Lieferanten aus CSV oder Excel, eine Zeile je Lieferant. Pflicht: <strong>Lieferantennummer; Name</strong>, "
+        "Importiert Lieferanten aus CSV oder Excel. Pflicht in der Kopfzeile: <strong>Lieferantennummer; Name</strong>, "
         "dazu wahlweise <strong>Kurzname; Name 2; Name 3; Strasse; PLZ; Ort; Land; Telefon; E-Mail; Webseite; "
         "Umsatzsteuer-ID; ZB 1; IBAN; SWIFT; Bank; Kontoinhaber; Mindestbestellwert; Versandkosten; Versandkostenfrei ab; "
-        "Lieferzeit (Tage); Bemerkung; Hinweis; Kundennummer OKAY; Kundennummer ZONE</strong>.<ul>"
+        "Lieferzeit (Tage); Bemerkung; Hinweis; Kundennummer OKAY; Kundennummer ZONE</strong> und für Ansprechpartner "
+        "<strong>Anrede; Vorname; Nachname (oder Ansprechpartner); Abteilung; Mobil</strong>.<ul>"
+        "<li><strong>Mehrere Zeilen derselben Firma</strong> werden ein Lieferant, jede Zeile mit einer Person ein "
+        "Ansprechpartner (die erste ist Hauptkontakt): gleiche Lieferantennummer, oder ohne Nummer gleicher Name. Die Nummer "
+        "gewinnt: verschiedene Nummern bleiben verschiedene Lieferanten. Ohne Nummer wird ein vorhandener Lieferant mit "
+        "diesem Namen aktualisiert, sonst bekommt der neue die nächste freie Lieferantennummer.</li>"
         "<li>Lieferanten gelten für beide Mandanten. Nur <strong>unsere Kundennummer beim Lieferanten</strong> ist je Mandant "
         "verschieden: dafür je Mandant eine Spalte „Kundennummer“ mit dem Kurznamen des Mandanten, z. B. „Kundennummer OKAY“ "
         "= 24000 und „Kundennummer ZONE“ = 23000. Die Bestellung nimmt die Nummer des Mandanten, aus dem bestellt wird.</li>"
@@ -195,7 +204,8 @@ class LieferantAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMix
     def import_ausfuehren(self, dateiname, inhalt):
         from . import lieferanten_import
         e = lieferanten_import.importieren(dateiname, inhalt)
-        return f"{e['neu']} neu, {e['geaendert']} geändert, {e['gleich']} unverändert."
+        return (f"{e['neu']} neu, {e['geaendert']} geändert, {e['gleich']} unverändert, "
+                f"{e['ansprechpartner']} Ansprechpartner neu oder aktualisiert.")
 
 
 @admin.register(m.UstIdPruefung)
