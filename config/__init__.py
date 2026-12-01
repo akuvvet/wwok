@@ -1,2 +1,2 @@
 """wwok – Web-Warenwirtschaft. Die Versionsnummer steht nur hier; die Fußzeile zeigt sie an."""
-__version__ = "0.48.0"
+__version__ = "0.49.0"

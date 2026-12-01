@@ -29,6 +29,13 @@ BEISPIELE = {
                   [["100", "Hardware", "", "", "", "", "nein"], ["110", "Netzteile", "100", 25, 20, 15, "nein"]]),
     "leistungskategorie": (["Nummer", "Name"], [["10", "Werkstatt"]]),
     "hersteller": (["Kennzeichen", "Name", "Online"], [["LCP", "LC-Power", "ja"]]),
+    # Lieferanten: unsere Kundennummer je Mandant in eigener Spalte (01.12.2026)
+    "lieferant": (["Lieferantennummer", "Kurzname", "Name", "Strasse", "PLZ", "Ort", "Land", "Telefon", "E-Mail", "Webseite",
+                   "Umsatzsteuer-ID", "ZB 1", "Mindestbestellwert", "Versandkosten", "Versandkostenfrei ab", "Lieferzeit",
+                   "Kundennummer OKAY", "Kundennummer ZONE"],
+                  [["70016", "Kosatec", "KOSATEC Computer GmbH", "Beispielweg 5", "38110", "Braunschweig", "DE",
+                    "0531 123456", "bestellung@kosatec.example", "www.kosatec.example", "", "", 50, 9.9, 500, 1, "24000",
+                    "23000"]]),
     # Kunden wie im Mention-Kundenstamm: je Zeile ein Kontakt, zweite Zeile = zweiter Ansprechpartner desselben Kunden
     "kunde": (["Kunden-Nr.", "Lfd.Nr.", "Anrede", "Name 1", "Name 2", "Name 3", "Strasse", "PLZ", "Ort", "Land", "Telefon 1",
                "E-Mail", "Umsatzsteuer-ID", "Kategorie", "Preis (1-6)", "Steuerart", "ZB 1", "IBAN", "SWIFT", "Bank",
@@ -39,7 +46,7 @@ BEISPIELE = {
                 "", "", "", "", "", "", "", "", "", "", "", 0]]),
 }
 TEXTSPALTEN = {"Kennzeichen", "Nummer", "EAN", "Herstellernummer", "Übergeordnet", "Kostenstelle", "Kunden-Nr.", "PLZ",
-               "Telefon 1", "Eingabedatum"}
+               "Telefon 1", "Eingabedatum", "Lieferantennummer", "Telefon", "Kundennummer OKAY", "Kundennummer ZONE"}
 
 
 def beispiel(art: str, format_: str) -> bytes:

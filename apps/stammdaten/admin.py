@@ -171,11 +171,31 @@ class AnsprechpartnerLieferantInline(admin.TabularInline):
 
 
 @admin.register(m.Lieferant)
-class LieferantAdmin(VerwendungsschutzMixin, BlaetternAdminMixin, admin.ModelAdmin):
+class LieferantAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin, admin.ModelAdmin):
     list_display = ["nummer", "kurzname", "name1", "ort", "lieferzeit_tage", "gesperrt"]
     search_fields = ["nummer", "kurzname", "name1", "ort", "ust_id"]
     readonly_fields = ["angelegt_am", "geaendert_am", "geaendert_von"]
     inlines = [LieferantMandantInline, AnsprechpartnerLieferantInline]
+    import_art = "lieferant"
+    import_titel = "Lieferanten importieren"
+    import_hinweis = (
+        "Importiert Lieferanten aus CSV oder Excel, eine Zeile je Lieferant. Pflicht: <strong>Lieferantennummer; Name</strong>, "
+        "dazu wahlweise <strong>Kurzname; Name 2; Name 3; Strasse; PLZ; Ort; Land; Telefon; E-Mail; Webseite; "
+        "Umsatzsteuer-ID; ZB 1; IBAN; SWIFT; Bank; Kontoinhaber; Mindestbestellwert; Versandkosten; Versandkostenfrei ab; "
+        "Lieferzeit (Tage); Bemerkung; Hinweis; Kundennummer OKAY; Kundennummer ZONE</strong>.<ul>"
+        "<li>Lieferanten gelten für beide Mandanten. Nur <strong>unsere Kundennummer beim Lieferanten</strong> ist je Mandant "
+        "verschieden: dafür je Mandant eine Spalte „Kundennummer“ mit dem Kurznamen des Mandanten, z. B. „Kundennummer OKAY“ "
+        "= 24000 und „Kundennummer ZONE“ = 23000. Die Bestellung nimmt die Nummer des Mandanten, aus dem bestellt wird.</li>"
+        "<li>Vorhandene Lieferantennummer: Der Lieferant wird aktualisiert, leere Zellen lassen den alten Wert stehen "
+        "(auch bei Lieferanten mit Preislisten-Profil).</li>"
+        "<li>Die Zahlungsbedingung (ZB 1) muss es unter dieser Nummer geben. Land als Name (Deutschland) oder Code (DE). "
+        "Mehrere E-Mail-Adressen: die erste ist die Hauptadresse.</li>"
+        "<li>Bei einem Fehler in einer Zeile wird nichts importiert.</li></ul>")
+
+    def import_ausfuehren(self, dateiname, inhalt):
+        from . import lieferanten_import
+        e = lieferanten_import.importieren(dateiname, inhalt)
+        return f"{e['neu']} neu, {e['geaendert']} geändert, {e['gleich']} unverändert."
 
 
 @admin.register(m.UstIdPruefung)
