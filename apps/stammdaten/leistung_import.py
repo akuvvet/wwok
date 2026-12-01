@@ -46,11 +46,18 @@ SPALTEN_A = {**{f: n for f, n in SPALTEN.items() if f != "kosten"},
              "gewicht_kg": ("gewicht", "gewichtkg"),
              "garantie_monate": ("garantie", "garantiemonate"),
              "online": ("online", "shop"),
-             "kostenstelle": ("kostenstelle", "kost1")}
+             "kostenstelle": ("kostenstelle", "kost1"),
+             # Shop-Texte (Wunsch des Nutzers 01.12.2026); Zeilenumbrüche erlaubt, Shopware bekommt höchstens 255 Zeichen
+             "meta_titel": ("metatitel", "metatitle"),
+             "meta_description": ("metadescription", "metabeschreibung"),
+             "meta_keywords": ("metakeywords", "metakeyword"),
+             "keywords": ("keywords", "keyword", "suchbegriffe"),
+             "kurzbeschreibung": ("kurzbeschreibung",)}
 GELDFELDER = ("kosten", "vk1", "vk2", "vk3")
 TEXTFELDER = ("bezeichnung", "bezeichnung_erweitert", "mengeneinheit")
 GELDFELDER_A = ("ek_manuell", "vk1", "vk2", "vk3", "uvp")
-TEXTFELDER_A = ("bezeichnung", "bezeichnung_erweitert", "mengeneinheit", "herstellernummer", "ean", "kostenstelle")
+TEXTFELDER_A = ("bezeichnung", "bezeichnung_erweitert", "mengeneinheit", "herstellernummer", "ean", "kostenstelle", "meta_titel",
+                "meta_description", "meta_keywords", "keywords", "kurzbeschreibung")
 EINZEILIG = ("nummer", "bezeichnung", "kategorie", "mengeneinheit", "hersteller", "herstellernummer", "ean", "kostenstelle")
 JA = {"1", "1.0", "1,0", "ja", "j", "x", "y", "yes", "true", "wahr"}
 NEIN = {"0", "0.0", "0,0", "nein", "n", "no", "false", "falsch"}

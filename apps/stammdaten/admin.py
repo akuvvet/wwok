@@ -267,7 +267,8 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
     import_hinweis = (
         "Importiert Artikel (Typ A, Lagerartikel). Pflicht: <strong>Nummer; Bezeichnung</strong>, dazu wahlweise <strong>Erweiterte "
         "Bezeichnung; Kategorie; Hersteller; Herstellernummer; EAN; EK; VK1; VK2; VK3; UVP; Einheit; Steuersatz; Gewicht (kg); "
-        "Garantie (Monate); Online; nicht aktiv; Kostenstelle; Abbildung 1 … Abbildung 10</strong>.<ul>"
+        "Garantie (Monate); Online; nicht aktiv; Kostenstelle; Kurzbeschreibung; Metatitel; Meta-Description; Meta-Keywords; "
+        "Keywords; Abbildung 1 … Abbildung 10</strong>.<ul>"
         "<li>Vorhandene Nummer: Der Artikel wird aktualisiert, leere Zellen lassen den alten Wert stehen. Leistungen und Gruppen werden nicht verändert.</li>"
         "<li>Kategorie über Nummer oder Namen; fehlende Kategorien werden auf oberster Ebene angelegt (offline). Fehlende Hersteller werden angelegt.</li>"
         "<li>EK wird als manueller EK eingetragen. Ohne Steuersatz gilt der höchste Satz (19 oder 1 = 19 %, 7 oder 2 = 7 %).</li>"
