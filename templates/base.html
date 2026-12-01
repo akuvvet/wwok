@@ -560,13 +560,18 @@
       function euro(z) { return z === null ? '–' : z.toFixed(2).replace('.', ','); }
       function marge(ek, vk) { return ek === null || !vk ? '–' : ((vk - ek) / vk * 100).toFixed(2).replace('.', ',') + ' %'; }
       function zelle(tr, text, zahlspalte) { var td = document.createElement('td'); td.textContent = text; if (zahlspalte) td.className = 'zahl'; tr.appendChild(td); return td; }
+      var bereit = false;  // erst nach dem Laden: der EK vom Server bleibt stehen, bis eine Komponente wirklich geändert wird
       function rechnen() {
-        var ek = 0, vk = 0, luecke = false, leer = !zeilen.querySelector('tr');
+        var ek = 0, vk = 0, luecke = false, leer = !zeilen.querySelector('tr'), basis = 0, basisFehlt = leer;
         zeilen.querySelectorAll('tr').forEach(function (tr) {
           var m = zahl(tr.querySelector('[name=komp_menge]').value);
           if ((tr.dataset.ek === '' && tr.dataset.typ !== 'L') || tr.dataset.vk === '') luecke = true;
           ek += m * zahl(tr.dataset.ek); vk += m * zahl(tr.dataset.vk);
+          if (tr.dataset.typ === 'L') return;  // Grundlage für den Aufschlag wie am Server: Leistungen ohne Kosten
+          if (tr.dataset.ek === '') basisFehlt = true; else basis += m * zahl(tr.dataset.ek);
         });
+        // Aufschlag fix: VK1–VK3 folgen der neuen Summe der Komponenten sofort (Reiter „Preise“, _preiskopplung.html)
+        if (bereit && dlg.wwokEkNeu) dlg.wwokEkNeu(basisFehlt || !(basis > 0) ? null : Math.round(basis * 10000) / 10000);
         var feld = dlg.querySelector('[name=vk1]'), alleVk = dlg.querySelector('[name=vk1_fuer_alle]');
         var vorschlag = feld && feld.value === feld.dataset.vorschlag && !(alleVk && alleVk.checked);  // unveränderter Vorschlag ist kein fester Preis
         var preis = feld && feld.value.trim() && !vorschlag ? zahl(feld.value) : null;
@@ -659,6 +664,7 @@
       JSON.parse(dlg.querySelector('#komponenten-daten').textContent).forEach(hinzu);
       var marker = document.createElement('input');  // sagt dem Server, dass dieser Reiter geladen war
       marker.type = 'hidden'; marker.name = 'komp_geladen'; marker.value = '1'; bereich.appendChild(marker);
+      bereit = true;
       rechnen();
     }
     function bilderBereich(bereich) {  // Reiter Bilder: Liste links, große Vorschau rechts; gespeichert wird erst mit „Speichern“ der Maske
