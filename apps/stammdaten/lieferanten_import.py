@@ -44,7 +44,8 @@ SPALTEN = {
     "bemerkung": ("bemerkung",),
     "hinweis": ("hinweis",),
     # Ansprechpartner, je Zeile einer
-    "partner_anrede": ("anrede",),
+    "partner_anrede": ("anrede", "anredefirma", "anredekunde", "anredelieferant"),
+    "anrede": ("anredeansprech", "anredeansprechpartner", "anredeperson", "anredekontakt"),
     "vorname": ("vorname",),
     "nachname": ("nachname",),
     "ansprechpartner": ("ansprechpartner", "kontakt", "kontaktperson"),
