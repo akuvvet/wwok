@@ -46,6 +46,12 @@ def umfang(kunde) -> dict:
     loeschen = {"stammdaten.Kunde": {kunde.pk}, "verkauf.Beleg": set(belege.values_list("pk", flat=True))}
     hindernisse = [f"{b.get_art_display()} {b.nummer} ist festgeschrieben (GoBD) und wird nicht gelöscht"
                    for b in belege.filter(art__in=FESTE_ARTEN).exclude(nummer="")]
+    return sammeln(loeschen, hindernisse, MITLOESCHEN, LEEREN)
+
+
+def sammeln(loeschen: dict, hindernisse: list, mitloeschen: set, leeren_regeln: set) -> dict:
+    """Folgt allen Verweisen auf die zu löschenden Zeilen: CASCADE und ``mitloeschen`` werden mitgelöscht, SET_NULL und
+    ``leeren_regeln`` geleert, jeder andere geschützte Verweis ist ein Hindernis."""
     nach_name = {label(m): m for m in projektmodelle()}
     verweise = [(m, f) for m in projektmodelle() for f in m._meta.fields
                 if f.is_relation and f.related_model is not None and label(f.related_model) in nach_name]
@@ -63,9 +69,9 @@ def umfang(kunde) -> dict:
             if not pks:
                 continue
             regel = feld.remote_field.on_delete
-            if (name, feld.name) in LEEREN or regel in (models.SET_NULL,):
+            if (name, feld.name) in leeren_regeln or regel in (models.SET_NULL,):
                 leeren.setdefault((name, feld.name), set()).update(pks)
-            elif regel is models.CASCADE or name in MITLOESCHEN:
+            elif regel is models.CASCADE or name in mitloeschen:
                 loeschen.setdefault(name, set()).update(pks)
                 geaendert = True
             else:
@@ -103,7 +109,11 @@ def ausfuehren(kunde, bestaetigung: str) -> dict:
     Sperren geschützt), am Ende aber vollständig kontrolliert: bleibt ein Verweis ins Leere, wird alles zurückgerollt."""
     if bestaetigung != kunde.nummer:
         raise ValueError(f"Zum Löschen bitte die Kundennummer {kunde.nummer} als Bestätigung angeben.")
-    u = umfang(kunde)
+    return loeschen_ausfuehren(umfang(kunde))
+
+
+def loeschen_ausfuehren(u: dict) -> dict:
+    """Führt ein Ergebnis von ``sammeln`` aus; mit Hindernissen wird nichts geändert."""
     if u["hindernisse"]:
         raise ValueError("Nicht gelöscht: " + "; ".join(u["hindernisse"]))
     nach_name = {label(m): m for m in projektmodelle()}
