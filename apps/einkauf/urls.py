@@ -44,6 +44,7 @@ urlpatterns = [
     path("wareneingang/<int:we_id>/buchen/", views.wareneingang_buchen, name="wareneingang_buchen"),
     path("wareneingang/<int:we_id>/uebernehmen/", views.wareneingang_uebernehmen, name="wareneingang_uebernehmen"),
     path("wareneingang/<int:we_id>/loeschen/", views.wareneingang_loeschen, name="wareneingang_loeschen"),
+    path("wareneingang/<int:we_id>/zuruecknehmen/", views.wareneingang_zuruecknehmen, name="wareneingang_zuruecknehmen"),
     path("rechnungen/", views.rechnungen, name="rechnungen"),
     path("rechnungen/neu/", views.rechnung_neu, name="rechnung_neu"),
     path("rechnungen/wareneingaenge/", views.rechnung_wareneingaenge, name="rechnung_wareneingaenge"),

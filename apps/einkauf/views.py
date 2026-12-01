@@ -957,6 +957,19 @@ def wareneingang_loeschen(request, we_id):
 @mit_mandant
 @require_POST
 @schutz("einkauf:wareneingang", "we_id")
+@nur_admin
+def wareneingang_zuruecknehmen(request, we_id):
+    """Buchung zurücknehmen (nur Admin, Pflichtgrund); danach ist der Wareneingang ungebucht und lässt sich löschen."""
+    we = we_holen(request, we_id)
+    anzahl = services.wareneingang_zuruecknehmen(we, request.POST.get("grund"), request.user)
+    messages.success(request, f"Buchung von {we.nummer} zurückgenommen ({anzahl} Position(en)): Bestand abgebucht, Mengen in der "
+                              "Bestellung wieder offen. Der Wareneingang lässt sich jetzt ändern und neu buchen oder löschen.")
+    return redirect("einkauf:wareneingang", we_id=we.pk)
+
+
+@mit_mandant
+@require_POST
+@schutz("einkauf:wareneingang", "we_id")
 def wareneingang_aufnehmen(request, we_id, bp_id):
     """Als „nicht geliefert“ entfernte Bestellposition doch mit der offenen Menge in den Wareneingang übernehmen.
     Preislistenposition (P) ohne Artikel nur nach Rückfrage (p_anlegen=1): dann wird sie zum eigenen Artikel."""

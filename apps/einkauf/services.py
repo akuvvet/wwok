@@ -1039,6 +1039,80 @@ def wareneingang_loeschen(we) -> str:
     return nummer_
 
 
+def wareneingang_zuruecknehmen(we, grund, benutzer=None) -> int:
+    """Buchung eines Wareneingangs zurücknehmen (Entscheidung des Nutzers 01.12.2026): Gegenbuchung im Lager (Korrektur, nie
+    unter 0), Ø-EK auf den Stand davor zurückgerechnet, Seriennummern und ESD-Keys des Eingangs entfernt, Liefermengen der
+    Bestellungen wieder offen. Danach ist der Wareneingang ungebucht: ändern und neu buchen oder löschen. Gesperrt, solange eine
+    Lieferantenrechnung, eine Rücksendung oder ein verkauftes Stück daran hängt. Grund und Benutzer stehen in der Bemerkung der
+    Lagerbewegung und im Änderungsprotokoll. Gibt die Zahl der Positionen zurück."""
+    from apps.kern.models import AenderungsProtokoll
+    from apps.lager.models import Seriennummer
+    grund = (grund or "").strip()
+    if not grund:
+        raise ValueError("Bitte einen Grund angeben, warum die Buchung zurückgenommen wird.")
+    with transaction.atomic():
+        w = Wareneingang.objects.select_for_update().get(pk=we.pk)  # Sperre: nicht gleichzeitig buchen und zurücknehmen
+        if not w.gebucht:
+            raise ValueError("Der Wareneingang ist nicht gebucht.")
+        if w.rechnungen.exists():
+            raise ValueError("Der Wareneingang ist einer Lieferantenrechnung zugeordnet – bitte erst die Zuordnung aufheben.")
+        if w.ruecksendungen.exists():
+            raise ValueError("Zu diesem Wareneingang gibt es eine Rücksendung – die Buchung lässt sich nicht zurücknehmen.")
+        if Ruecksendung.objects.filter(ersatz_wareneingang=w).exists():
+            raise ValueError("Der Wareneingang ist Ersatz zu einer Rücksendung – bitte die Rücksendung bearbeiten.")
+        positionen = list(w.positionen.select_related("artikel").order_by("pk"))
+        # vorab alles prüfen, damit nichts halb zurückgenommen wird
+        je_artikel = defaultdict(Decimal)
+        for p in positionen:
+            je_artikel[p.artikel_id] += p.menge
+            for nr in zeilen(p.seriennummern):
+                sn = Seriennummer.objects.filter(mandant=w.mandant, artikel=p.artikel, nummer=nr).first()
+                if sn is None or sn.status != Seriennummer.IM_LAGER:
+                    raise ValueError(f"{p.artikel.nummer}: Seriennummer {nr} ist nicht mehr im Lager.")
+            if p.artikel.esd_key:
+                for key, _ in esd_zeilen(p.esd_keys):
+                    k = ESDKey.objects.filter(mandant=w.mandant, artikel=p.artikel, key=key).first()
+                    if k is not None and k.vergeben:
+                        raise ValueError(f"{p.artikel.nummer} (ESD): ein Key aus diesem Wareneingang ist schon vergeben.")
+        for artikel_id, menge in je_artikel.items():
+            a = Artikel.objects.select_for_update().get(pk=artikel_id)
+            vorhanden = bestand(w.mandant, a)
+            if vorhanden < menge:
+                raise ValueError(f"Lagerbestand reicht nicht: {a.nummer} – vorhanden {vorhanden:f}, zurückzunehmen {menge:f}.")
+        text = f"Storno {w.nummer} {w.lieferant.name1}: {grund}"[:200]
+        for p in reversed(positionen):  # in umgekehrter Reihenfolge, damit der Ø-EK Schritt für Schritt zurückläuft
+            a = Artikel.objects.select_for_update().get(pk=p.artikel_id)
+            vorher = bestand(w.mandant, a)
+            am = ArtikelMandant.objects.filter(artikel=a, mandant=w.mandant).first()
+            rest = vorher - p.menge
+            if am is not None and am.ek_avg is not None and rest > 0 and p.kalk_ek is not None:
+                wert = (vorher * am.ek_avg - p.menge * p.kalk_ek) / rest
+                if wert >= 0:
+                    am.ek_avg = wert.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                    am.save(update_fields=["ek_avg"])
+            Lagerbewegung.objects.create(mandant=w.mandant, artikel=a, art=Bewegungsart.KORREKTUR, menge=-p.menge,
+                                         bemerkung=text, benutzer=benutzer)
+            nummern = zeilen(p.seriennummern)
+            if nummern:
+                Seriennummer.objects.filter(mandant=w.mandant, artikel=a, nummer__in=nummern, wareneingang=w,
+                                            status=Seriennummer.IM_LAGER).delete()
+            if a.esd_key:
+                ESDKey.objects.filter(mandant=w.mandant, artikel=a, key__in=[k for k, _ in esd_zeilen(p.esd_keys)],
+                                      vergeben=0).delete()
+            if p.bestellposition_id:
+                BestellPosition.objects.filter(pk=p.bestellposition_id).update(geliefert=F("geliefert") - p.menge)
+        w.gebucht = False
+        w.save()
+        AenderungsProtokoll.objects.create(
+            benutzer=benutzer if getattr(benutzer, "pk", None) else None, tabelle="einkauf.Wareneingang",
+            datensatz_id=str(w.pk), aktion="zuruecknehmen",
+            nachher={"nummer": w.nummer, "grund": grund,
+                     "positionen": [{"artikel": p.artikel.nummer, "menge": str(p.menge)} for p in positionen]})
+        for b in Bestellung.objects.filter(positionen__in=[p.bestellposition_id for p in positionen if p.bestellposition_id]).distinct():
+            b.status_aktualisieren()
+    return len(positionen)
+
+
 def position_loeschen(bestellung, position_id):
     """Bestellposition entfernen – nur wenn nichts geliefert ist und sie in keinem offenen (ungebuchten) Wareneingang steht.
     Eine bestellte Bestellung behält mindestens eine Position (nur der Entwurf darf leer werden)."""
