@@ -42,17 +42,19 @@ SPALTEN_A = {**{f: n for f, n in SPALTEN.items() if f != "kosten"},
              "uvp": ("uvp", "uvpnetto"),
              "hersteller": ("hersteller", "marke", "herstellername"),
              "herstellernummer": ("herstellernummer", "herstellernr", "herstellerartikelnummer", "hstnr", "mpn"),
-             "ean": ("ean", "gtin", "ean13", "barcode"),
+             "ean": ("ean", "gtin", "ean13", "barcode", "eancode"),
              "gewicht_kg": ("gewicht", "gewichtkg"),
-             "garantie_monate": ("garantie", "garantiemonate"),
+             "garantie_monate": ("garantie", "garantiemonate", "garantielieferant"),
              "online": ("online", "shop"),
              "kostenstelle": ("kostenstelle", "kost1"),
              # Shop-Texte (Wunsch des Nutzers 01.12.2026); Zeilenumbrüche erlaubt, Shopware bekommt höchstens 255 Zeichen
-             "meta_titel": ("metatitel", "metatitle"),
-             "meta_description": ("metadescription", "metabeschreibung"),
-             "meta_keywords": ("metakeywords", "metakeyword"),
-             "keywords": ("keywords", "keyword", "suchbegriffe"),
+             # Mention-Export „Shopwareartikel“ (01.12.2026): „EAN-Code“, „Garantie Lieferant“, „Meta Title Online“ usw.
+             "meta_titel": ("metatitel", "metatitle", "metatitleonline", "metatitelonline"),
+             "meta_description": ("metadescription", "metabeschreibung", "metadescriptiononline", "metabeschreibungonline"),
+             "meta_keywords": ("metakeywords", "metakeyword", "metakeywordsonline"),
+             "keywords": ("keywords", "keyword", "suchbegriffe", "keywordsonline"),
              "kurzbeschreibung": ("kurzbeschreibung",)}
+LETZTE_SPALTE = ("online",)
 GELDFELDER = ("kosten", "vk1", "vk2", "vk3")
 TEXTFELDER = ("bezeichnung", "bezeichnung_erweitert", "mengeneinheit")
 GELDFELDER_A = ("ek_manuell", "vk1", "vk2", "vk3", "uvp")
@@ -197,7 +199,8 @@ def spalten_finden(kopf, typ=Artikeltyp.L) -> dict:
     for feld, moegliche in (SPALTEN_A if typ == Artikeltyp.A else SPALTEN).items():
         for name in moegliche:
             if name in namen:
-                spalten[feld] = namen.index(name)
+                # Der Mention-Export hat „Online“ zweimal; das Shop-Kennzeichen ist die letzte (Entscheidung 01.12.2026)
+                spalten[feld] = len(namen) - 1 - namen[::-1].index(name) if feld in LETZTE_SPALTE else namen.index(name)
                 break
     if typ == Artikeltyp.A:
         for pos, moegliche in BILDSPALTEN.items():
