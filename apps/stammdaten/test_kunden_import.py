@@ -12,7 +12,7 @@ from apps.kern.models import Mandant
 
 from .kunden_import import importieren
 from .leistung_import import ImportFehler
-from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Zahlungsbedingung
+from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Stammnummer, Zahlungsbedingung
 
 KOPF = ["Kunden-Nr.", "Lfd.Nr.", "Titel", "Name 1", "Name 2", "Name 3", "Strasse", "PLZ", "Ort", "Land", "Telefon 1", "E-Mail",
         "Kategorie", "Preis (1-6)", "Steuerart", "ZB 1", "IBAN", "Eingabedatum", "Limit", "Titel", "Online"]
@@ -27,8 +27,9 @@ class KundenImportTest(TestCase):
         self.okay = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
         self.zone = Mandant.objects.create(kurzname="ZONE", firmenname="ZONE Handel")
         self.zb = Zahlungsbedingung.objects.create(nummer=93, bezeichnung="Test 14 Tage", tage_netto=14)
-        for nr, name in ((2, "Herr"), (3, "Frau")):
-            Anrede.objects.get_or_create(bezeichnung=name, defaults={"nummer": nr})
+        Anrede.objects.all().delete()  # Nummern wie auf dem Server
+        for nr, name in ((1, "Herr"), (2, "Frau"), (3, "Firma")):
+            Anrede.objects.create(nummer=nr, bezeichnung=name)
 
     def test_mention_kundenstamm_mit_kontakten_fuer_beide_mandanten(self):
         ergebnis = importieren("k.csv", csv_datei(
@@ -81,10 +82,63 @@ class KundenImportTest(TestCase):
         text = " ".join(f.exception.fehler)
         for teil in ("Zeile 3 (Kunde 60002): Kundenart unbekannt", "Zeile 4 (Kunde 60003): Zahlungsbedingung 99 gibt es nicht",
                      "Zeile 5 (Kunde 60004): Land unbekannt", "Zeile 6 (Kunde 60005): Steuerart muss 1, 2 oder 3 sein",
-                     "Zeile 7 (Kunde 60006): E-Mail", "Zeile 8 (Kunde 60007): Spalte Online", "Zeile 9: Die Kundennummer fehlt",
+                     "Zeile 7 (Kunde 60006): E-Mail", "Zeile 8 (Kunde 60007): Spalte Online",
                      "Zeile 10 (Kunde 60008): Name fehlt"):
             self.assertIn(teil, text)
+        self.assertNotIn("Zeile 9", text)  # ohne Nummer: neuer Kunde mit der nächsten freien Nummer
         self.assertFalse(Kunde.objects.exists())
+
+    def test_gleiche_firma_ohne_nummer_wird_ein_kunde_nummer_gewinnt(self):
+        """Entscheidung 01.12.2026: Zeilen ohne Nummer mit gleicher Firma (Name 2) sind ein Kunde; steht die Firma mit einer
+        Nummer in der Datei, gehören sie dazu; verschiedene Nummern bleiben verschiedene Kunden; Privatkunden nie über den
+        Namen."""
+        Stammnummer.setzen(Stammnummer.Art.KUNDE, 70000)
+        Kunde.objects.create(nummer="40100", name1="Alt Vorhanden GmbH")
+        kopf = ["Kunden-Nr.", "Name 1", "Name 2", "Ort"]
+        ergebnis = importieren("k.csv", csv_datei(
+            kopf,
+            ["", "Koch A", "Casino Menüservice GmbH", "Hannover"], ["", "Koch B", "casino  menüservice gmbh", ""],
+            ["", "Koch C", "Casino Menüservice GmbH", ""],
+            ["", "Petra", "Muster AG", ""], ["40200", "Paul", "Muster AG", "Köln"],
+            ["40300", "Eva", "Gleich GmbH", ""], ["40301", "Udo", "Gleich GmbH", ""],
+            ["", "Neu", "Alt Vorhanden GmbH", "Essen"],
+            ["", "Thomas Müller", "", "Bonn"], ["", "Thomas Müller", "", "Berlin"]))
+        casino = Kunde.objects.get(name1="Casino Menüservice GmbH")
+        self.assertEqual(casino.nummer, "70000")
+        self.assertEqual(sorted(casino.ansprechpartner.values_list("nachname", flat=True)), ["Koch A", "Koch B", "Koch C"])
+        muster = Kunde.objects.get(nummer="40200")
+        self.assertEqual(sorted(muster.ansprechpartner.values_list("nachname", flat=True)), ["Paul", "Petra"])
+        self.assertEqual(Kunde.objects.filter(name1="Gleich GmbH").count(), 2)  # die Nummer gewinnt
+        alt = Kunde.objects.get(nummer="40100")
+        self.assertEqual((alt.ort, list(alt.ansprechpartner.values_list("nachname", flat=True))), ("Essen", ["Neu"]))
+        self.assertEqual(sorted(Kunde.objects.filter(name1="Thomas Müller").values_list("ort", flat=True)), ["Berlin", "Bonn"])
+        self.assertEqual(Kunde.objects.count(), 7)
+        self.assertEqual(ergebnis["neu"], 6)
+
+    def test_anrede_des_kunden_und_titel_der_person(self):
+        """Hinweis des Nutzers 01.12.2026: „Anrede“ ist die Anrede des Kunden als Nummer der Anrede-Tabelle (3 = Firma auf
+        dem Server), „Titel“ die der Person (1 Herr, 2 Frau)."""
+        kopf = ["Kunden-Nr.", "Name 2", "Name 3", "Anrede", "Strasse", "Land", "PLZ", "Ort", "Web-Seite", "Bemerkung", "Hinweis",
+                "Titel", "Name 1", "E-Mail"]
+        importieren("k.csv", csv_datei(
+            kopf, ["10379", "Oguz Test", "OKAY Computer", "3", "Parallelstr. 9", "Germany", "42719", "Solingen", "", "", "", "1",
+                   "O. Test", "info@test.example"],
+            ["11793", "RoCas GbR", "", "3", "Martinus Str. 3", "", "41849", "Wassenberg", "", "", "", "2", "A.Casteel", ""]))
+        k = Kunde.objects.get(nummer="10379")
+        self.assertEqual((k.anrede.bezeichnung, k.name1, k.name2), ("Firma", "Oguz Test", "OKAY Computer"))
+        self.assertEqual(k.ansprechpartner.get().anrede.bezeichnung, "Herr")
+        self.assertEqual(Kunde.objects.get(nummer="11793").ansprechpartner.get().anrede.bezeichnung, "Frau")
+        with self.assertRaises(ImportFehler) as f:
+            importieren("k.csv", csv_datei(["Kunden-Nr.", "Name 1", "Anrede"], ["1", "x", "9"]))
+        self.assertIn("Anrede 9 gibt es nicht (Verwaltung → Anreden: 1 = Herr, 2 = Frau, 3 = Firma)",
+                      " ".join(f.exception.fehler))
+
+    def test_firma_ohne_nummer_mit_mehreren_nummern_ist_fehler(self):
+        kopf = ["Kunden-Nr.", "Name 1", "Name 2"]
+        with self.assertRaisesMessage(ImportFehler, "Nichts importiert") as f:
+            importieren("k.csv", csv_datei(kopf, ["1", "A", "Doppelt GmbH"], ["2", "B", "Doppelt GmbH"], ["", "C", "Doppelt GmbH"]))
+        self.assertIn("Zeile 4: „Doppelt GmbH“ steht mit mehreren Kundennummern in der Datei (1, 2)",
+                      " ".join(f.exception.fehler))
 
     def test_kopfzeile_ohne_kundennummer(self):
         with self.assertRaisesMessage(ImportFehler, "Kundennummer"):

@@ -37,12 +37,12 @@ BEISPIELE = {
                     "0531 123456", "bestellung@kosatec.example", "www.kosatec.example", "", "", 50, 9.9, 500, 1, "24000",
                     "23000"]]),
     # Kunden wie im Mention-Kundenstamm: je Zeile ein Kontakt, zweite Zeile = zweiter Ansprechpartner desselben Kunden
-    "kunde": (["Kunden-Nr.", "Lfd.Nr.", "Anrede", "Name 1", "Name 2", "Name 3", "Strasse", "PLZ", "Ort", "Land", "Telefon 1",
+    "kunde": (["Kunden-Nr.", "Lfd.Nr.", "Anrede", "Titel", "Name 1", "Name 2", "Name 3", "Strasse", "PLZ", "Ort", "Land", "Telefon 1",
                "E-Mail", "Umsatzsteuer-ID", "Kategorie", "Preis (1-6)", "Steuerart", "ZB 1", "IBAN", "SWIFT", "Bank",
                "Bemerkung", "Eingabedatum", "Limit", "Online"],
-              [["10001", 1, "Herr", "Max Muster", "Muster GmbH", "", "Beispielstraße 1", "42651", "Solingen", "Deutschland",
+              [["10001", 1, "Firma", "Herr", "Max Muster", "Muster GmbH", "", "Beispielstraße 1", "42651", "Solingen", "Deutschland",
                 "0212 123456", "info@muster.example", "", "GK", 2, 1, "", "", "", "", "", "01.12.2026", 5000, 0],
-               ["10001", 2, "Frau", "Erika Beispiel", "", "", "", "", "", "", "0212 123457", "buchhaltung@muster.example",
+               ["10001", 2, "", "Frau", "Erika Beispiel", "", "", "", "", "", "", "0212 123457", "buchhaltung@muster.example",
                 "", "", "", "", "", "", "", "", "", "", "", 0]]),
 }
 TEXTSPALTEN = {"Kennzeichen", "Nummer", "EAN", "Herstellernummer", "Übergeordnet", "Kostenstelle", "Kunden-Nr.", "PLZ",

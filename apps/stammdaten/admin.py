@@ -57,6 +57,7 @@ class StammImportMixin:
     import_hinweis = ""  # HTML: Spalten und Regeln
     import_rechte = ()  # zusätzliche Rechte, z. B. weil fehlende Kategorien angelegt werden
     import_bilder = False  # Artikel: zweites Feld für die Bilder als ZIP (27.11.2026)
+    import_mit_mandant = False  # Lieferanten: der gewählte Mandant für eine Spalte „Kunden-Nr.“ ohne Mandant (01.12.2026)
 
     def import_ausfuehren(self, dateiname, inhalt) -> str:
         raise NotImplementedError
@@ -105,6 +106,9 @@ class StammImportMixin:
             else:
                 try:
                     zusatz = [bilder] if self.import_bilder else []
+                    if self.import_mit_mandant:
+                        from apps.kern.kontext import mandant_oder_none
+                        zusatz.append(mandant_oder_none(request))
                     messages.success(request, self.import_ausfuehren(datei.name, datei.read(), *zusatz))
                     return redirect(reverse(f"admin:{self.opts.app_label}_{self.opts.model_name}_changelist"))
                 except ImportFehler as e:
@@ -125,10 +129,14 @@ class KundeAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin, 
         "Importiert Kunden, z. B. den Kundenstamm aus Mention (CSV, XLS oder XLSX). Pflicht: <strong>Kunden-Nr.; Name 1 oder "
         "Name 2</strong>, dazu wahlweise <strong>Lfd.Nr.; Name 3; Strasse; PLZ; Ort; Land; Telefon 1; E-Mail; Umsatzsteuer-ID; "
         "Kategorie (EK, GK, GH); Preis (1-6); Steuerart (1, 2, 3); ZB 1; IBAN; SWIFT; Bank; Kontoinhaber; Bemerkung; Hinweis; "
-        "Eingabedatum; Limit; Anrede bzw. Titel (1 = Herr, 2 = Frau); Online</strong>.<ul>"
+        "Eingabedatum; Limit; Anrede (des Kunden, Nummer aus Verwaltung → Anreden, z. B. Firma); Titel (der Person, ebenfalls Nummer aus Verwaltung → Anreden); Online</strong>.<ul>"
         "<li>Wie in Mention ist jede Zeile ein Kontakt: Zeilen mit derselben Kunden-Nr. gehören zu einem Kunden und werden "
         "seine Ansprechpartner, die kleinste Lfd.Nr. ist der Hauptkontakt. „Name 1“ ist die Person, „Name 2“ die Firma "
         "(leer bei Privatkunden, dann gilt Name 1), „Name 3“ ein Zusatz.</li>"
+        "<li>Zeilen <strong>ohne Kunden-Nr.</strong> mit derselben Firma (Name 2) werden ebenfalls ein Kunde: zu der Nummer, "
+        "unter der die Firma in der Datei steht, sonst zu einem vorhandenen Kunden mit diesem Namen, sonst neu mit der "
+        "nächsten freien Kundennummer. Die Nummer gewinnt: verschiedene Nummern bleiben verschiedene Kunden. Privatkunden "
+        "(ohne Firma) werden nie über den Namen zusammengefasst.</li>"
         "<li>Kunden gelten für beide Mandanten; das Limit wird als Kreditlimit bei beiden eingetragen.</li>"
         "<li>Vorhandene Kunden-Nr.: Der Kunde wird aktualisiert, leere Zellen lassen den alten Wert stehen. Mehrere "
         "E-Mail-Adressen: die erste ist die Hauptadresse, die übrigen kommen unter „weitere E-Mail-Adressen“.</li>"
@@ -179,23 +187,34 @@ class LieferantAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMix
     import_art = "lieferant"
     import_titel = "Lieferanten importieren"
     import_hinweis = (
-        "Importiert Lieferanten aus CSV oder Excel, eine Zeile je Lieferant. Pflicht: <strong>Lieferantennummer; Name</strong>, "
-        "dazu wahlweise <strong>Kurzname; Name 2; Name 3; Strasse; PLZ; Ort; Land; Telefon; E-Mail; Webseite; "
+        "Importiert Lieferanten aus CSV oder Excel, auch den Lieferantenstamm aus Mention. Pflicht in der Kopfzeile: "
+        "<strong>Name</strong>, dazu wahlweise <strong>Lieferantennummer; Kurzname; Name 2; Name 3; Strasse; PLZ; Ort; Land; Telefon; E-Mail; Webseite; "
         "Umsatzsteuer-ID; ZB 1; IBAN; SWIFT; Bank; Kontoinhaber; Mindestbestellwert; Versandkosten; Versandkostenfrei ab; "
-        "Lieferzeit (Tage); Bemerkung; Hinweis; Kundennummer OKAY; Kundennummer ZONE</strong>.<ul>"
+        "Lieferzeit (Tage); Bemerkung; Hinweis; Kundennummer OKAY; Kundennummer ZONE</strong> und für Ansprechpartner "
+        "<strong>Anrede; Vorname; Nachname (oder Ansprechpartner); Abteilung; Mobil</strong>.<ul>"
+        "<li><strong>Mehrere Zeilen derselben Firma</strong> werden ein Lieferant, jede Zeile mit einer Person ein "
+        "Ansprechpartner (die erste ist Hauptkontakt): gleiche Lieferantennummer, oder ohne Nummer gleicher Name. Die Nummer "
+        "gewinnt: verschiedene Nummern bleiben verschiedene Lieferanten. Ohne Nummer wird ein vorhandener Lieferant mit "
+        "diesem Namen aktualisiert, sonst bekommt der neue die nächste freie Lieferantennummer.</li>"
         "<li>Lieferanten gelten für beide Mandanten. Nur <strong>unsere Kundennummer beim Lieferanten</strong> ist je Mandant "
         "verschieden: dafür je Mandant eine Spalte „Kundennummer“ mit dem Kurznamen des Mandanten, z. B. „Kundennummer OKAY“ "
-        "= 24000 und „Kundennummer ZONE“ = 23000. Die Bestellung nimmt die Nummer des Mandanten, aus dem bestellt wird.</li>"
+        "= 24000 und „Kundennummer ZONE“ = 23000. Die Bestellung nimmt die Nummer des Mandanten, aus dem bestellt wird. "
+        "Eine Spalte nur „Kunden-Nr.“ (wie im Mention-Export) gilt für den <strong>oben gewählten Mandanten</strong>.</li>"
+        "<li>Mention-Aufbau: Stehen „Name 1“ und „Name 2“ in der Kopfzeile, ist „Name 2“ die Firma, „Name 1“ die Person "
+        "(Ansprechpartner) und „Name 3“ ein Zusatz; „Anrede“ (oder die erste von zwei Spalten „Titel“) ist die Anrede des Lieferanten als Nummer aus Verwaltung → Anreden, „Titel“ (die zweite) die der Person, ebenfalls als Nummer.</li>"
         "<li>Vorhandene Lieferantennummer: Der Lieferant wird aktualisiert, leere Zellen lassen den alten Wert stehen "
         "(auch bei Lieferanten mit Preislisten-Profil).</li>"
         "<li>Die Zahlungsbedingung (ZB 1) muss es unter dieser Nummer geben. Land als Name (Deutschland) oder Code (DE). "
         "Mehrere E-Mail-Adressen: die erste ist die Hauptadresse.</li>"
         "<li>Bei einem Fehler in einer Zeile wird nichts importiert.</li></ul>")
 
-    def import_ausfuehren(self, dateiname, inhalt):
+    import_mit_mandant = True
+
+    def import_ausfuehren(self, dateiname, inhalt, mandant=None):
         from . import lieferanten_import
-        e = lieferanten_import.importieren(dateiname, inhalt)
-        return f"{e['neu']} neu, {e['geaendert']} geändert, {e['gleich']} unverändert."
+        e = lieferanten_import.importieren(dateiname, inhalt, mandant)
+        return (f"{e['neu']} neu, {e['geaendert']} geändert, {e['gleich']} unverändert, "
+                f"{e['ansprechpartner']} Ansprechpartner neu oder aktualisiert.")
 
 
 @admin.register(m.UstIdPruefung)

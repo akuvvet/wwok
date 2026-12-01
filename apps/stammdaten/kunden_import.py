@@ -6,7 +6,6 @@ Kunden gelten für beide Mandanten: das Kreditlimit wird für jeden Mandanten ei
 aktualisiert, leere Zellen lassen den alten Wert stehen. Alles oder nichts: Bei einem Fehler wird nichts importiert.
 """
 import re
-from collections import OrderedDict
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -17,7 +16,8 @@ from apps.einkauf.preislisten import text
 from apps.kern.models import Mandant
 
 from .leistung_import import ImportFehler, datei_lesen, geld, kopfname
-from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Zahlungsbedingung
+from .models import Anrede, Ansprechpartner, Kunde, KundeMandant, Kundenart, Stammnummer, Zahlungsbedingung
+from .partner_gruppen import gruppieren
 
 SPALTEN = {
     "nummer": ("kundennr", "kundennummer", "kdnr", "nummer", "nr"),
@@ -44,21 +44,26 @@ SPALTEN = {
     "hinweis": ("hinweis",),
     "erstkontakt": ("eingabedatum", "erstkontakt"),
     "kreditlimit": ("limit", "kreditlimit"),
-    "anrede": ("anrede",),
+    "partner_anrede": ("anrede",),
     "online": ("online", "shopzugang"),
 }
 KUNDENART = {"ek": Kundenart.ENDKUNDE, "endkunde": Kundenart.ENDKUNDE, "privat": Kundenart.ENDKUNDE,
              "gk": Kundenart.GEWERBLICH, "gewerblich": Kundenart.GEWERBLICH, "gewerblicherendkunde": Kundenart.GEWERBLICH,
              "gh": Kundenart.WIEDERVERKAEUFER, "wiederverkaeufer": Kundenart.WIEDERVERKAEUFER,
              "wiederverkäufer": Kundenart.WIEDERVERKAEUFER, "haendler": Kundenart.WIEDERVERKAEUFER, "händler": Kundenart.WIEDERVERKAEUFER}
-ANREDE_ZAHL = {"1": "Herr", "2": "Frau"}  # Mention-Spalte „Titel“ (die zweite): 1 = Herr, 2 = Frau
 LAENDER = {"deutschland": "DE", "germany": "DE", "österreich": "AT", "oesterreich": "AT", "austria": "AT", "schweiz": "CH",
            "niederlande": "NL", "holland": "NL", "belgien": "BE", "luxemburg": "LU", "frankreich": "FR", "italien": "IT",
            "spanien": "ES", "polen": "PL", "dänemark": "DK", "daenemark": "DK", "tschechien": "CZ", "türkei": "TR",
-           "tuerkei": "TR", "großbritannien": "GB", "grossbritannien": "GB", "vereinigtes königreich": "GB"}
+           "tuerkei": "TR", "großbritannien": "GB", "grossbritannien": "GB", "vereinigtes königreich": "GB",
+           "england": "GB", "irland": "IE", "china": "CN", "hongkong": "HK", "honkong": "HK", "taiwan": "TW", "japan": "JP",
+           "südkorea": "KR", "korea": "KR", "usa": "US", "vereinigte staaten": "US", "kanada": "CA", "schweden": "SE",
+           "norwegen": "NO", "finnland": "FI", "portugal": "PT", "griechenland": "GR", "ungarn": "HU", "slowakei": "SK",
+           "slowenien": "SI", "kroatien": "HR", "rumänien": "RO", "bulgarien": "BG", "litauen": "LT", "lettland": "LV",
+           "estland": "EE", "zypern": "CY", "malta": "MT", "liechtenstein": "LI", "israel": "IL", "indien": "IN",
+           "vereinigte arabische emirate": "AE", "russland": "RU", "ukraine": "UA", "serbien": "RS", "bosnien": "BA"}
 JA, NEIN = {"1", "ja", "j", "x", "true", "wahr"}, {"", "0", "nein", "n", "false", "falsch"}
 # Felder am Kunden, die der Import setzt (für die Erkennung „geändert“)
-KUNDENFELDER = ("name1", "name2", "strasse", "plz", "ort", "land", "telefon", "email", "email_weitere", "ust_id", "kundenart",
+KUNDENFELDER = ("anrede_id", "name1", "name2", "strasse", "plz", "ort", "land", "telefon", "email", "email_weitere", "ust_id", "kundenart",
                 "preisstufe", "steuerart", "zahlungsbedingung_id", "iban", "bic", "bank", "kontoinhaber", "hinweis")
 
 
@@ -74,9 +79,7 @@ def spalten_finden(kopf) -> dict:
         if treffer is not None:
             spalten[feld] = treffer
     # Mention hat „Titel“ zweimal; die zweite enthält die Anrede als Zahl (1 = Herr, 2 = Frau)
-    titel = [i for i, n in enumerate(namen) if n == "titel"]
-    if "anrede" not in spalten and len(titel) > 1:
-        spalten["anrede"] = titel[1]
+    spalten.update(titel_spalten(namen, spalten))
     fehlend = [n for n, feld in (("Kundennummer", "nummer"), ("Name 1 oder Name 2", "name1")) if feld not in spalten
                and not (feld == "name1" and "name2" in spalten)]
     if fehlend:
@@ -119,15 +122,40 @@ def _ganzzahl(wert, feld) -> int:
         raise ValueError(f"Spalte {feld}: keine Zahl: '{t}'")
 
 
-def _anrede(wert, anreden):
+def titel_spalten(namen, spalten) -> dict:
+    """Mention (Hinweis des Nutzers 01.12.2026): „Anrede“ ist die Anrede des Kunden/Lieferanten, „Titel“ die der Person, beide
+    als Nummer der Anrede-Tabelle (Verwaltung → Anreden, auf dem Server 1 Herr, 2 Frau, 3 Firma). Stehen zwei Spalten „Titel“ und keine „Anrede“ in der
+    Kopfzeile, ist die erste die des Kunden/Lieferanten und die zweite die der Person."""
+    titel = [i for i, n in enumerate(namen) if n == "titel"]
+    neu = {}
+    if len(titel) > 1:
+        neu["anrede"] = titel[1]
+        if "partner_anrede" not in spalten:
+            neu["partner_anrede"] = titel[0]
+    elif titel:
+        neu["anrede"] = titel[0]
+    return neu
+
+
+def partner_anrede(wert, anreden):
+    """Anrede des Kunden/Lieferanten: Nummer aus der Anrede-Tabelle (Verwaltung → Anreden) oder deren Bezeichnung."""
     t = text(wert)
     if t in ("", "0"):
         return None
-    bezeichnung = ANREDE_ZAHL.get(t, t)
-    treffer = anreden.get(bezeichnung.lower())
+    if t.isdigit():
+        treffer = next((a for a in anreden.values() if a.nummer == int(t)), None)
+    else:
+        treffer = anreden.get(t.lower())
     if treffer is None:
-        raise ValueError(f"Anrede unbekannt: '{t}'")
+        raise ValueError(f"Anrede {t} gibt es nicht (Verwaltung → Anreden: "
+                         f"{', '.join(f'{a.nummer} = {a.bezeichnung}' for a in sorted(anreden.values(), key=lambda a: a.nummer))}).")
     return treffer
+
+
+def _anrede(wert, anreden):
+    """Anrede des Ansprechpartners: wie beim Kunden/Lieferanten über die Nummer der Anrede-Tabelle (Vorgabe des Nutzers
+    01.12.2026, Spalte „Titel“) oder die Bezeichnung."""
+    return partner_anrede(wert, anreden)
 
 
 def importieren(dateiname: str, inhalt: bytes) -> dict:
@@ -144,25 +172,22 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
             return "" if wert is None else wert
         return zelle
 
-    # Zeilen je Kundennummer sammeln (Reihenfolge der Datei, innerhalb des Kunden nach Lfd.Nr.)
-    gruppen, fehler = OrderedDict(), []
+    # Zeilen zu Kunden zusammenfassen: gleiche Nummer, ohne Nummer gleicher Firmenname (partner_gruppen)
+    eintraege, fehler = [], []
     for nr, zeile in enumerate(zeilen[1:], start=2):
         if not any(text(w) for w in zeile):
             continue
         zelle = zellen(zeile)
-        nummer = text(zelle("nummer"))
-        if not nummer:
-            fehler.append(f"Zeile {nr}: Die Kundennummer fehlt.")
+        if len(text(zelle("nummer"))) > 20:
+            fehler.append(f"Zeile {nr}: Kundennummer {text(zelle('nummer'))} ist länger als 20 Zeichen.")
             continue
-        if len(nummer) > 20:
-            fehler.append(f"Zeile {nr}: Kundennummer {nummer} ist länger als 20 Zeichen.")
-            continue
-        gruppen.setdefault(nummer.lower(), []).append((nr, zelle))
+        eintraege.append((nr, zelle))
+    gruppen = gruppieren(eintraege, lambda e: text(e[1]("nummer")), lambda e: text(e[1]("name2")), Kunde, fehler)
 
     zb = {z.nummer: z for z in Zahlungsbedingung.objects.exclude(nummer=None)}
     anreden = {a.bezeichnung.lower(): a for a in Anrede.objects.all()}
     geplant = []
-    for gruppe in gruppen.values():
+    for nummer, gruppe in gruppen:
         def lfd(eintrag):
             try:
                 return (0, float(text(eintrag[1]("lfdnr")).replace(",", ".")))
@@ -170,16 +195,15 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
                 return (1, eintrag[0])
         gruppe.sort(key=lfd)
         erste_nr, _ = gruppe[0]
-        nummer = text(gruppe[0][1]("nummer"))
 
         def erster(feld):
             return next((text(z(feld)) for _, z in gruppe if text(z(feld))), "")
 
         try:
-            k = Kunde.objects.filter(nummer__iexact=nummer).first()
+            k = Kunde.objects.filter(nummer__iexact=nummer).first() if nummer else None
             neu = k is None
             if neu:
-                k = Kunde(nummer=nummer)
+                k = Kunde(nummer=nummer or "")  # ohne Nummer: nächste freie beim Speichern
             vorher = {f: getattr(k, f) for f in KUNDENFELDER}
             firma = erster("name2") or erster("name1")
             if firma:
@@ -217,6 +241,8 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
             hinweis = "\n".join(t for t in (erster("bemerkung"), erster("hinweis")) if t)
             if hinweis:
                 k.hinweis = hinweis
+            if erster("partner_anrede") not in ("", "0"):
+                k.anrede = partner_anrede(erster("partner_anrede"), anreden)
             erstkontakt = next((_datum(z("erstkontakt")) for _, z in gruppe if _datum(z("erstkontakt"))), None)
             limit = erster("kreditlimit")
             limit = geld(limit) if limit else None
@@ -234,15 +260,16 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
                                  "shop_zugang": (online in JA) if online else None})  # leer: bleibt
             if neu and not k.name1:
                 raise ValueError("Name fehlt (Name 1 oder Name 2).")
-            k.clean_fields(exclude=["zahlungsbedingung", "anrede", "standard_versandart", "erstkontakt"])
+            k.clean_fields(exclude=["zahlungsbedingung", "anrede", "standard_versandart", "erstkontakt",
+                                    *([] if nummer else ["nummer"])])
             for kontakt in kontakte:
                 Ansprechpartner(**{f: w for f, w in kontakt.items() if w is not None}).clean_fields(
                     exclude=["kunde", "lieferant", "mandant", "anrede"])
         except ValueError as e:
-            fehler.append(f"Zeile {erste_nr} (Kunde {nummer}): {e}")
+            fehler.append(f"Zeile {erste_nr} (Kunde {nummer or 'neu'}): {e}")
             continue
         except ValidationError as e:
-            fehler.append(f"Zeile {erste_nr} (Kunde {nummer}): " + " ".join(
+            fehler.append(f"Zeile {erste_nr} (Kunde {nummer or 'neu'}): " + " ".join(
                 f"{Kunde._meta.get_field(f).verbose_name if f in [x.name for x in Kunde._meta.fields] else f}: {' '.join(m)}"
                 for f, m in e.message_dict.items()))
             continue
@@ -256,6 +283,8 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
     try:
         with transaction.atomic():
             for k, neu, geaendert, erstkontakt, limit, kontakte in geplant:
+                if not k.nummer:  # erst jetzt: alle Nummern aus der Datei sind schon gespeichert
+                    k.nummer = Stammnummer.naechste(Stammnummer.Art.KUNDE)
                 if geaendert:
                     k.save()
                 if erstkontakt and erstkontakt != k.erstkontakt:
