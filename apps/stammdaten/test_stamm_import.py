@@ -123,6 +123,18 @@ class ArtikelMetaImportTest(TestCase):
         self.assertEqual((geaendert, gleich), (0, 1))
 
 
+    def test_mention_shopware_export_ueberschriften_und_zweite_online_spalte(self):
+        """Mention-Export „Shopwareartikel“: EAN-Code, Garantie Lieferant, „… Online“-Metaspalten; „Online“ steht zweimal,
+        es gilt die letzte (01.12.2026)."""
+        kopf = ["Nummer", "Bezeichnung", "EAN-Code", "Garantie Lieferant", "Online", "Bezeichnung", "Online", "Meta Title Online",
+                "Keywords Online", "Meta Description Online"]
+        importieren("a.csv", csv_datei(kopf, ["23701", "Wandhalterung", "4016032479765", "24", "3", "Halterung", "1", "Titel",
+                                              "halterung", "Beschreibung"]), Artikeltyp.A)
+        a = Artikel.objects.get(nummer="23701")
+        self.assertEqual((a.bezeichnung, a.ean, a.garantie_monate, a.online, a.meta_titel, a.keywords, a.meta_description),
+                         ("Wandhalterung", "4016032479765", 24, True, "Titel", "halterung", "Beschreibung"))
+
+
 class KategorieHerstellerImportTest(TestCase):
     def test_kategorien_mit_ebenen(self):
         Kategorie.objects.create(nummer="1", name="Hardware")
