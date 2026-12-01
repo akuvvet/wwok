@@ -52,6 +52,8 @@ class VerwaltungImportTest(TestCase):
         a = Artikel.objects.get(nummer="99001")
         self.assertEqual((a.typ, a.kategorie.name, a.hersteller.name, a.ean, a.ek_manuell, a.vk1, a.gewicht_kg, a.garantie_monate),
                          ("A", "Netzteile", "LC-Power", "4260070120017", D("18.50"), D("29.90"), D("1.200"), 24))
+        self.assertEqual((a.kurzbeschreibung, a.meta_titel, a.meta_keywords, a.keywords),
+                         ("Leises 600-W-Netzteil", "LC-Power Netzteil 600W ATX", "Netzteil, ATX, 600W", "PSU, Stromversorgung"))
         self.assertEqual(Artikel.objects.get(nummer="40098").typ, Artikeltyp.L)
         self.assertEqual(Kategorie.objects.get(nummer="110").eltern.nummer, "100")
 
@@ -98,6 +100,27 @@ class ArtikelImportTest(TestCase):
         Kategorie.objects.create(name="Kabel", eltern=Kategorie.objects.create(name="TV"))
         with self.assertRaisesMessage(ImportFehler, "Nichts importiert"):
             importieren("a.csv", csv_datei(["Nummer", "Bezeichnung", "Kategorie"], ["K1", "HDMI", "Kabel"]), Artikeltyp.A)
+
+
+class ArtikelMetaImportTest(TestCase):
+    """Shop-Texte im Artikelimport (Wunsch des Nutzers 01.12.2026): Metatitel, Meta-Description, Meta-Keywords, Keywords und
+    Kurzbeschreibung; Schreibweisen der Überschrift egal, Zeilenumbrüche erlaubt, leere Zelle lässt den Wert stehen."""
+
+    def test_meta_spalten_neu_und_aktualisieren(self):
+        kopf = ["Artikelnummer", "Bezeichnung", "Meta Title", "Meta-Beschreibung", "Meta-Keywords", "Suchbegriffe", "Kurzbeschreibung"]
+        neu, *_ = importieren("a.csv", csv_datei(kopf, ["M1", "Maus", "Funkmaus kaufen", "Leise Funkmaus", "maus, funk", "Mouse",
+                                                         '"Zeile 1\nZeile 2"']), Artikeltyp.A)
+        self.assertEqual(neu, 1)
+        a = Artikel.objects.get(nummer="M1")
+        self.assertEqual((a.meta_titel, a.meta_description, a.meta_keywords, a.keywords, a.kurzbeschreibung),
+                         ("Funkmaus kaufen", "Leise Funkmaus", "maus, funk", "Mouse", "Zeile 1\nZeile 2"))
+        _, geaendert, gleich, _ = importieren("a.csv", csv_datei(["Nummer", "Bezeichnung", "Metatitel", "Meta-Description"],
+                                                                 ["M1", "", "Neuer Titel", ""]), Artikeltyp.A)
+        self.assertEqual((geaendert, gleich), (1, 0))
+        a.refresh_from_db()
+        self.assertEqual((a.meta_titel, a.meta_description), ("Neuer Titel", "Leise Funkmaus"))  # leere Zelle: bleibt
+        _, geaendert, gleich, _ = importieren("a.csv", csv_datei(["Nummer", "Bezeichnung", "Metatitel"], ["M1", "", "Neuer Titel"]), Artikeltyp.A)
+        self.assertEqual((geaendert, gleich), (0, 1))
 
 
 class KategorieHerstellerImportTest(TestCase):
