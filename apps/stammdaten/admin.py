@@ -118,7 +118,30 @@ class StammImportMixin:
 
 
 @admin.register(m.Kunde)
-class KundeAdmin(VerwendungsschutzMixin, BlaetternAdminMixin, admin.ModelAdmin):
+class KundeAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin, admin.ModelAdmin):
+    import_art = "kunde"
+    import_titel = "Kunden importieren"
+    import_hinweis = (
+        "Importiert Kunden, z. B. den Kundenstamm aus Mention (CSV, XLS oder XLSX). Pflicht: <strong>Kunden-Nr.; Name 1 oder "
+        "Name 2</strong>, dazu wahlweise <strong>Lfd.Nr.; Name 3; Strasse; PLZ; Ort; Land; Telefon 1; E-Mail; Umsatzsteuer-ID; "
+        "Kategorie (EK, GK, GH); Preis (1-6); Steuerart (1, 2, 3); ZB 1; IBAN; SWIFT; Bank; Kontoinhaber; Bemerkung; Hinweis; "
+        "Eingabedatum; Limit; Anrede bzw. Titel (1 = Herr, 2 = Frau); Online</strong>.<ul>"
+        "<li>Wie in Mention ist jede Zeile ein Kontakt: Zeilen mit derselben Kunden-Nr. gehören zu einem Kunden und werden "
+        "seine Ansprechpartner, die kleinste Lfd.Nr. ist der Hauptkontakt. „Name 1“ ist die Person, „Name 2“ die Firma "
+        "(leer bei Privatkunden, dann gilt Name 1), „Name 3“ ein Zusatz.</li>"
+        "<li>Kunden gelten für beide Mandanten; das Limit wird als Kreditlimit bei beiden eingetragen.</li>"
+        "<li>Vorhandene Kunden-Nr.: Der Kunde wird aktualisiert, leere Zellen lassen den alten Wert stehen. Mehrere "
+        "E-Mail-Adressen: die erste ist die Hauptadresse, die übrigen kommen unter „weitere E-Mail-Adressen“.</li>"
+        "<li>Preis 4–6 aus Mention wird VK3. Die Zahlungsbedingung (ZB 1) muss es unter dieser Nummer geben. Land als Name "
+        "(Deutschland) oder Code (DE); leer bleibt DE.</li>"
+        "<li>Bei einem Fehler in einer Zeile wird nichts importiert.</li></ul>")
+
+    def import_ausfuehren(self, dateiname, inhalt):
+        from . import kunden_import
+        e = kunden_import.importieren(dateiname, inhalt)
+        return (f"{e['neu']} neu, {e['geaendert']} geändert, {e['gleich']} unverändert, "
+                f"{e['ansprechpartner']} Ansprechpartner neu oder aktualisiert.")
+
     list_display = ["nummer", "name1", "plz", "ort", "kundenart", "preisstufe", "gesperrt"]
     list_filter = ["kundenart", "preisstufe", "steuerart", "gesperrt", "land"]
     search_fields = ["nummer", "name1", "name2", "ort", "email", "ust_id"]
