@@ -13,7 +13,7 @@ from django.db import DataError, IntegrityError, transaction
 from apps.einkauf.preislisten import text
 from apps.kern.models import Mandant
 
-from .kunden_import import _anrede, _ganzzahl, _land, adressen
+from .kunden_import import _anrede, _ganzzahl, _land, adressen, partner_anrede, titel_spalten
 from .leistung_import import ImportFehler, datei_lesen, geld, kopfname
 from .models import Anrede, Ansprechpartner, Lieferant, LieferantMandant, Stammnummer, Zahlungsbedingung
 from .partner_gruppen import gruppieren
@@ -44,7 +44,7 @@ SPALTEN = {
     "bemerkung": ("bemerkung",),
     "hinweis": ("hinweis",),
     # Ansprechpartner, je Zeile einer
-    "anrede": ("anrede",),
+    "partner_anrede": ("anrede",),
     "vorname": ("vorname",),
     "nachname": ("nachname",),
     "ansprechpartner": ("ansprechpartner", "kontakt", "kontaktperson"),
@@ -54,7 +54,7 @@ SPALTEN = {
 TEXTFELDER = ("kurzname", "name1", "name2", "name3", "strasse", "plz", "ort", "telefon", "ust_id", "iban", "bic", "bank",
               "kontoinhaber")
 GELDFELDER = ("mindestbestellwert", "versandkosten", "versandkostenfrei_ab")
-FELDER = (*TEXTFELDER, *GELDFELDER, "land", "email", "email_weitere", "webseite", "zahlungsbedingung_id", "lieferzeit_tage",
+FELDER = (*TEXTFELDER, *GELDFELDER, "anrede_id", "land", "email", "email_weitere", "webseite", "zahlungsbedingung_id", "lieferzeit_tage",
           "hinweis")
 KDNR_VORSAETZE = ("kundennummer", "kundennr", "unserekundennummer", "unserekundennr", "kdnr")
 
@@ -68,9 +68,7 @@ def spalten_finden(kopf, mandanten, mandant=None) -> tuple:
         treffer = next((namen.index(n) for n in moegliche if n in namen), None)
         if treffer is not None:
             spalten[feld] = treffer
-    titel = [i for i, n in enumerate(namen) if n == "titel"]  # wie bei Kunden: zweite Spalte „Titel“ = Anrede (1/2)
-    if "anrede" not in spalten and len(titel) > 1:
-        spalten["anrede"] = titel[1]
+    spalten.update(titel_spalten(namen, spalten))
     kdnr = {}
     for m in mandanten:
         kurz = kopfname(m.kurzname)
@@ -172,6 +170,8 @@ def importieren(dateiname: str, inhalt: bytes, mandant=None) -> dict:
             hinweis = "\n".join(t for t in (erster("bemerkung"), erster("hinweis")) if t)
             if hinweis:
                 lf.hinweis = hinweis
+            if erster("partner_anrede") not in ("", "0"):
+                lf.anrede = partner_anrede(erster("partner_anrede"), anreden)
             if neu and not lf.name1:
                 raise ValueError("Der Name fehlt.")
             kdnr = {}

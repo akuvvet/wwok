@@ -114,6 +114,27 @@ class KundenImportTest(TestCase):
         self.assertEqual(Kunde.objects.count(), 7)
         self.assertEqual(ergebnis["neu"], 6)
 
+    def test_anrede_des_kunden_und_titel_der_person(self):
+        """Hinweis des Nutzers 01.12.2026: „Anrede“ ist die Anrede des Kunden als Nummer der Anrede-Tabelle (3 = Firma auf
+        dem Server), „Titel“ die der Person (1 Herr, 2 Frau)."""
+        Anrede.objects.all().delete()
+        for nr, name in ((1, "Herr"), (2, "Frau"), (3, "Firma")):
+            Anrede.objects.create(nummer=nr, bezeichnung=name)
+        kopf = ["Kunden-Nr.", "Name 2", "Name 3", "Anrede", "Strasse", "Land", "PLZ", "Ort", "Web-Seite", "Bemerkung", "Hinweis",
+                "Titel", "Name 1", "E-Mail"]
+        importieren("k.csv", csv_datei(
+            kopf, ["10379", "Oguz Test", "OKAY Computer", "3", "Parallelstr. 9", "Germany", "42719", "Solingen", "", "", "", "1",
+                   "O. Test", "info@test.example"],
+            ["11793", "RoCas GbR", "", "3", "Martinus Str. 3", "", "41849", "Wassenberg", "", "", "", "2", "A.Casteel", ""]))
+        k = Kunde.objects.get(nummer="10379")
+        self.assertEqual((k.anrede.bezeichnung, k.name1, k.name2), ("Firma", "Oguz Test", "OKAY Computer"))
+        self.assertEqual(k.ansprechpartner.get().anrede.bezeichnung, "Herr")
+        self.assertEqual(Kunde.objects.get(nummer="11793").ansprechpartner.get().anrede.bezeichnung, "Frau")
+        with self.assertRaises(ImportFehler) as f:
+            importieren("k.csv", csv_datei(["Kunden-Nr.", "Name 1", "Anrede"], ["1", "x", "9"]))
+        self.assertIn("Anrede 9 gibt es nicht (Verwaltung → Anreden: 1 = Herr, 2 = Frau, 3 = Firma)",
+                      " ".join(f.exception.fehler))
+
     def test_firma_ohne_nummer_mit_mehreren_nummern_ist_fehler(self):
         kopf = ["Kunden-Nr.", "Name 1", "Name 2"]
         with self.assertRaisesMessage(ImportFehler, "Nichts importiert") as f:

@@ -44,7 +44,7 @@ SPALTEN = {
     "hinweis": ("hinweis",),
     "erstkontakt": ("eingabedatum", "erstkontakt"),
     "kreditlimit": ("limit", "kreditlimit"),
-    "anrede": ("anrede",),
+    "partner_anrede": ("anrede",),
     "online": ("online", "shopzugang"),
 }
 KUNDENART = {"ek": Kundenart.ENDKUNDE, "endkunde": Kundenart.ENDKUNDE, "privat": Kundenart.ENDKUNDE,
@@ -64,7 +64,7 @@ LAENDER = {"deutschland": "DE", "germany": "DE", "österreich": "AT", "oesterrei
            "vereinigte arabische emirate": "AE", "russland": "RU", "ukraine": "UA", "serbien": "RS", "bosnien": "BA"}
 JA, NEIN = {"1", "ja", "j", "x", "true", "wahr"}, {"", "0", "nein", "n", "false", "falsch"}
 # Felder am Kunden, die der Import setzt (für die Erkennung „geändert“)
-KUNDENFELDER = ("name1", "name2", "strasse", "plz", "ort", "land", "telefon", "email", "email_weitere", "ust_id", "kundenart",
+KUNDENFELDER = ("anrede_id", "name1", "name2", "strasse", "plz", "ort", "land", "telefon", "email", "email_weitere", "ust_id", "kundenart",
                 "preisstufe", "steuerart", "zahlungsbedingung_id", "iban", "bic", "bank", "kontoinhaber", "hinweis")
 
 
@@ -80,9 +80,7 @@ def spalten_finden(kopf) -> dict:
         if treffer is not None:
             spalten[feld] = treffer
     # Mention hat „Titel“ zweimal; die zweite enthält die Anrede als Zahl (1 = Herr, 2 = Frau)
-    titel = [i for i, n in enumerate(namen) if n == "titel"]
-    if "anrede" not in spalten and len(titel) > 1:
-        spalten["anrede"] = titel[1]
+    spalten.update(titel_spalten(namen, spalten))
     fehlend = [n for n, feld in (("Kundennummer", "nummer"), ("Name 1 oder Name 2", "name1")) if feld not in spalten
                and not (feld == "name1" and "name2" in spalten)]
     if fehlend:
@@ -123,6 +121,36 @@ def _ganzzahl(wert, feld) -> int:
         return int(float(t))
     except ValueError:
         raise ValueError(f"Spalte {feld}: keine Zahl: '{t}'")
+
+
+def titel_spalten(namen, spalten) -> dict:
+    """Mention (Hinweis des Nutzers 01.12.2026): „Anrede“ ist die Anrede des Kunden/Lieferanten als Nummer der Anrede-Tabelle
+    (z. B. 3 = Firma), „Titel“ die Anrede der Person (1 Herr, 2 Frau). Stehen zwei Spalten „Titel“ und keine „Anrede“ in der
+    Kopfzeile, ist die erste die des Kunden/Lieferanten und die zweite die der Person."""
+    titel = [i for i, n in enumerate(namen) if n == "titel"]
+    neu = {}
+    if len(titel) > 1:
+        neu["anrede"] = titel[1]
+        if "partner_anrede" not in spalten:
+            neu["partner_anrede"] = titel[0]
+    elif titel:
+        neu["anrede"] = titel[0]
+    return neu
+
+
+def partner_anrede(wert, anreden):
+    """Anrede des Kunden/Lieferanten: Nummer aus der Anrede-Tabelle (Verwaltung → Anreden) oder deren Bezeichnung."""
+    t = text(wert)
+    if t in ("", "0"):
+        return None
+    if t.isdigit():
+        treffer = next((a for a in anreden.values() if a.nummer == int(t)), None)
+    else:
+        treffer = anreden.get(t.lower())
+    if treffer is None:
+        raise ValueError(f"Anrede {t} gibt es nicht (Verwaltung → Anreden: "
+                         f"{', '.join(f'{a.nummer} = {a.bezeichnung}' for a in sorted(anreden.values(), key=lambda a: a.nummer))}).")
+    return treffer
 
 
 def _anrede(wert, anreden):
@@ -221,6 +249,8 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
             hinweis = "\n".join(t for t in (erster("bemerkung"), erster("hinweis")) if t)
             if hinweis:
                 k.hinweis = hinweis
+            if erster("partner_anrede") not in ("", "0"):
+                k.anrede = partner_anrede(erster("partner_anrede"), anreden)
             erstkontakt = next((_datum(z("erstkontakt")) for _, z in gruppe if _datum(z("erstkontakt"))), None)
             limit = erster("kreditlimit")
             limit = geld(limit) if limit else None
