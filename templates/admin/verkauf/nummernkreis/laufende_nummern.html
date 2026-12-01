@@ -1,6 +1,6 @@
 {% extends "admin/base_site.html" %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Start</a> › Laufende Nummern</div>{% endblock %}
-{% block content %}
+{% block content %}<div id="content-main">
 <form method="post">{% csrf_token %}
   <h2>Belege</h2>
   <p>Eingetragen wird die nächste Nummer. Die Zählung läuft über den Jahreswechsel weiter und liegt immer über der höchsten vergebenen Nummer. Rechnungen und Gutschriften sind nur einstellbar, solange in {{ jahr|stringformat:"d" }} noch keine vergeben ist.</p>
@@ -18,4 +18,5 @@
   </table>
   <div class="submit-row" style="margin-top:16px"><input type="submit" class="default" value="Speichern"></div>
 </form>
+</div>
 {% endblock %}
