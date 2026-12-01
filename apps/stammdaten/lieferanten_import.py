@@ -59,8 +59,9 @@ FELDER = (*TEXTFELDER, *GELDFELDER, "land", "email", "email_weitere", "webseite"
 KDNR_VORSAETZE = ("kundennummer", "kundennr", "unserekundennummer", "unserekundennr", "kdnr")
 
 
-def spalten_finden(kopf, mandanten) -> tuple:
-    """(Spalten der Felder, {Mandant: Spalte für unsere Kundennummer})."""
+def spalten_finden(kopf, mandanten, mandant=None) -> tuple:
+    """(Spalten der Felder, {Mandant: Spalte für unsere Kundennummer}). Eine Spalte „Kunden-Nr.“ ohne Mandant (Mention-Export)
+    gilt für den Mandanten, unter dem importiert wird (mandant); ohne ihn wird sie abgewiesen."""
     namen = [kopfname(k) for k in kopf]
     spalten = {}
     for feld, moegliche in SPALTEN.items():
@@ -77,30 +78,45 @@ def spalten_finden(kopf, mandanten) -> tuple:
         if treffer is not None:
             kdnr[m] = treffer
     ohne_mandant = [kopf[i] for i, n in enumerate(namen) if n in KDNR_VORSAETZE]
-    if ohne_mandant:
+    if ohne_mandant and mandant is not None and mandant not in kdnr:
+        kdnr[mandant] = next(i for i, n in enumerate(namen) if n in KDNR_VORSAETZE)
+    elif ohne_mandant:
         beispiele = " und ".join(f"„Kundennummer {m.kurzname}“" for m in mandanten) or "„Kundennummer OKAY“"
         raise ImportFehler(f"Spalte „{ohne_mandant[0]}“: Unsere Kundennummer ist je Mandant verschieden. Bitte die Spalte "
                            f"nach dem Mandanten benennen, z. B. {beispiele}.")
-    fehlend = [n for n, feld in (("Lieferantennummer", "nummer"), ("Name", "name1")) if feld not in spalten]
-    if fehlend:
-        raise ImportFehler(f"In der Kopfzeile fehlt: {', '.join(fehlend)}.")
+    if "name1" not in spalten and "name2" not in spalten:
+        raise ImportFehler("In der Kopfzeile fehlt: Name.")
     return spalten, kdnr
 
 
-def importieren(dateiname: str, inhalt: bytes) -> dict:
-    """Gibt {neu, geaendert, gleich, ansprechpartner} zurück; wirft ImportFehler mit allen fehlerhaften Zeilen."""
+def importieren(dateiname: str, inhalt: bytes, mandant=None) -> dict:
+    """Gibt {neu, geaendert, gleich, ansprechpartner} zurück; wirft ImportFehler mit allen fehlerhaften Zeilen. mandant: unter
+    welchem Mandanten importiert wird (für eine Spalte „Kunden-Nr.“ ohne Mandant)."""
     zeilen = datei_lesen(dateiname, inhalt)
     if not zeilen:
         raise ImportFehler("Die Datei ist leer.")
     mandanten = list(Mandant.objects.order_by("kurzname"))
-    spalten, kdnr_spalten = spalten_finden(zeilen[0], mandanten)
+    spalten, kdnr_spalten = spalten_finden(zeilen[0], mandanten, mandant)
+    # Mention-Aufbau wie beim Kundenstamm: „Name 2“ ist die Firma, „Name 1“ die Person, „Name 3“ ein Zusatz
+    mention = "name1" in spalten and "name2" in spalten
     zb = {z.nummer: z for z in Zahlungsbedingung.objects.exclude(nummer=None)}
     anreden = {a.bezeichnung.lower(): a for a in Anrede.objects.all()}
 
     def zellen(zeile):
-        def zelle(feld):
+        def roh(feld):
             i = kdnr_spalten.get(feld) if isinstance(feld, Mandant) else spalten.get(feld)
             return text(zeile[i]) if i is not None and i < len(zeile) and zeile[i] is not None else ""
+
+        def zelle(feld):
+            if mention and feld == "name1":
+                return roh("name2") or roh("name1")
+            if mention and feld == "name2":
+                return roh("name3")
+            if mention and feld == "name3":
+                return ""
+            if mention and feld == "ansprechpartner":
+                return roh("ansprechpartner") or (roh("name1") if roh("name2") else "")
+            return roh(feld)
         return zelle
 
     eintraege, fehler = [], []

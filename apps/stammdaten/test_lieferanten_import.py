@@ -73,6 +73,40 @@ class LieferantenImportTest(TestCase):
             self.assertIn(teil, text)
         self.assertFalse(Lieferant.objects.exists())
 
+    def test_mention_lieferantenstamm(self):
+        """Mention-Export (01.12.2026): keine Lieferantennummer, „Name 2“ = Firma, „Name 1“ = Person, „Name 3“ = Zusatz,
+        zweite „Titel“-Spalte = Anrede (1 Herr, 2 Frau, 3 Firma, 0 keine), „Kunden-Nr.“ gilt für den gewählten Mandanten."""
+        from .models import Anrede
+        for nr, name in ((1, "Firma"), (2, "Herr"), (3, "Frau")):
+            Anrede.objects.get_or_create(bezeichnung=name, defaults={"nummer": nr})
+        Stammnummer.setzen(Stammnummer.Art.LIEFERANT, 1)
+        kopf = ["Kunden-Nr.", "Name 2", "Name 3", "Titel", "Strasse", "Land", "PLZ", "Ort", "Web-Seite", "Bemerkung", "Hinweis",
+                "Titel", "Name 1", "E-Mail", "Telefon 1", "Telefon 2", "Fax-Nr."]
+        datei = csv_datei(
+            kopf,
+            ["107673", "JET Tankstellen Deutschland GmbH", "Jet Card Team", "3", "Caffamacherreihe 1", "Germany", "20355",
+             "Hamburg", "www.jet.example", "", "", "1", "Jan Jet", "jan@jet.example", "040 1", "0170 1", "040 9"],
+            ["", "DHL Vertriebs GmbH", "", "3", "Weg 1", "Deutschland", "53113", "Bonn", "", "", "", "2", "Petra Post",
+             "petra@dhl.example", "", "", ""],
+            ["", "DHL Vertriebs GmbH", "", "3", "Weg 1", "Deutschland", "53113", "Bonn", "", "", "", "0", "Paul Paket", "", "",
+             "", ""],
+            ["", "Shenzhen Parts Ltd", "", "3", "Road 8", "China", "", "Shenzhen", "", "", "", "3", "", "", "", "", ""])
+        with self.assertRaisesMessage(ImportFehler, "Kundennummer OKAY"):  # ohne Mandant: unklar, wofür die Nummer gilt
+            importieren("l.csv", datei)
+        ergebnis = importieren("l.csv", datei, self.zone)
+        self.assertEqual((ergebnis["neu"], ergebnis["ansprechpartner"]), (3, 3))
+        jet = Lieferant.objects.get(name1="JET Tankstellen Deutschland GmbH")
+        self.assertEqual((jet.nummer, jet.name2, jet.land, jet.webseite), ("1", "Jet Card Team", "DE", "https://www.jet.example"))
+        self.assertEqual(self.kdnr(jet), {"OKAY": "", "ZONE": "107673"})
+        ap = jet.ansprechpartner.get()
+        self.assertEqual((ap.nachname, ap.anrede.bezeichnung, ap.email, ap.mobil, ap.hauptkontakt),
+                         ("Jan Jet", "Herr", "jan@jet.example", "0170 1", True))
+        dhl = Lieferant.objects.get(name1="DHL Vertriebs GmbH")
+        self.assertEqual(sorted((a.nachname, str(a.anrede or "")) for a in dhl.ansprechpartner.all()),
+                         [("Paul Paket", ""), ("Petra Post", "Frau")])
+        china = Lieferant.objects.get(name1="Shenzhen Parts Ltd")
+        self.assertEqual((china.land, china.ansprechpartner.count()), ("CN", 0))
+
     def test_mehrere_zeilen_einer_firma_werden_ansprechpartner(self):
         """Wunsch des Nutzers 01.12.2026: gleiche Nummer oder ohne Nummer gleicher Name = ein Lieferant mit Ansprechpartnern;
         die Nummer gewinnt; ohne Nummer die nächste freie Lieferantennummer."""

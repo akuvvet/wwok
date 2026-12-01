@@ -51,11 +51,17 @@ KUNDENART = {"ek": Kundenart.ENDKUNDE, "endkunde": Kundenart.ENDKUNDE, "privat":
              "gk": Kundenart.GEWERBLICH, "gewerblich": Kundenart.GEWERBLICH, "gewerblicherendkunde": Kundenart.GEWERBLICH,
              "gh": Kundenart.WIEDERVERKAEUFER, "wiederverkaeufer": Kundenart.WIEDERVERKAEUFER,
              "wiederverkäufer": Kundenart.WIEDERVERKAEUFER, "haendler": Kundenart.WIEDERVERKAEUFER, "händler": Kundenart.WIEDERVERKAEUFER}
-ANREDE_ZAHL = {"1": "Herr", "2": "Frau"}  # Mention-Spalte „Titel“ (die zweite): 1 = Herr, 2 = Frau
+ANREDE_ZAHL = {"1": "Herr", "2": "Frau", "3": "Firma"}  # Mention-Spalte „Titel“ (die zweite): 1 Herr, 2 Frau, 3 Firma
 LAENDER = {"deutschland": "DE", "germany": "DE", "österreich": "AT", "oesterreich": "AT", "austria": "AT", "schweiz": "CH",
            "niederlande": "NL", "holland": "NL", "belgien": "BE", "luxemburg": "LU", "frankreich": "FR", "italien": "IT",
            "spanien": "ES", "polen": "PL", "dänemark": "DK", "daenemark": "DK", "tschechien": "CZ", "türkei": "TR",
-           "tuerkei": "TR", "großbritannien": "GB", "grossbritannien": "GB", "vereinigtes königreich": "GB"}
+           "tuerkei": "TR", "großbritannien": "GB", "grossbritannien": "GB", "vereinigtes königreich": "GB",
+           "england": "GB", "irland": "IE", "china": "CN", "hongkong": "HK", "honkong": "HK", "taiwan": "TW", "japan": "JP",
+           "südkorea": "KR", "korea": "KR", "usa": "US", "vereinigte staaten": "US", "kanada": "CA", "schweden": "SE",
+           "norwegen": "NO", "finnland": "FI", "portugal": "PT", "griechenland": "GR", "ungarn": "HU", "slowakei": "SK",
+           "slowenien": "SI", "kroatien": "HR", "rumänien": "RO", "bulgarien": "BG", "litauen": "LT", "lettland": "LV",
+           "estland": "EE", "zypern": "CY", "malta": "MT", "liechtenstein": "LI", "israel": "IL", "indien": "IN",
+           "vereinigte arabische emirate": "AE", "russland": "RU", "ukraine": "UA", "serbien": "RS", "bosnien": "BA"}
 JA, NEIN = {"1", "ja", "j", "x", "true", "wahr"}, {"", "0", "nein", "n", "false", "falsch"}
 # Felder am Kunden, die der Import setzt (für die Erkennung „geändert“)
 KUNDENFELDER = ("name1", "name2", "strasse", "plz", "ort", "land", "telefon", "email", "email_weitere", "ust_id", "kundenart",
@@ -125,6 +131,8 @@ def _anrede(wert, anreden):
         return None
     bezeichnung = ANREDE_ZAHL.get(t, t)
     treffer = anreden.get(bezeichnung.lower())
+    if treffer is None and t.isdigit():
+        return None  # andere Zahl aus Mention: ohne Anrede
     if treffer is None:
         raise ValueError(f"Anrede unbekannt: '{t}'")
     return treffer

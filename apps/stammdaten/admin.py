@@ -57,6 +57,7 @@ class StammImportMixin:
     import_hinweis = ""  # HTML: Spalten und Regeln
     import_rechte = ()  # zusätzliche Rechte, z. B. weil fehlende Kategorien angelegt werden
     import_bilder = False  # Artikel: zweites Feld für die Bilder als ZIP (27.11.2026)
+    import_mit_mandant = False  # Lieferanten: der gewählte Mandant für eine Spalte „Kunden-Nr.“ ohne Mandant (01.12.2026)
 
     def import_ausfuehren(self, dateiname, inhalt) -> str:
         raise NotImplementedError
@@ -105,6 +106,9 @@ class StammImportMixin:
             else:
                 try:
                     zusatz = [bilder] if self.import_bilder else []
+                    if self.import_mit_mandant:
+                        from apps.kern.kontext import mandant_oder_none
+                        zusatz.append(mandant_oder_none(request))
                     messages.success(request, self.import_ausfuehren(datei.name, datei.read(), *zusatz))
                     return redirect(reverse(f"admin:{self.opts.app_label}_{self.opts.model_name}_changelist"))
                 except ImportFehler as e:
@@ -183,8 +187,8 @@ class LieferantAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMix
     import_art = "lieferant"
     import_titel = "Lieferanten importieren"
     import_hinweis = (
-        "Importiert Lieferanten aus CSV oder Excel. Pflicht in der Kopfzeile: <strong>Lieferantennummer; Name</strong>, "
-        "dazu wahlweise <strong>Kurzname; Name 2; Name 3; Strasse; PLZ; Ort; Land; Telefon; E-Mail; Webseite; "
+        "Importiert Lieferanten aus CSV oder Excel, auch den Lieferantenstamm aus Mention. Pflicht in der Kopfzeile: "
+        "<strong>Name</strong>, dazu wahlweise <strong>Lieferantennummer; Kurzname; Name 2; Name 3; Strasse; PLZ; Ort; Land; Telefon; E-Mail; Webseite; "
         "Umsatzsteuer-ID; ZB 1; IBAN; SWIFT; Bank; Kontoinhaber; Mindestbestellwert; Versandkosten; Versandkostenfrei ab; "
         "Lieferzeit (Tage); Bemerkung; Hinweis; Kundennummer OKAY; Kundennummer ZONE</strong> und für Ansprechpartner "
         "<strong>Anrede; Vorname; Nachname (oder Ansprechpartner); Abteilung; Mobil</strong>.<ul>"
@@ -194,16 +198,21 @@ class LieferantAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMix
         "diesem Namen aktualisiert, sonst bekommt der neue die nächste freie Lieferantennummer.</li>"
         "<li>Lieferanten gelten für beide Mandanten. Nur <strong>unsere Kundennummer beim Lieferanten</strong> ist je Mandant "
         "verschieden: dafür je Mandant eine Spalte „Kundennummer“ mit dem Kurznamen des Mandanten, z. B. „Kundennummer OKAY“ "
-        "= 24000 und „Kundennummer ZONE“ = 23000. Die Bestellung nimmt die Nummer des Mandanten, aus dem bestellt wird.</li>"
+        "= 24000 und „Kundennummer ZONE“ = 23000. Die Bestellung nimmt die Nummer des Mandanten, aus dem bestellt wird. "
+        "Eine Spalte nur „Kunden-Nr.“ (wie im Mention-Export) gilt für den <strong>oben gewählten Mandanten</strong>.</li>"
+        "<li>Mention-Aufbau: Stehen „Name 1“ und „Name 2“ in der Kopfzeile, ist „Name 2“ die Firma, „Name 1“ die Person "
+        "(Ansprechpartner) und „Name 3“ ein Zusatz; die zweite Spalte „Titel“ ist die Anrede (1 Herr, 2 Frau).</li>"
         "<li>Vorhandene Lieferantennummer: Der Lieferant wird aktualisiert, leere Zellen lassen den alten Wert stehen "
         "(auch bei Lieferanten mit Preislisten-Profil).</li>"
         "<li>Die Zahlungsbedingung (ZB 1) muss es unter dieser Nummer geben. Land als Name (Deutschland) oder Code (DE). "
         "Mehrere E-Mail-Adressen: die erste ist die Hauptadresse.</li>"
         "<li>Bei einem Fehler in einer Zeile wird nichts importiert.</li></ul>")
 
-    def import_ausfuehren(self, dateiname, inhalt):
+    import_mit_mandant = True
+
+    def import_ausfuehren(self, dateiname, inhalt, mandant=None):
         from . import lieferanten_import
-        e = lieferanten_import.importieren(dateiname, inhalt)
+        e = lieferanten_import.importieren(dateiname, inhalt, mandant)
         return (f"{e['neu']} neu, {e['geaendert']} geändert, {e['gleich']} unverändert, "
                 f"{e['ansprechpartner']} Ansprechpartner neu oder aktualisiert.")
 
