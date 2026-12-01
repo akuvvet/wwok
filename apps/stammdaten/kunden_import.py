@@ -44,7 +44,8 @@ SPALTEN = {
     "hinweis": ("hinweis",),
     "erstkontakt": ("eingabedatum", "erstkontakt"),
     "kreditlimit": ("limit", "kreditlimit"),
-    "partner_anrede": ("anrede",),
+    "partner_anrede": ("anrede", "anredefirma", "anredekunde", "anredelieferant"),
+    "anrede": ("anredeansprech", "anredeansprechpartner", "anredeperson", "anredekontakt"),
     "online": ("online", "shopzugang"),
 }
 KUNDENART = {"ek": Kundenart.ENDKUNDE, "endkunde": Kundenart.ENDKUNDE, "privat": Kundenart.ENDKUNDE,
@@ -130,11 +131,11 @@ def titel_spalten(namen, spalten) -> dict:
     neu = {}
     if len(titel) > 1:
         neu["anrede"] = titel[1]
-        if "partner_anrede" not in spalten:
-            neu["partner_anrede"] = titel[0]
+        neu["partner_anrede"] = titel[0]
     elif titel:
         neu["anrede"] = titel[0]
-    return neu
+    # eigene Spalten („Anrede-Firma“, „Anrede-Ansprech“) haben Vorrang
+    return {feld: i for feld, i in neu.items() if feld not in spalten}
 
 
 def partner_anrede(wert, anreden):

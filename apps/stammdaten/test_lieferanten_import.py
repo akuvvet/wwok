@@ -108,6 +108,36 @@ class LieferantenImportTest(TestCase):
         china = Lieferant.objects.get(name1="Shenzhen Parts Ltd")
         self.assertEqual((china.land, china.ansprechpartner.count()), ("CN", 0))
 
+    def test_mention_export_mit_lieferantennummer_und_anrede_spalten(self):
+        """Mention-Export vom 01.12.2026: „Lieferanten-Nr.“ wird übernommen (die Nummer gewinnt), „Anrede-Firma“ ist die Anrede
+        des Lieferanten, „Anrede-Ansprech“ die der Person, beide als Nummer der Anrede-Tabelle; Zahlart, BLZ und Konto-Nr.
+        werden nicht gebraucht."""
+        from .models import Anrede
+        Anrede.objects.all().delete()  # Nummern wie auf dem Server
+        for nr, name in ((1, "Herr"), (2, "Frau"), (3, "Firma")):
+            Anrede.objects.create(nummer=nr, bezeichnung=name)
+        kopf = ["Kunden-Nr.", "Name 2", "Name 3", "Anrede-Firma", "Strasse", "Land", "PLZ", "Ort", "Web-Seite", "Bemerkung",
+                "Hinweis", "Anrede-Ansprech", "Name 1", "E-Mail", "Telefon 1", "Telefon 2", "Fax-Nr.", "IBAN", "BIC", "BLZ", "Bank",
+                "Konto-Nr.", "Umsatzsteuer-ID", "Zahlart", "Zahlungsbedingung", "Lieferanten-Nr."]
+        ergebnis = importieren("l.csv", csv_datei(
+            kopf,
+            ["", "Beispiel-Trading", "Max Beispiel", "0", "Weg 1", "Deutschland", "42719", "Solingen", "", "", "", "1",
+             "Max Beispiel", "max@beispiel.example", "0157 1", "", "", "DE89370400440532013000", "COBADEFFXXX", "37040044",
+             "Commerzbank", "532013000", "", "4", "", "70001"],
+            ["", "Projekt Business GmbH", "", "1", "Str. 14", "Germany", "10969", "Berlin", "", "", "", "3", "Empfang",
+             "info@projekt.example", "030 1", "", "030 9", "", "", "", "", "", "", "4", "", "70002"],
+            ["000003", "Sezgin Beispiel", "", "0", "Hauptstr. 62", "Deutschland", "42651", "Solingen", "", "", "", "2", "", "",
+             "", "", "", "", "", "10070024", "Deutsche Bank", "1057454", "", "4", "", "70004"]), self.okay)
+        self.assertEqual((ergebnis["neu"], ergebnis["ansprechpartner"]), (3, 2))
+        a = Lieferant.objects.get(nummer="70001")
+        self.assertEqual((a.name1, a.name2, a.anrede, a.iban, a.bic, a.bank, a.kontoinhaber),
+                         ("Beispiel-Trading", "Max Beispiel", None, "DE89370400440532013000", "COBADEFFXXX", "Commerzbank",
+                          "Beispiel-Trading"))
+        self.assertEqual(a.ansprechpartner.get().anrede.bezeichnung, "Herr")
+        b = Lieferant.objects.get(nummer="70002")
+        self.assertEqual((b.anrede.bezeichnung, b.ansprechpartner.get().anrede.bezeichnung), ("Herr", "Firma"))
+        self.assertEqual(self.kdnr(Lieferant.objects.get(nummer="70004")), {"OKAY": "000003", "ZONE": ""})
+
     def test_mehrere_zeilen_einer_firma_werden_ansprechpartner(self):
         """Wunsch des Nutzers 01.12.2026: gleiche Nummer oder ohne Nummer gleicher Name = ein Lieferant mit Ansprechpartnern;
         die Nummer gewinnt; ohne Nummer die nächste freie Lieferantennummer."""
