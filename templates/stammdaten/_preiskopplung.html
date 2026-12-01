@@ -46,27 +46,43 @@ aus dem EK nach (data-ek an den VK-Feldern), „fix“ wählt je Stufe VK oder A
     }
     if (alle) alle.addEventListener('change', aufschlagVerteilen);
     var alleVk = wurzel.querySelector('[name=vk1_fuer_alle]');
-    if (alleVk) alleVk.addEventListener('change', function () {  // VK1 fest für alle Stufen: überall VK fixieren
-      if (alleVk.checked) wurzel.querySelectorAll('[name^=fix_vk][value=vk]').forEach(function (r) { r.checked = true; });
+    function vkVerteilen() {  // Häkchen gesetzt: VK1 gilt sofort auch für VK2 und VK3, deren Aufschlag rechnet mit (Wunsch 01.12.2026)
+      var quelle = feld('vk', 1);
+      if (!alleVk || !alleVk.checked || !quelle || lesen(quelle) === null) return;  // leerer VK1 löscht nichts
+      [2, 3].forEach(function (stufe) {
+        var vk = feld('vk', stufe); if (!vk) return;
+        vk.value = quelle.value; fixen(stufe, 'vk'); if (feld('aufschlag_vk', stufe)) aufschlagAusVk(stufe);
+      });
+    }
+    if (alleVk) alleVk.addEventListener('change', function () {  // VK1 fest für alle Stufen: überall VK fixieren und übernehmen
+      if (!alleVk.checked) return;
+      wurzel.querySelectorAll('[name^=fix_vk][value=vk]').forEach(function (r) { r.checked = true; });
+      vkVerteilen();
     });
     [1, 2, 3].forEach(function (stufe) {
       var vk = feld('vk', stufe), auf = feld('aufschlag_vk', stufe);
       if (!vk || !auf) return;
-      function eigeneStufe() { if (stufe > 1 && alle) alle.checked = false; }  // VK2/VK3 einzeln geändert: gilt nicht mehr für alle
-      vk.addEventListener('input', function () {
-        eigeneStufe(); fixen(stufe, 'vk'); aufschlagAusVk(stufe);
-        if (stufe === 1) aufschlagVerteilen();
-      });
-      auf.addEventListener('input', function () {
-        eigeneStufe(); fixen(stufe, 'aufschlag'); vkAusAufschlag(stufe);
-        if (stufe === 1) aufschlagVerteilen();
-      });
+      function eigeneStufe() {  // VK2/VK3 einzeln geändert: die Häkchen „für alle“ gelten nicht mehr
+        if (stufe === 1) return;
+        if (alle) alle.checked = false;
+        if (alleVk) alleVk.checked = false;
+      }
+      function verteilen() { if (stufe === 1) { vkVerteilen(); aufschlagVerteilen(); } }
+      vk.addEventListener('input', function () { eigeneStufe(); fixen(stufe, 'vk'); aufschlagAusVk(stufe); verteilen(); });
+      auf.addEventListener('input', function () { eigeneStufe(); fixen(stufe, 'aufschlag'); vkAusAufschlag(stufe); verteilen(); });
     });
-    if (ekFeld) ekFeld.addEventListener('input', function () {  // neuer EK: das nicht fixierte Feld jeder Stufe rechnet nach
+    function ekNeu() {  // neuer EK: das nicht fixierte Feld jeder Stufe rechnet nach
       [1, 2, 3].forEach(function (stufe) {
         if (!feld('vk', stufe) || !feld('aufschlag_vk', stufe)) return;
         if (fixWert(stufe) === 'vk') aufschlagAusVk(stufe); else if (fixWert(stufe) === 'aufschlag') vkAusAufschlag(stufe);
       });
-    });
+    }
+    if (ekFeld) ekFeld.addEventListener('input', ekNeu);
+    // Gruppenartikel: Der Reiter „Komponenten“ setzt bei jeder Änderung den neuen EK (Summe der Komponenten) an die VK-Felder
+    // und ruft das hier auf – bei „Aufschlag fix“ folgt der VK sofort (Wunsch des Nutzers 01.12.2026).
+    wurzel.wwokEkNeu = function (neuerEk) {
+      [1, 2, 3].forEach(function (stufe) { var vk = feld('vk', stufe); if (vk) vk.dataset.ek = neuerEk === null ? '' : String(neuerEk); });
+      ekNeu();
+    };
   };
 </script>
