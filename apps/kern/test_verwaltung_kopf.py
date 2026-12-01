@@ -57,3 +57,20 @@ class VerwaltungKopfTest(TestCase):
     def test_andere_seiten_ohne_menusuche(self):
         html = self.client.get(reverse("admin:auth_user_change", args=[self.admin.pk])).content.decode()
         self.assertNotIn('id="wwok-menusuche"', html)
+
+    def test_laufende_nummern_scrollbar(self):
+        """Nur #content-main scrollt; ohne diesen Bereich war die Seite abgeschnitten (01.12.2026, Stammnummern unten)."""
+        html = self.client.get(reverse("admin:verkauf_nummernkreis_changelist")).content.decode()
+        self.assertRegex(html, r'<div id="content-main">\s*<form method="post">')
+        self.assertIn('name="stamm-K"', html)
+
+    def test_eigene_verwaltungsseiten_haben_scrollbereich(self):
+        from pathlib import Path
+        from django.conf import settings
+        fehlt = []
+        for ordner in settings.TEMPLATES[0]["DIRS"]:
+            for datei in Path(ordner, "admin").rglob("*.html"):
+                text = datei.read_text(encoding="utf-8")
+                if "{% block content %}" in text and "content-main" not in text:
+                    fehlt.append(str(datei))
+        self.assertEqual(fehlt, [])

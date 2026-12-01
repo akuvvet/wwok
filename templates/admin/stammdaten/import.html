@@ -2,7 +2,7 @@
 {% block breadcrumbs %}
 <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Start</a> › <a href="{{ liste_url }}">{{ opts.verbose_name_plural|capfirst }}</a> › Import</div>
 {% endblock %}
-{% block content %}
+{% block content %}<div id="content-main">
 <p>CSV- oder Excel-Datei mit Kopfzeile. Die Spalten werden an ihrem Namen erkannt, die Reihenfolge ist egal.</p>
 <div>{{ hinweis|safe }}</div>
 <p><strong>Beispieldatei</strong> (Kopfzeile und Beispielzeile, zum Ausfüllen):
@@ -14,4 +14,5 @@
     <input type="file" name="bilder" id="id_bilder" accept=".zip,application/zip"></p>{% endif %}
   <input type="submit" value="Importieren" class="default">
 </form>
+</div>
 {% endblock %}
