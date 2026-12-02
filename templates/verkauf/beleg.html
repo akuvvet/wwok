@@ -289,12 +289,14 @@
   </div>
 </div>
 <div class="karte tabinhalt" id="tab-texte" hidden>
-  <div class="raster">
-    <div><label>Text vor den Positionen (wird gedruckt)</label><textarea name="vortext" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.vortext }}</textarea></div>
-    <div><label>Text nach den Positionen (wird gedruckt)</label><textarea name="schlusstext" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.schlusstext }}</textarea></div>
-    <div><label>Interne Bemerkung (wird nicht gedruckt)</label><textarea name="bemerkung" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.bemerkung }}</textarea></div>
+  <div class="texte-untereinander">
+    <div><label>Text vor den Positionen (wird gedruckt)</label><textarea style="width:100%" name="vortext" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.vortext }}</textarea></div>
+    <div><label>Text nach den Positionen (wird gedruckt)</label><textarea style="width:100%" name="schlusstext" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.schlusstext }}</textarea></div>
+    <div><label>Interne Bemerkung (wird nicht gedruckt)</label><textarea style="width:100%" name="bemerkung" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.bemerkung }}</textarea></div>
   </div>
 </div>
+<style>.texte-untereinander { display:flex; flex-direction:column; gap:12px; max-width:1100px; }
+  .texte-untereinander textarea { width:100%; min-height:7em; resize:vertical; }</style>
 <p class="speicherleiste" id="speichern" hidden><button type="submit">Änderungen speichern</button></p>
 </form>
 {% endblock %}
