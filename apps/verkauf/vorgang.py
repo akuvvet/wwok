@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 FOLGEARTEN = (Belegart.LIEFERSCHEIN, Belegart.RECHNUNG, Belegart.PROFORMA)
 # Kopffelder, die in der Belegmaske (views.beleg_kopf) frei geändert werden können
 KOPFFELDER = ("ansprechpartner", "zahlungsbedingung", "rechnungsanschrift", "versandanschrift", "versandart", "versandkosten", "verpackung",
-              "versicherung", "referenz", "rabatt_prozent", "bezugnahme", "vortext", "schlusstext", "bemerkung")
+              "versicherung", "referenz", "referenz_vom", "rabatt_prozent", "bezugnahme", "vortext", "schlusstext", "bemerkung")
 
 
 def _benutzer():

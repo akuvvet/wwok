@@ -37,7 +37,7 @@ class PreiseTest(TestCase):
         self.assertEqual(preise.aufschlag(self.a, 3), Decimal("5"))  # andere Stufe: global
 
     def test_preis_aus_ek_fest_und_haendlerstufe(self):
-        PreisVorgabe.objects.create(aufschlag_vk1=Decimal("25"), aufschlag_vk3=Decimal("10"))
+        PreisVorgabe.objects.create(aufschlag_vk1=Decimal("25"), aufschlag_vk3=Decimal("10"), mindest_rohertrag=0)  # nur der Aufschlag
         self.assertEqual(preise.verkaufspreis(self.a, self.endkunde), (Decimal("12.50"), "stufe"))
         self.assertEqual(preise.verkaufspreis(self.a, self.haendler), (Decimal("11.00"), "stufe"))
         self.a.vk1 = Decimal("14.99")  # fest eingetragener VK gewinnt vor dem Aufschlag

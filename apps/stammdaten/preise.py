@@ -45,8 +45,16 @@ def stufenpreis(artikel, stufe: int):
     ek = _ek_quelle(artikel, mit_kosten=False)[0]
     if prozent is not None and ek:
         einheit = Decimal(getattr(artikel, "preiseinheit", 1) or 1)
-        return runden(ek * einheit * (Decimal("100") + prozent) / 100, bool(vorgabe and vorgabe.rundung_99))
+        return runden(mit_mindest(ek * einheit, prozent, vorgabe), bool(vorgabe and vorgabe.rundung_99))
     return None
+
+
+def mit_mindest(ek, prozent, vorgabe):
+    """EK + Aufschlag, mindestens EK + Mindest-Rohertrag (Globale Aufschläge, Wunsch des Nutzers 02.12.2026: bei Kleinteilen bringen
+    20 % nur Cent-Beträge – ein Kabel mit 1,04 € EK kostet so 4,04 € statt 1,25 €, mit ,99-Rundung 4,99 €)."""
+    vk = ek * (Decimal("100") + prozent) / 100
+    mindest = getattr(vorgabe, "mindest_rohertrag", None) or Decimal("0")
+    return max(vk, ek + mindest)
 
 
 def runden(vk, auf_99):
@@ -89,7 +97,7 @@ def preislistenpreis(eintrag, kunde=None):
         prozent = vorgabe.aufschlag_vk1
     if prozent is None:
         return None
-    return (eintrag.ek * (Decimal("100") + prozent) / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+    return mit_mindest(eintrag.ek, prozent, vorgabe).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def marge(ek, vk):

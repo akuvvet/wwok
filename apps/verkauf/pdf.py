@@ -95,14 +95,12 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         daten.append(["Lieferdatum", ld.strftime("%d.%m.%Y") if ld else "siehe Positionen"])
     if beleg.nummer:
         daten.insert(0, ["Bestell-Nr." if beleg.art == Belegart.AUFTRAG else f"{beleg.get_art_display()}-Nr.", beleg.nummer])
-    if beleg.referenz:
-        daten.append(["Ihre Referenz", beleg.referenz])
+    if beleg.referenz and not beleg.bezugnahme:  # mit Bezugnahmetext steht die Referenz im Satz über den Positionen
+        daten.append(["Ihre Referenz", beleg.referenz + (f" vom {beleg.referenz_vom:%d.%m.%Y}" if beleg.referenz_vom else "")])
     if beleg.ansprechpartner:
         daten.append(["Ansprechpartner", str(beleg.ansprechpartner)])
     if beleg.bearbeiter:
         daten.append(["Bearbeiter", beleg.bearbeiter.get_full_name() or beleg.bearbeiter.get_username()])
-    if beleg.bezugnahme:
-        daten.append(["Bezugnahme", beleg.bezugnahme])
     if beleg.art == Belegart.ANGEBOT and beleg.gueltig_bis:
         daten.append(["Gültig bis", beleg.gueltig_bis.strftime("%d.%m.%Y")])
     if beleg.liefertermin:
@@ -117,6 +115,8 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
 
     if beleg.vortext:
         inhalt += [absatz(beleg.vortext, normal), Spacer(1, 4 * mm)]
+    if beleg.bezugnahme_satz:  # „Ihre telefonische Bestellung 4711 vom 01.12.2026“ direkt über dem Positionskopf
+        inhalt += [absatz(beleg.bezugnahme_satz, normal), Spacer(1, 2 * mm)]
     spalten = ("Pos.", "Artikel", "Bezeichnung", "Menge") if als_lieferschein else (
         "Pos.", "Artikel", "Bezeichnung", "Menge", "Preis", "Rabatt", "Netto")
     zeilen = [[absatz(t, fett) for t in spalten]]

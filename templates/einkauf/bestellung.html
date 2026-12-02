@@ -225,7 +225,8 @@
     <fieldset {% if b.status == 'storniert' %}disabled{% endif %} style="border:0;padding:0;margin:0">
     <div class="raster">
       <div><label for="liefertermin">Liefertermin</label><input type="date" id="liefertermin" name="liefertermin" value="{{ b.liefertermin|date:'Y-m-d' }}"></div>
-      <div><label for="bezugnahme">Bezugnahme (z. B. Angebot des Lieferanten)</label><input id="bezugnahme" name="bezugnahme" value="{{ b.bezugnahme }}" maxlength="100"></div>
+      <div><label for="bezugnahme">Bezugnahme (z. B. Angebot des Lieferanten)</label><input id="bezugnahme" name="bezugnahme" value="{{ b.bezugnahme }}" maxlength="100" list="bezugnahmetexte">
+        <datalist id="bezugnahmetexte">{% for t in bezugnahmetexte %}<option value="{{ t }}">{% endfor %}</datalist></div>
       <div><label for="versandart">Versandart</label><input id="versandart" name="versandart" value="{{ b.versandart }}" maxlength="60" placeholder="z. B. DHL, Spedition, Abholung"></div>
       <div><label for="ansprechpartner">Ansprechpartner beim Lieferanten</label><select id="ansprechpartner" name="ansprechpartner">
         <option value="">– keiner –</option>

@@ -945,6 +945,10 @@ class PreisVorgabe(models.Model):
     aufschlag_vk2 = models.DecimalField("Aufschlag VK2 %", max_digits=6, decimal_places=2, null=True, blank=True)
     aufschlag_vk3 = models.DecimalField("Aufschlag VK3 %", max_digits=6, decimal_places=2, null=True, blank=True)
     rundung_99 = models.BooleanField("VK auf ,99 aufrunden", default=False, help_text="Aus: kaufmännisch auf 2 Nachkommastellen.")
+    mindest_rohertrag = models.DecimalField(  # Wunsch des Nutzers 02.12.2026: Kleinteile nicht für Cent-Beträge verkaufen
+        "Mindest-Rohertrag €", max_digits=8, decimal_places=2, default=Decimal("3"),
+        help_text="Der VK aus EK + Aufschlag liegt mindestens so viel netto über dem EK (je Preiseinheit, vor der ,99-Rundung). 0 = aus. "
+                  "Feste VK sind davon nicht betroffen.")
     # Schutzgrenzen (Issue 12, Schritt 2), alle in Prozent
     we_abweichung_prozent = models.DecimalField(
         "Wareneingang: Rückfrage ab Abweichung %", max_digits=6, decimal_places=2, default=50,

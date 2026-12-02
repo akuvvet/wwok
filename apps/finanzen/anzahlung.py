@@ -256,7 +256,7 @@ def _kopf(pf, art, **extra) -> Beleg:
         mandant=pf.mandant, art=art, kunde=pf.kunde, ansprechpartner=pf.ansprechpartner,
         rechnungsanschrift=pf.rechnungsanschrift, versandanschrift=pf.versandanschrift, versandart=pf.versandart,
         versandkosten=pf.versandkosten, verpackung=pf.verpackung, versicherung=pf.versicherung,
-        rabatt_prozent=pf.rabatt_prozent, referenz=pf.referenz, bezugnahme=pf.bezugnahme, vorgaenger=pf, **extra)
+        rabatt_prozent=pf.rabatt_prozent, referenz=pf.referenz, referenz_vom=pf.referenz_vom, bezugnahme=pf.bezugnahme, vorgaenger=pf, **extra)
 
 
 @transaction.atomic

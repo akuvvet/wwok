@@ -27,7 +27,7 @@ BEHALTEN = {
     "kern.Mandant", "kern.Listenansicht", "kern.Zahlungskonto", "kern.Plattformkonto",
     "stammdaten.Zahlungsbedingung", "stammdaten.Anrede", "stammdaten.Steuersatz", "stammdaten.Kategorie",
     "stammdaten.Leistungskategorie", "stammdaten.Hersteller", "stammdaten.PreisVorgabe", "stammdaten.Stammnummer",
-    "verkauf.Versandart", "verkauf.Mailvorlage", "verkauf.Briefprodukt",
+    "verkauf.Versandart", "verkauf.Bezugnahmetext", "verkauf.Mailvorlage", "verkauf.Briefprodukt",
     "finanzen.Mahnstufe",
     "einkauf.Preislistenprofil", "einkauf.Bestpreisplan",
     "shop.Shop", "shop.ShopKategorie",

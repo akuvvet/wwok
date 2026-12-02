@@ -20,7 +20,7 @@ from apps.kern.seiten import blaettern
 from apps.stammdaten.models import (Ansprechpartner, Anschriftart, Artikel, Kunde, Preislistenartikel, Zahlungsbedingung)
 
 from apps.lager.models import BestandReichtNicht
-from .models import (runden, GutschriftGrundFehlt, GutschriftUeberRechnung, zahlungsbedingung_vorkasse, Abo, AboPosition, Beleg, BelegGesperrt, Belegart, Briefprodukt, Mengenregel, Position, Ruecknahme, Versand, Versandart,
+from .models import (runden, GutschriftGrundFehlt, GutschriftUeberRechnung, zahlungsbedingung_vorkasse, Abo, AboPosition, Beleg, BelegGesperrt, Belegart, Bezugnahmetext, Briefprodukt, Mengenregel, Position, Ruecknahme, Versand, Versandart,
                      Vorgangsweg, Wiedervorlage, letzte_preise, regel_vorschlag)
 from . import vorgang
 from .mail import MailFehler, beleg_senden
@@ -356,6 +356,7 @@ def beleg_detail(request, beleg_id):
         # Live-Rechnen der Summen beim Tippen im Tab Versand & Zahlung (nur solange der Beleg änderbar ist)
         "rechnen": None if beleg.gesperrt else summen_ausdruecke(beleg, positionen),
         "zahlungsbedingungen": Zahlungsbedingung.objects.all(), "versandarten": Versandart.objects.filter(aktiv=True),
+        "bezugnahmetexte": list(Bezugnahmetext.objects.filter(aktiv=True, verkauf=True).values_list("text", flat=True)),
         "ansprechpartner": list(beleg.kunde.ansprechpartner.select_related("anrede").order_by("-hauptkontakt", "nachname", "id"))})
 
 
@@ -408,6 +409,7 @@ def beleg_kopf(request, beleg_id):
         if min(beleg.versandkosten, beleg.verpackung, beleg.versicherung) < 0:
             raise ValueError("Versand, Verpackung und Versicherung dürfen nicht negativ sein.")
         beleg.referenz = request.POST.get("referenz", "").strip()[:100]
+        beleg.referenz_vom = datum_oder_none(request.POST.get("referenz_vom"))
         beleg.rabatt_prozent = dezimal(request.POST.get("rabatt_prozent"), Decimal("0"))
         if not Decimal("0") <= beleg.rabatt_prozent <= Decimal("100"):
             raise ValueError("Der Belegrabatt muss zwischen 0 und 100 % liegen.")
