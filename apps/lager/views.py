@@ -95,12 +95,15 @@ def uebersicht(request):
     artikel = nach_kategorie(suche(q, basis, request.mandant) if q else basis, kategorie)
     if nur_bestand:
         artikel = artikel.filter(pk__in=[a for a, s in (*summen.items(), *reparatur.items()) if s])
-    seite, parameter = blaettern(request, artikel.select_related("steuersatz").prefetch_related("bilder").order_by("nummer"))
+    seite, parameter = blaettern(request, artikel.select_related("steuersatz", "kategorie__eltern__eltern").prefetch_related("bilder").order_by("nummer"))
     zeilen = []
     eks = ek_je_artikel(seite.object_list)
     mit_preisliste = in_preislisten(a.pk for a in seite.object_list)
     reserviert_summen = reserviert_je_artikel(request.mandant, [a.pk for a in seite.object_list if summen.get(a.pk)])
-    vk_feld = f"vk{request.mandant.standard_vk}"  # Standard-VK des Mandanten (Verwaltung → Mandanten)
+    from apps.stammdaten.models import PreisVorgabe
+    from apps.stammdaten.preise import LADEN as LADEN_EK, stufenpreis
+    stufe = request.mandant.standard_vk  # Standard-VK des Mandanten (Verwaltung → Mandanten)
+    vorgabe = PreisVorgabe.objects.first()
     # dieselbe Regel wie Artikel.objects.shop_sichtbar(): verdeckt nur, wenn alle Kategorien (Haupt- und weitere) offline sind
     wegen_kategorie = set(Artikel.objects.wegen_kategorie_offline().filter(pk__in=[a.pk for a in seite.object_list]).values_list("pk", flat=True))
     shops = list(Shop.objects.filter(mandant=request.mandant, aktiv=True).values_list("pk", flat=True))
@@ -120,7 +123,7 @@ def uebersicht(request):
             online = ("verdeckt", "online gesetzt, aber noch nicht im Shop sichtbar: noch nicht mit dem Shop abgeglichen")
         else:
             online = ("ja", "online – im Shop sichtbar")
-        zeilen.append({"artikel": a, "online": online, "vk": getattr(a, vk_feld), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
+        zeilen.append({"artikel": a, "online": online, "vk": stufenpreis(a, stufe, vorgabe, ek if a.typ == "A" else LADEN_EK), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
                        "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in mit_preisliste)})
     lagerwert = Decimal("0")  # mit demselben EK wie der VK: Import-EK, sonst manueller EK (README 18)
     mit_bestand = list(Artikel.objects.filter(pk__in=[k for k, s in summen.items() if s]))

@@ -313,11 +313,25 @@ class StandardVkMixin:
         from apps.kern.kontext import mandant_oder_none
         mandant = mandant_oder_none(request)
         feld = f"vk{mandant.standard_vk if mandant else 3}"
+        vorgabe = m.PreisVorgabe.objects.first()
 
         @admin.display(description=feld.upper(), ordering=feld)
-        def standard_vk(obj):
-            return getattr(obj, feld)
+        def standard_vk(obj):  # wirksamer VK: fest eingetragen oder aus EK + Aufschlag (sonst bliebe „Aufschlag fix“ leer)
+            from .preise import LADEN, stufenpreis
+            eks = getattr(request, "wwok_vk_eks", {})  # EKs der Seite, siehe get_changelist
+            ek = eks[obj.pk][0] if obj.typ == m.Artikeltyp.A and obj.pk in eks else LADEN
+            return stufenpreis(obj, int(feld[-1]), vorgabe, ek)
         return [standard_vk if spalte == "vk1" else spalte for spalte in super().get_list_display(request)]
+
+    def get_changelist(self, request, **kwargs):
+        basis = super().get_changelist(request, **kwargs)
+
+        class VkChangeList(basis):  # EKs der angezeigten Seite mit einer Abfrage für die Preislisten statt einer je Zeile
+            def get_results(self, req):
+                super().get_results(req)
+                req.wwok_vk_eks = m.ek_je_artikel(self.result_list)
+
+        return VkChangeList
 
 
 @admin.register(m.Artikel)

@@ -47,3 +47,26 @@ class EkRotTest(TestCase):
         self.assertIn('<small class="gefahr-text">Aktueller EK: 10,00', maske)
         maske = self.client.get(reverse("stammdaten:artikel_bearbeiten", args=[self.liste.pk])).content.decode()
         self.assertNotIn('<small class="gefahr-text">Aktueller EK', maske)
+
+
+class VkAnzeigeTest(TestCase):
+    """Hinweis des Nutzers 02.12.2026: Nach der Umstellung auf „Aufschlag fix“ zeigte Artikel & Bestand keinen VK3 – angezeigt
+    wird jetzt der wirksame VK (fest oder aus EK + Aufschlag)."""
+
+    def test_liste_und_verwaltung_zeigen_vk_aus_aufschlag(self):
+        from .models import PreisVorgabe
+        PreisVorgabe.objects.all().delete()
+        PreisVorgabe.objects.create(aufschlag_vk1=D("20"), aufschlag_vk3=D("50"), mindest_rohertrag=0)
+        st = Steuersatz.objects.get(nummer=1)
+        Artikel.objects.create(nummer="A1", bezeichnung="Maus", steuersatz=st, ek_manuell=D("10"))  # VK3 = 15,00
+        Artikel.objects.create(nummer="A2", bezeichnung="Tastatur", steuersatz=st, ek_manuell=D("10"), vk3=D("17.77"))
+        m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer", standard_vk=3)
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = m.pk
+        s.save()
+        liste = self.client.get(reverse("lager:uebersicht")).content.decode()
+        self.assertIn("15,00", liste)
+        self.assertIn("17,77", liste)
+        verwaltung = self.client.get("/verwaltung/stammdaten/artikel/").content.decode()
+        self.assertIn("15,00", verwaltung)
