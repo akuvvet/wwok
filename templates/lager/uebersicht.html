@@ -41,7 +41,10 @@
     <a class="knopf" data-modal="{% url 'stammdaten:artikel_neu' %}" href="/verwaltung/stammdaten/artikel/add/">+ Neuer Artikel</a>
   </form>
   <div data-ergebnis data-mandant="{{ request.mandant.pk }}">
-  <p>Lagerwert (EK × Bestand): <strong>{{ lagerwert|floatformat:"2g" }} €</strong> · {{ seite.paginator.count }} Artikel</p>
+  <p class="zeile" style="align-items:center">Lagerwert (EK × Bestand): <strong>{{ lagerwert|floatformat:"2g" }} €</strong> · {{ seite.paginator.count }} Artikel
+    <span style="margin-left:auto" title="Exportiert die ganze gefilterte Liste; die Spalten passen zum Artikelimport">Exportieren:
+      <a class="knopf leise" href="?{{ export_parameter }}{% if export_parameter %}&amp;{% endif %}ausgabe=xlsx" download>Excel</a>
+      <a class="knopf leise" href="?{{ export_parameter }}{% if export_parameter %}&amp;{% endif %}ausgabe=csv" download>CSV</a></span></p>
   <div class="scroll">
   <table>
     <thead><tr><th>Artikel</th><th>Bezeichnung</th><th title="Onlineartikel: im Shop sichtbar?">Onl.{% status_legende "artikel_online" %}</th><th class="zahl">VK{{ request.mandant.standard_vk }} netto</th><th class="zahl">Lager</th><th class="zahl">Res.</th><th class="zahl">Frei</th><th class="zahl" title="Reparaturbestand">Rep.</th><th class="zahl">EK netto</th></tr></thead>

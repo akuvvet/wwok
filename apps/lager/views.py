@@ -95,6 +95,11 @@ def uebersicht(request):
     artikel = nach_kategorie(suche(q, basis, request.mandant) if q else basis, kategorie)
     if nur_bestand:
         artikel = artikel.filter(pk__in=[a for a, s in (*summen.items(), *reparatur.items()) if s])
+    ausgabe = request.GET.get("ausgabe", "")
+    if ausgabe in ("csv", "xlsx"):  # Exportieren: die ganze gefilterte Liste (Wunsch des Nutzers 02.12.2026)
+        return _artikel_export(request, ausgabe, artikel, summen)
+    from urllib.parse import urlencode
+    export_parameter = urlencode({k: request.GET[k] for k in ("q", "kategorie", "bestand", "nicht_aktiv") if request.GET.get(k)})
     seite, parameter = blaettern(request, artikel.select_related("steuersatz", "kategorie__eltern__eltern").prefetch_related("bilder").order_by("nummer"))
     zeilen = []
     eks = ek_je_artikel(seite.object_list)
@@ -131,8 +136,22 @@ def uebersicht(request):
         if ek is not None:
             lagerwert += summen[pk] * ek
     return render(request, "lager/uebersicht.html", {
-        "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
+        "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter, "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
         "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum()})
+
+
+def _artikel_export(request, ausgabe, artikel, summen):
+    from django.http import HttpResponse
+
+    from .artikel_export import csv_export, xlsx_export, zeilen
+    daten = zeilen(artikel, summen)
+    name = f"artikel-{request.mandant.kurzname}-{timezone.localdate():%Y-%m-%d}".lower()
+    if ausgabe == "csv":
+        antwort = HttpResponse(csv_export(daten), content_type="text/csv; charset=utf-8")
+    else:
+        antwort = HttpResponse(xlsx_export(daten), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    antwort["Content-Disposition"] = f'attachment; filename="{name}.{ausgabe}"'
+    return antwort
 
 
 @mit_mandant
