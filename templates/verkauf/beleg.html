@@ -269,8 +269,13 @@
     <div><label>Versandart</label><input name="versandart" value="{{ beleg.versandart }}" list="versandarten">
       <datalist id="versandarten">{% for v in versandarten %}<option value="{{ v.name }}">{% endfor %}</datalist></div>
     <div><label>Ihre Referenz / Bestellnummer des Kunden</label><input name="referenz" value="{{ beleg.referenz }}" {% if beleg.gesperrt %}disabled{% endif %}></div>
-    <div><label>Bezugnahme</label><input name="bezugnahme" value="{{ beleg.bezugnahme }}" list="bezugnahmen" {% if beleg.gesperrt %}disabled{% endif %}>
-      <datalist id="bezugnahmen"><option value="telefonisch"><option value="schriftlich"><option value="E-Mail"><option value="persönlich"><option value="eBay"><option value="Shop"></datalist></div>
+    <div><label>vom (Bestelldatum des Kunden)</label><input type="date" name="referenz_vom" value="{{ beleg.referenz_vom|date:'Y-m-d' }}" {% if beleg.gesperrt %}disabled{% endif %}></div>
+    <div><label>Bezugnahme</label><select name="bezugnahme" data-bezugnahme {% if beleg.gesperrt %}disabled{% endif %}>
+      <option value="">– keine –</option>
+      {% for t in bezugnahmetexte %}<option{% if t == beleg.bezugnahme %} selected{% endif %}>{{ t }}</option>{% endfor %}
+      {% if beleg.bezugnahme and beleg.bezugnahme not in bezugnahmetexte %}<option selected>{{ beleg.bezugnahme }}</option>{% endif %}
+    </select>
+      <p class="fein" style="margin:2px 0 0">Steht im Druck über den Positionen, mit Referenz und Datum. Texte: Verwaltung → Bezugnahmetexte.</p></div>
     <div><label>Liefertermin</label><input type="date" name="liefertermin" value="{{ beleg.liefertermin|date:'Y-m-d' }}" {% if beleg.gesperrt %}disabled{% endif %}></div>
     {% if beleg.art == "AN" %}<div><label>Angebot gültig bis</label><input type="date" name="gueltig_bis" value="{{ beleg.gueltig_bis|date:'Y-m-d' }}" {% if beleg.gesperrt %}disabled{% endif %}></div>{% endif %}
     <div><label>Bearbeiter</label><input value="{{ beleg.bearbeiter|default:'–' }}" disabled></div>

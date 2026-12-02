@@ -229,6 +229,29 @@ class Versandart(Zeitstempel):
         return self.name
 
 
+class Bezugnahmetext(Zeitstempel):
+    """Stammtabelle Bezugnahmetexte (wie in Mention): „Ihre telefonische Bestellung“ usw. Am Beleg ausgewählt, steht der Text
+    über dem Positionskopf, gefolgt von der Referenz/Bestellnummer des Kunden und ihrem Datum (Wunsch des Nutzers 02.12.2026)."""
+
+    nummer = models.PositiveSmallIntegerField("Nummer", unique=True)
+    text = models.CharField("Bezugnahmetext", max_length=60, unique=True)
+    verkauf = models.BooleanField("Verkauf", default=True, help_text="Auswählbar in Angebot, Bestellung, Rechnung …")
+    einkauf = models.BooleanField("Einkauf", default=False, help_text="Auswählbar in der Lieferantenbestellung.")
+    aktiv = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "Bezugnahmetext"
+        verbose_name_plural = "Bezugnahmetexte"
+        ordering = ["nummer"]
+
+    def __str__(self):
+        return self.text
+
+    @property
+    def verwendung(self) -> str:
+        return "Beide" if self.verkauf and self.einkauf else "Verkauf" if self.verkauf else "Einkauf" if self.einkauf else "–"
+
+
 class GutschriftUeberRechnung(ValueError):
     """Die Gutschriften zu einer Rechnung übersteigen zusammen den Rechnungsbetrag: Abschluss nur mit Begründung (Rückfrage in der Maske)."""
 
@@ -258,6 +281,7 @@ class Beleg(Zeitstempel):
     verpackung = models.DecimalField("Verpackung netto", max_digits=12, decimal_places=2, default=Decimal("0"))
     versicherung = models.DecimalField("Versicherung netto", max_digits=12, decimal_places=2, default=Decimal("0"))
     referenz = models.CharField("Ihre Referenz / Bestellnummer", max_length=100, blank=True)
+    referenz_vom = models.DateField("Referenz vom (Bestelldatum des Kunden)", null=True, blank=True)
     rabatt_prozent = models.DecimalField("Belegrabatt %", max_digits=5, decimal_places=2, default=Decimal("0"),
                                          help_text="Wirkt auf alle Positionen (netto, vor der Steuer); Versand, Verpackung und Versicherung bleiben unberührt.")
     bezugnahme = models.CharField("Bezugnahme", max_length=60, blank=True,
@@ -569,7 +593,7 @@ class Beleg(Zeitstempel):
             versandanschrift=self.versandanschrift, versandart=self.versandart,
             versandkosten=self.versandkosten, verpackung=self.verpackung, versicherung=self.versicherung,
             rabatt_prozent=self.rabatt_prozent, bezugnahme=self.bezugnahme, bearbeiter=self.bearbeiter,
-            referenz=self.referenz, vortext=self.vortext, schlusstext=self.schlusstext,
+            referenz=self.referenz, referenz_vom=self.referenz_vom, vortext=self.vortext, schlusstext=self.schlusstext,
             bemerkung=self.bemerkung, vorgaenger=self)
         if vorlaeufig:
             BelegVorgang.objects.filter(beleg=ziel).update(angebot=angebot)
@@ -951,6 +975,18 @@ class Beleg(Zeitstempel):
         rabatte = {satz: runden(basis * self.rabatt_prozent / 100) for satz, basis in roh.items()} if self.rabatt_prozent else {}
         return {satz: basis - rabatte.get(satz, Decimal("0")) for satz, basis in roh.items()}, rabatte
 
+    @property
+    def bezugnahme_satz(self) -> str:
+        """„Ihre telefonische Bestellung 4711 vom 01.12.2026“ – steht über dem Positionskopf. Leer ohne Bezugnahmetext."""
+        if not self.bezugnahme:
+            return ""
+        teile = [self.bezugnahme.strip()]
+        if self.referenz:
+            teile.append(self.referenz.strip())
+        if self.referenz_vom:
+            teile.append(f"vom {self.referenz_vom:%d.%m.%Y}")
+        return " ".join(teile)
+
     def versandart_setzen(self, name: str):
         """Versandart wählen; gehört sie zur Stammtabelle, werden Standardkosten vorbelegt (frachtfrei ab Warenwert, nur Inland)."""
         name = (name or "").strip()
@@ -1283,7 +1319,7 @@ class Beleg(Zeitstempel):
             versandanschrift=self.versandanschrift, versandart=self.versandart,
             versandkosten=self.versandkosten, verpackung=self.verpackung, versicherung=self.versicherung,
             rabatt_prozent=self.rabatt_prozent,
-            referenz=self.referenz, vortext=self.vortext, schlusstext=self.schlusstext,
+            referenz=self.referenz, referenz_vom=self.referenz_vom, vortext=self.vortext, schlusstext=self.schlusstext,
             bemerkung=self.bemerkung, vorgaenger=self, vorlaeufig=vorlaeufig, abo=self.abo)
         if vorlaeufig:
             vorgang.vorgang_beginnen(neu, Vorgangsweg.FOLGE, quelle=self, stand=stand)
@@ -1329,7 +1365,7 @@ class Beleg(Zeitstempel):
             versandanschrift=self.versandanschrift, versandart=self.versandart,
             versandkosten=self.versandkosten, verpackung=self.verpackung, versicherung=self.versicherung,
             rabatt_prozent=self.rabatt_prozent, bezugnahme=self.bezugnahme, liefertermin=self.liefertermin, bearbeiter=self.bearbeiter,
-            referenz=self.referenz, vortext=self.vortext, schlusstext=self.schlusstext,
+            referenz=self.referenz, referenz_vom=self.referenz_vom, vortext=self.vortext, schlusstext=self.schlusstext,
             bemerkung=self.bemerkung, vorgaenger=self.vorgaenger, nl_lager_abbuchen=self.nl_lager_abbuchen)
         ids = [p.pk for p in lieferbar]
         for p in Position.objects.filter(models.Q(pk__in=ids) | models.Q(gruppe_id__in=ids)):
@@ -1387,7 +1423,7 @@ class Beleg(Zeitstempel):
             versandanschrift=ab.versandanschrift, versandart=ab.versandart,
             versandkosten=ab.versandkosten, verpackung=ab.verpackung, versicherung=ab.versicherung,
             rabatt_prozent=ab.rabatt_prozent, bezugnahme=ab.bezugnahme, bearbeiter=ab.bearbeiter,
-            referenz=ab.referenz, vortext=ab.vortext, schlusstext=ab.schlusstext, bemerkung=ab.bemerkung, vorgaenger=ab, abo=ab.abo)
+            referenz=ab.referenz, referenz_vom=ab.referenz_vom, vortext=ab.vortext, schlusstext=ab.schlusstext, bemerkung=ab.bemerkung, vorgaenger=ab, abo=ab.abo)
         neu.uebernahmen_neu = uebernahme.menge_verschieben(ab, neu, mengen)
         uebernahme.nebenkosten_mitgeben(ab, neu)
         neu.berechne()
@@ -1434,7 +1470,7 @@ class Beleg(Zeitstempel):
             versandanschrift=self.versandanschrift, versandart=self.versandart,
             versandkosten=0 if nachlieferung else self.versandkosten, verpackung=0 if nachlieferung else self.verpackung,
             versicherung=0 if nachlieferung else self.versicherung, rabatt_prozent=self.rabatt_prozent,
-            referenz=self.referenz, vortext=self.vortext, schlusstext=self.schlusstext,
+            referenz=self.referenz, referenz_vom=self.referenz_vom, vortext=self.vortext, schlusstext=self.schlusstext,
             bemerkung=f"Nachlieferung zu Rechnung {self.nummer}" if nachlieferung else self.bemerkung,
             vorgaenger=self if art != self.art else None)
         if vorlaeufig:
@@ -1468,7 +1504,7 @@ class Beleg(Zeitstempel):
             versandanschrift=self.versandanschrift, versandart=self.versandart,
             versandkosten=self.versandkosten, verpackung=self.verpackung, versicherung=self.versicherung,
             rabatt_prozent=self.rabatt_prozent, vorlaeufig=vorlaeufig,
-            referenz=self.referenz, bemerkung=f"Gutschrift zu Rechnung {self.nummer}", vorgaenger=self)
+            referenz=self.referenz, referenz_vom=self.referenz_vom, bemerkung=f"Gutschrift zu Rechnung {self.nummer}", vorgaenger=self)
         if vorlaeufig:
             from . import vorgang
             vorgang.vorgang_beginnen(neu, Vorgangsweg.GUTSCHRIFT, quelle=self)

@@ -10,7 +10,7 @@ from apps.kern.models import Mandant
 from apps.stammdaten.models import Stammnummer
 
 from .mail import PLATZHALTER, STANDARD, vorlage_fehler, vorlagen_anlegen
-from .models import (Abo, AboPosition, Beleg, BelegUebernahme, Briefprodukt, Mailart, MailVersand, Mailvorlage, Mengenregel, Nummernkreis,
+from .models import (Abo, AboPosition, Beleg, BelegUebernahme, Bezugnahmetext, Briefprodukt, Mailart, MailVersand, Mailvorlage, Mengenregel, Nummernkreis,
                      Position, Versandart, Wiedervorlage)
 
 
@@ -233,6 +233,23 @@ class VersandartAdmin(admin.ModelAdmin):
     list_display_links = ["nummer", "name"]
     list_editable = ["versandkosten", "verpackung", "versicherung"]
     search_fields = ["name", "nummer"]
+
+@admin.register(Bezugnahmetext)
+class BezugnahmetextAdmin(admin.ModelAdmin):
+    """Bezugnahmetexte („Ihre telefonische Bestellung“ …): Verkauf/Einkauf per Häkchen; am Beleg auswählbar, Druck über den Positionen."""
+
+    list_display = ["nummer", "text", "verkauf", "einkauf", "aktiv"]
+    list_display_links = ["nummer", "text"]
+    list_editable = ["verkauf", "einkauf", "aktiv"]
+    search_fields = ["text", "nummer"]
+
+    def get_changeform_initial_data(self, request):
+        daten = super().get_changeform_initial_data(request)
+        if "nummer" not in daten:
+            letzte = Bezugnahmetext.objects.order_by("-nummer").values_list("nummer", flat=True).first()
+            daten["nummer"] = (letzte or 0) + 1
+        return daten
+
 
 @admin.register(Wiedervorlage)
 class WiedervorlageAdmin(admin.ModelAdmin):

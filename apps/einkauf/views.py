@@ -16,7 +16,7 @@ from apps.stammdaten.models import Artikel, Lieferant, Preislistenartikel, kennu
 from apps.kern.rechte import admin_bei_aenderung, nur_admin
 from apps.kern.seiten import blaettern
 from apps.verkauf.mail import MailFehler, ausfuellen, senden_an
-from apps.verkauf.models import Beleg, Mailart
+from apps.verkauf.models import Beleg, Bezugnahmetext, Mailart
 from apps.verkauf.views import mit_mandant
 from apps.werkstatt.models import Reparatur
 
@@ -341,7 +341,8 @@ def bestellung_detail(request, bestellung_id):
         "wareneingaenge": b.alle_wareneingaenge().prefetch_related("positionen", "ruecksendungen"), "aus_beleg": b.aus_beleg,
         "bedarf": services.bedarf_fuer_lieferant(b, nur_lieferant=bedarf_nur) if offen_fuer_positionen else [], "bedarf_nur": bedarf_nur,
         "offen_fuer_positionen": offen_fuer_positionen,
-        "ansprechpartner_liste": list(services.lieferant_ansprechpartner(request.mandant, b.lieferant))})
+        "ansprechpartner_liste": list(services.lieferant_ansprechpartner(request.mandant, b.lieferant)),
+        "bezugnahmetexte": Bezugnahmetext.objects.filter(aktiv=True, einkauf=True).values_list("text", flat=True)})
 
 
 @mit_mandant
