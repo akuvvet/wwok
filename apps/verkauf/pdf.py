@@ -25,6 +25,19 @@ def absatz(text, stil):
     return Paragraph(escape(text or "").replace("\n", "<br/>"), stil)
 
 
+def positionstext(text, keys, stil, spalte_mm):
+    """Positionstext mit Lizenzschlüsseln (Vorgabe des Nutzers 02.12.2026): jeder Key in einer eigenen Zeile, nie umbrochen.
+    Festbreitenschrift; lange Keys werden so weit verkleinert, dass sie in die Spalte passen (abzüglich Innenrand)."""
+    markup = escape(text or "").replace("\n", "<br/>")
+    if keys:
+        platz = spalte_mm * mm - 14  # Innenrand der Tabelle (je 6 pt) und etwas Luft
+        markup += "<br/>Lizenzschlüssel:"
+        for key in keys:
+            groesse = min(8.0, platz / (0.6 * max(len(key), 1)))  # Courier: jedes Zeichen 0,6 × Schriftgröße breit
+            markup += f'<br/><font name="Courier" size="{groesse:.2f}">{escape(key)}</font>'
+    return Paragraph(markup, stil)
+
+
 def anzahlungen(beleg) -> list:
     """Auf die Rechnung verrechnete Anzahlungen: [(Quelle, Betrag, Datum der letzten Zahlung)]."""
     if beleg.art != Belegart.RECHNUNG or not beleg.pk:
@@ -136,16 +149,15 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         keys = [v.key.key for v in p.esd_vergaben.filter(status="aktiv").order_by("id").select_related("key")] or (
             [v.key.key for v in p.quellposition.esd_vergaben.filter(status="aktiv").order_by("id").select_related("key")]
             if p.quellposition_id else [])
-        if keys:
-            text += "\nLizenzschlüssel: " + ", ".join(keys)
+        spalte_mm = 117 if als_lieferschein else 55
         if p.gruppe_id:  # Unterartikel einer Gruppe: eingerückt, ohne Einzelpreise
-            zeilen.append(["", absatz(p.artikelnummer, normal), absatz("   – " + text, normal),
+            zeilen.append(["", absatz(p.artikelnummer, normal), positionstext("   – " + text, keys, normal, spalte_mm),
                            zahl(p.menge), "", "", ""][:len(spalten)])
             continue
         if als_lieferschein:
-            zeilen.append([str(p.pos), absatz(p.artikelnummer, normal), absatz(text, normal), zahl(p.menge)])
+            zeilen.append([str(p.pos), absatz(p.artikelnummer, normal), positionstext(text, keys, normal, spalte_mm), zahl(p.menge)])
             continue
-        zeilen.append([str(p.pos), absatz(p.artikelnummer, normal), absatz(text, normal),
+        zeilen.append([str(p.pos), absatz(p.artikelnummer, normal), positionstext(text, keys, normal, spalte_mm),
                        zahl(p.menge), euro(p.einzelpreis) + (f"\nje {p.preiseinheit} Stück" if p.preiseinheit > 1 else ""),
                        f"{zahl(p.rabatt_prozent)} %" if p.rabatt_prozent else "",
                        euro(p.netto_gesamt)])

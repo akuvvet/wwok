@@ -47,8 +47,39 @@ class ESDTest(TestCase):
         b.abschliessen()
         self.assertEqual(sorted(v.key.key for v in b.esd_vergaben.all()), ["KEY-A", "KEY-B"])
         self.assertEqual(services.bestand(self.m, self.win)["frei"], 0)
-        text = " ".join(PdfReader(io.BytesIO(beleg_pdf(b))).pages[0].extract_text().split())
-        self.assertIn("Lizenzschlüssel: KEY-A, KEY-B", text)
+        zeilen = [z.strip() for z in PdfReader(io.BytesIO(beleg_pdf(b))).pages[0].extract_text().splitlines()]
+        i = zeilen.index("Lizenzschlüssel:")  # jeder Key in einer eigenen Zeile (Vorgabe des Nutzers 02.12.2026)
+        self.assertEqual(zeilen[i + 1:i + 3], ["KEY-A", "KEY-B"])
+
+    def test_rechnung_pdf_erneuern_bewahrt_alte_fassung(self):
+        from io import StringIO
+
+        from django.core.management import CommandError, call_command
+
+        from apps.verkauf.models import ERechnungArchiv, ERechnungArchivAlt
+        services.importieren(self.m, self.win, "KEY-A")
+        b = self.beleg()
+        b.abschliessen()
+        ERechnungArchiv.objects.create(beleg=b, pdf=b"alt", pdf_sha256="a" * 64)
+        out = StringIO()
+        call_command("rechnung_pdf_erneuern", b.nummer, stdout=out)
+        self.assertIn("VORSCHAU", out.getvalue())
+        self.assertEqual(bytes(ERechnungArchiv.objects.get(beleg=b).pdf), b"alt")
+        with self.assertRaises(CommandError):
+            call_command("rechnung_pdf_erneuern", b.nummer, "--ausfuehren", stdout=StringIO())  # Grund fehlt
+        call_command("rechnung_pdf_erneuern", b.nummer, "--ausfuehren", "--grund", "Keys je Zeile", stdout=StringIO())
+        alt = ERechnungArchivAlt.objects.get(beleg=b)
+        self.assertEqual((bytes(alt.pdf), alt.grund), (b"alt", "Keys je Zeile"))
+        self.assertFalse(ERechnungArchiv.objects.filter(beleg=b, pdf_sha256="a" * 64).exists())
+
+    def test_langer_key_wird_nicht_umbrochen(self):
+        lang = ["PVNRK-M23CV-8XYYK-4FCV8-W44TG", "2NMBM-24KJ4-GV3FH-DYQ48-F3K86-ABCDE-FGHIJ"]
+        services.importieren(self.m, self.win, "\n".join(lang))
+        b = self.beleg(menge="2")
+        b.abschliessen()
+        zeilen = [z.strip() for z in PdfReader(io.BytesIO(beleg_pdf(b))).pages[0].extract_text().splitlines()]
+        for key in lang:
+            self.assertIn(key, zeilen)
 
     def test_zu_wenig_keys_verhindert_abschluss(self):
         services.importieren(self.m, self.win, "KEY-A")
@@ -89,7 +120,7 @@ class ESDTest(TestCase):
         self.assertEqual(re.esd_vergaben.count(), 0)  # Key hängt am Lieferschein
         self.assertEqual(services.bestand(self.m, self.win)["frei"], 1)
         text = " ".join(PdfReader(io.BytesIO(beleg_pdf(re))).pages[0].extract_text().split())
-        self.assertIn("Lizenzschlüssel: KEY-A", text)  # steht trotzdem auf der Rechnung
+        self.assertIn("Lizenzschlüssel: KEY-A", text)  # steht trotzdem auf der Rechnung (eigene Zeile, hier zusammengezogen)
 
     def test_retoure_freigeben_oder_sperren(self):
         services.importieren(self.m, self.win, "KEY-A\nKEY-B")
