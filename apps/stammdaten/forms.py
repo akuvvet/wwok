@@ -239,10 +239,11 @@ class VkVorschlagForm(forms.ModelForm):
         ek, quelle = _ek_quelle(self.instance, mit_kosten=False) if self.instance.pk else (None, "")
         vorgabe = PreisVorgabe.objects.first()
         rund99 = "1" if vorgabe and vorgabe.rundung_99 else ""  # die Maske rundet live wie der Server (preise.runden)
+        mindest = f"{vorgabe.mindest_rohertrag:f}" if vorgabe and vorgabe.mindest_rohertrag else ""  # wie preise.mit_mindest
         for stufe in (1, 2, 3):
             if f"vk{stufe}" in self.fields:
                 self.fields[f"vk{stufe}"].widget.attrs.update({"data-ek": "" if ek is None else str(ek), "data-ek-quelle": quelle,
-                                                               "data-rund99": rund99})
+                                                               "data-rund99": rund99, "data-mindest": mindest})
         if self.instance.pk and self.instance.typ != Artikeltyp.L:
             for stufe in (1, 2, 3):
                 feld, preis = f"vk{stufe}", stufenpreis(self.instance, stufe)

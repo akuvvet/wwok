@@ -51,7 +51,7 @@ class PreiseAufAufschlagTest(TestCase):
         self.assertEqual(self.frisch(self.tinte).vk1, D("41.20"))
         self.assertIsNone(self.frisch(self.tinte).durchschnitts_ek)
         inhalt = open(self.liste, encoding="utf-8-sig").read()
-        self.assertIn("21248;CD972AE;Tinte HP 920 Cyan;18,89;18,89;Preisimport;41,20;22,67;41,20;21,72;30,90;21,16;-45,0 %", inhalt)
+        self.assertIn("21248;CD972AE;Tinte HP 920 Cyan;18,89;18,89;Preisimport;41,20;22,67;41,20;21,89;30,90;21,89;-45,0 %", inhalt)  # VK2/VK3: Mindest-Rohertrag 3 € über EK
 
     def test_ausfuehren(self):
         text = self.lauf("--ausfuehren")

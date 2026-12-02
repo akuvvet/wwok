@@ -77,3 +77,42 @@ class Rundung99Test(TestCase):
     def test_maske_rundet_live_mit(self):
         from .forms import ArtikelForm
         self.assertIn('data-rund99="1"', str(ArtikelForm(instance=self.a)["vk1"]))
+
+
+class MindestRohertragTest(TestCase):
+    """Wunsch des Nutzers 02.12.2026: Aufschlags-VK mindestens EK + 3 € netto (Globale Aufschläge), dann ,99."""
+
+    def setUp(self):
+        from .models import PreisVorgabe
+        PreisVorgabe.objects.all().delete()
+        self.vorgabe = PreisVorgabe.objects.create(aufschlag_vk1=D("20"), aufschlag_vk2=D("18"), aufschlag_vk3=D("15"), rundung_99=True)
+        self.kabel = Artikel.objects.create(nummer="K1", bezeichnung="USB-Kabel", steuersatz=Steuersatz.objects.get(nummer=1), ek_manuell=D("1.04"))
+
+    def test_standard_drei_euro_mit_99(self):
+        self.assertEqual(self.vorgabe.mindest_rohertrag, D("3"))
+        self.assertEqual(stufenpreis(self.kabel, 1), D("4.99"))  # 1,04 + 3 = 4,04 → 4,99 (statt 1,25)
+
+    def test_ohne_rundung_und_grosser_ek(self):
+        self.vorgabe.rundung_99 = False
+        self.vorgabe.save()
+        self.assertEqual(stufenpreis(self.kabel, 1), D("4.04"))
+        self.kabel.ek_manuell = D("100")
+        self.assertEqual(stufenpreis(self.kabel, 1), D("120.00"))  # Aufschlag liegt über dem Mindestbetrag
+
+    def test_aus_und_fester_vk(self):
+        self.vorgabe.mindest_rohertrag = D("0")
+        self.vorgabe.rundung_99 = False
+        self.vorgabe.save()
+        self.assertEqual(stufenpreis(self.kabel, 1), D("1.25"))
+        self.kabel.vk1 = D("2.00")
+        self.assertEqual(stufenpreis(self.kabel, 1), D("2.00"))
+
+    def test_preiseinheit(self):
+        self.vorgabe.rundung_99 = False
+        self.vorgabe.save()
+        self.kabel.preiseinheit = 100  # VK je 100 Stück: 104 × 1,2 = 124,80 liegt über 104 + 3
+        self.assertEqual(stufenpreis(self.kabel, 1), D("124.80"))
+
+    def test_maske_kennt_mindestbetrag(self):
+        from .forms import ArtikelForm
+        self.assertIn('data-mindest="3', str(ArtikelForm(instance=self.kabel)["vk1"]))
