@@ -11,6 +11,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from apps.kern.pdfhilfe import seitenzaehler
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.einkauf.preislisten import text
@@ -73,7 +74,6 @@ def zaehlliste_pdf(zeilen, mandant, filter_text="") -> bytes:
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.grey)
         canvas.drawString(15 * mm, 10 * mm, f"Zählliste {mandant} · {jetzt:%d.%m.%Y %H:%M}")
-        canvas.drawRightString(A4[0] - 15 * mm, 10 * mm, f"Seite {doc.page}")
         canvas.restoreState()
 
     puffer = io.BytesIO()
@@ -95,7 +95,7 @@ def zaehlliste_pdf(zeilen, mandant, filter_text="") -> bytes:
     inhalt += [t, Spacer(1, 12 * mm),
                absatz("Gezählt von: ______________________________     Datum: ______________     Unterschrift: ______________________",
                       normal)]
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzaehler(A4[0] - 15 * mm, 10 * mm))
     return puffer.getvalue()
 
 

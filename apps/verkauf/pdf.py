@@ -7,7 +7,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from apps.kern.pdfhilfe import logo_elemente
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from apps.kern.pdfhilfe import Firmenkopf, seitenzahl_unten
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .models import Belegart
@@ -27,14 +28,15 @@ def absatz(text, stil):
 
 def positionstext(text, keys, stil, spalte_mm):
     """Positionstext mit Lizenzschlüsseln (Vorgabe des Nutzers 02.12.2026): jeder Key in einer eigenen Zeile, nie umbrochen.
-    Festbreitenschrift; lange Keys werden so weit verkleinert, dass sie in die Spalte passen (abzüglich Innenrand)."""
+    Lange Keys werden so weit verkleinert, dass sie in die Spalte passen (abzüglich Innenrand). Schrift Helvetica: sie ist
+    eingebettet (apps/kern/pdfa.py), Courier wäre es nicht und machte die E-Rechnung zu einem ungültigen PDF/A."""
     markup = escape(text or "").replace("\n", "<br/>")
     if keys:
         platz = spalte_mm * mm - 14  # Innenrand der Tabelle (je 6 pt) und etwas Luft
         markup += "<br/>Lizenzschlüssel:"
         for key in keys:
-            groesse = min(8.0, platz / (0.6 * max(len(key), 1)))  # Courier: jedes Zeichen 0,6 × Schriftgröße breit
-            markup += f'<br/><font name="Courier" size="{groesse:.2f}">{escape(key)}</font>'
+            groesse = min(8.0, platz / max(stringWidth(key, "Helvetica", 1), 1))
+            markup += f'<br/><font size="{groesse:.2f}">{escape(key)}</font>'
     return Paragraph(markup, stil)
 
 
@@ -71,8 +73,11 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
     ueberschrift = f"Lieferschein zur Rechnung {beleg.nummer or ''}".strip() if als_lieferschein else \
         f"{beleg.get_art_display()} {beleg.nummer or ''}".strip()
 
+    firmenkopf = Firmenkopf(m)
+
     def seite(canvas, doc):
         canvas.saveState()
+        firmenkopf.zeichnen(canvas)
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.grey)
         zeilen = [
@@ -84,7 +89,6 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         ]
         for i, zeile in enumerate(zeilen):
             canvas.drawCentredString(A4[0] / 2, 16 * mm - i * 3.5 * mm, zeile)
-        canvas.drawRightString(A4[0] - 20 * mm, A4[1] - 12 * mm, f"Seite {doc.page}")
         if entwurf:
             canvas.setFont("Helvetica-Bold", 60)
             canvas.setFillColor(colors.Color(0.85, 0.85, 0.85, alpha=0.5))
@@ -95,9 +99,9 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
 
     puffer = BytesIO()
     doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
-                            topMargin=15 * mm, bottomMargin=28 * mm, title=str(beleg), author=m.firmenname)
-    inhalt = list(logo_elemente(m))
-    inhalt += [absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm)]
+                            topMargin=firmenkopf.rand_oben, bottomMargin=28 * mm, title=str(beleg), author=m.firmenname)
+    seitenzahl = seitenzahl_unten(f"{ueberschrift} · ")  # „Rechnung RE2026-… · Seite 2/3“
+    inhalt = [absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm)]
 
     k = beleg.kunde
     anschrift = beleg.rechnungsanschrift or "\n".join(
@@ -178,7 +182,7 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
             inhalt += [absatz("Lieferanschrift:", fett), absatz(beleg.versandanschrift, normal), Spacer(1, 3 * mm)]
         if beleg.versandart:
             inhalt += [absatz(f"Versandart: {beleg.versandart}", normal)]
-        doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+        doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl)
         return puffer.getvalue()
 
     summen = []
@@ -229,5 +233,5 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         inhalt += [Spacer(1, 3 * mm), absatz(beleg.zahlungstext, normal)]
     if beleg.schlusstext:
         inhalt += [Spacer(1, 3 * mm), absatz(beleg.schlusstext, normal)]
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl)
     return puffer.getvalue()
