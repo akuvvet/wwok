@@ -71,11 +71,21 @@ class BezugnahmetexteTest(TestCase):
         self.assertNotIn("Ihre Referenz", texte)  # steht schon im Satz
         self.assertNotIn("Bezugnahme", texte)
 
-    def test_satz_ohne_referenz_oder_datum(self):
-        self.b.bezugnahme = "Ihre Online-Bestellung"
-        self.assertEqual(self.b.bezugnahme_satz, "Ihre Online-Bestellung")
-        self.b.referenz = "A-1"
-        self.assertEqual(self.b.bezugnahme_satz, "Ihre Online-Bestellung A-1")
+    def test_satz_ohne_datum_nimmt_das_belegdatum(self):
+        self.b.bezugnahme, self.b.belegdatum = "Ihre telefonische Bestellung", date(2026, 12, 2)
+        self.assertEqual(self.b.bezugnahme_satz, "Ihre telefonische Bestellung vom 02.12.2026")
+        self.b.referenz = "123456"
+        self.assertEqual(self.b.bezugnahme_satz, "Ihre telefonische Bestellung 123456 vom 02.12.2026")
+        self.b.referenz_vom = date(2026, 11, 30)  # „vom“ des Kunden geht vor
+        self.assertEqual(self.b.bezugnahme_satz, "Ihre telefonische Bestellung 123456 vom 30.11.2026")
+
+    def test_rechnung_nennt_das_datum_der_bestellung(self):
+        Beleg.objects.filter(pk=self.b.pk).update(belegdatum=date(2026, 11, 20), bezugnahme="Ihre telefonische Bestellung")
+        self.b.refresh_from_db()
+        re = self.b.folgebeleg_erzeugen(art=Belegart.RECHNUNG)
+        re = Beleg.objects.get(pk=re.pk)
+        self.assertEqual(re.art, Belegart.RECHNUNG)
+        self.assertEqual(re.bezugnahme_satz, "Ihre telefonische Bestellung vom 20.11.2026")
 
     def test_ohne_bezugnahme_bleibt_referenz_im_kopf(self):
         self.b.referenz, self.b.referenz_vom = "4711", date(2026, 12, 1)
