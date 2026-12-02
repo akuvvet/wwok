@@ -896,6 +896,28 @@ def _ek_ohne_import(artikel):
     return None, ""
 
 
+def ek_ohne_import(artikel, quelle, in_preisliste=None) -> str:
+    """Hinweis, wenn der EK eines A-Artikels nicht über den Preisimport aktualisiert wird – dann zeigen Liste, Detail und Maske ihn
+    rot (Wunsch des Nutzers 02.12.2026); sonst "". Betroffen: manueller EK, alter Wareneingangs-EK und ein übernommener Import-
+    bzw. Mention-EK, dessen Artikel in keiner Lieferanten-Preisliste mehr steht (der Zeitplan „Günstigster EK“ findet ihn nicht).
+    in_preisliste: schon bekannt, ob der Artikel einen Preislisten-EK hat (spart die Abfrage in Listen)."""
+    if artikel.typ != Artikeltyp.A or not quelle:
+        return ""
+    if quelle in ("manuell", "Wareneingang"):
+        return f"EK wird nicht über den Preisimport aktualisiert ({quelle})."
+    if quelle in ("Preisimport", "Durchschnitts-EK"):
+        if in_preisliste is None:
+            in_preisliste = artikel.pk is not None and artikel.lieferanten.filter(ek__gt=0).exists()
+        if not in_preisliste:
+            return "EK wird nicht mehr aktualisiert: Der Artikel steht in keiner Lieferanten-Preisliste."
+    return ""
+
+
+def in_preislisten(artikel_ids) -> set:
+    """IDs der Artikel mit einem Preislisten-EK (für ek_ohne_import in Listen)."""
+    return set(ArtikelLieferant.objects.filter(artikel_id__in=list(artikel_ids), ek__gt=0).values_list("artikel_id", flat=True))
+
+
 def ek_je_artikel(artikel_liste):
     """{pk: (EK, Quelle)} für eine Artikelliste mit einer Abfrage für die Preislisten (Typ A); Gruppen und Leistungen einzeln."""
     artikel_liste = list(artikel_liste)

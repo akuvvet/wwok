@@ -76,8 +76,8 @@ class EkManuellTest(TestCase):
         self.assertEqual(r.status_code, 200)
         a.refresh_from_db()
         self.assertEqual((a.ek_manuell, a.ek_herkunft), (D("7.25"), EkHerkunft.MANUELL))
-        self.assertContains(self.client.get(reverse("lager:uebersicht")), '<span title="manuell">7,25</span>')
-        self.assertContains(self.client.get(reverse("lager:artikel", args=[a.pk])), "<strong>7,25 €</strong>")
+        self.assertContains(self.client.get(reverse("lager:uebersicht")), '<span title="manuell – EK wird nicht über den Preisimport aktualisiert (manuell)." class="gefahr-text">7,25</span>')  # rot
+        self.assertContains(self.client.get(reverse("lager:artikel", args=[a.pk])), '<strong class="gefahr-text" title="EK wird nicht über den Preisimport aktualisiert (manuell).">7,25 €</strong>')
         self.assertContains(self.client.get(reverse("stammdaten:artikel_bearbeiten", args=[a.pk])), 'value="7,25"')
 
     def test_preisimport_hat_vorrang_und_setzt_herkunft_import(self):
