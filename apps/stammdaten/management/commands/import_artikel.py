@@ -94,8 +94,14 @@ class Command(BaseCommand):
                 "meta_description": text(z[spalte["meta_description"]]),
             }
             # der Typ gilt nur für neue Artikel: eine vorhandene Leistung oder Gruppe bleibt, was sie ist
-            artikel, angelegt = Artikel.objects.update_or_create(nummer=nummer, defaults=felder,
-                                                                 create_defaults={**felder, "typ": Artikeltyp.A})
+            vorhanden = Artikel.objects.filter(nummer__iexact=nummer).first()  # „abc“ trifft „ABC“: nie ein zweiter Artikel
+            if vorhanden is not None:
+                nummer = vorhanden.nummer
+            try:
+                artikel, angelegt = Artikel.objects.update_or_create(nummer=nummer, defaults=felder,
+                                                                     create_defaults={**felder, "typ": Artikeltyp.A})
+            except ValueError as fehler:
+                raise CommandError(f"Artikel {nummer}: {fehler}")
             neu += angelegt
             aktualisiert += not angelegt
             if ordner:
