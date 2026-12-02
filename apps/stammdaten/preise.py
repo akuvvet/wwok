@@ -33,16 +33,18 @@ def aufschlag(artikel, stufe: int, vorgabe=LADEN):
     return getattr(vorgabe, f"aufschlag_vk{stufe}", None) if vorgabe else None
 
 
-def stufenpreis(artikel, stufe: int):
+def stufenpreis(artikel, stufe: int, vorgabe=LADEN, ek=LADEN):
     """Netto-VK der Stufe (fest eingetragen oder aus EK + Aufschlag); None, wenn nicht ermittelbar.
     Der VK gilt je Preiseinheit (Artikel.preiseinheit, z. B. je 100 Stück); der EK ist je Stück, deshalb wird der
     Aufschlags-VK mit der Preiseinheit multipliziert. Feste VK und Kundensonderpreise werden je Preiseinheit eingetragen."""
     fest = getattr(artikel, f"vk{stufe}", None)
     if fest is not None or artikel.typ == "L":  # die Kosten einer Leistung zählen nur für die Marge, nicht für den Preis
         return fest
-    vorgabe = PreisVorgabe.objects.first()
+    if vorgabe is LADEN:  # Listen übergeben Vorgabe und EK vorab geladen (eine Abfrage je Seite statt je Zeile)
+        vorgabe = PreisVorgabe.objects.first()
     prozent = aufschlag(artikel, stufe, vorgabe)
-    ek = _ek_quelle(artikel, mit_kosten=False)[0]
+    if ek is LADEN:
+        ek = _ek_quelle(artikel, mit_kosten=False)[0]
     if prozent is not None and ek:
         einheit = Decimal(getattr(artikel, "preiseinheit", 1) or 1)
         return runden(mit_mindest(ek * einheit, prozent, vorgabe), bool(vorgabe and vorgabe.rundung_99))
