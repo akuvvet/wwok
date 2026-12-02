@@ -6,7 +6,7 @@ Reihenfolge: Sonderpreis des Kunden -> fest eingetragener VK der Stufe -> EK + A
 (Artikel vor Kategorie [Unterkategorie vor Oberkategorie] vor global).
 """
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from .models import Kundenpreis, PreisVorgabe, _ek_quelle
 
@@ -40,12 +40,21 @@ def stufenpreis(artikel, stufe: int):
     fest = getattr(artikel, f"vk{stufe}", None)
     if fest is not None or artikel.typ == "L":  # die Kosten einer Leistung zählen nur für die Marge, nicht für den Preis
         return fest
-    prozent = aufschlag(artikel, stufe)
+    vorgabe = PreisVorgabe.objects.first()
+    prozent = aufschlag(artikel, stufe, vorgabe)
     ek = _ek_quelle(artikel, mit_kosten=False)[0]
     if prozent is not None and ek:
         einheit = Decimal(getattr(artikel, "preiseinheit", 1) or 1)
-        return (ek * einheit * (Decimal("100") + prozent) / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+        return runden(ek * einheit * (Decimal("100") + prozent) / 100, bool(vorgabe and vorgabe.rundung_99))
     return None
+
+
+def runden(vk, auf_99):
+    """Aufschlags-VK: mit „VK auf ,99 aufrunden“ (Globale Aufschläge, Wunsch des Nutzers 02.12.2026) der nächste Preis auf ,99
+    nach oben – die Marge rutscht nie unter den Aufschlag –, sonst kaufmännisch auf den Cent. Feste VK werden nie gerundet."""
+    if auf_99:
+        return (vk - Decimal("0.99")).to_integral_value(rounding=ROUND_CEILING) + Decimal("0.99")
+    return vk.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def sonderpreis(artikel, kunde, am=None):

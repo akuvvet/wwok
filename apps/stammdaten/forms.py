@@ -7,7 +7,7 @@ from django.forms import inlineformset_factory
 from django.utils import formats, timezone
 
 from .models import (Anrede, Ansprechpartner, Artikel, ArtikelMandant, Artikeltyp, EkHerkunft, Kategorie, Kunde, KundeMandant, Kundenanschrift,
-                     Lieferant, LieferantMandant, Steuerart, Steuersatz, _ek_quelle, nummer_und_name)
+                     Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, _ek_quelle, nummer_und_name)
 
 from .preise import stufenpreis
 
@@ -237,9 +237,12 @@ class VkVorschlagForm(forms.ModelForm):
             self.ek_feld_einrichten()
         # EK als Basis für die Live-Umrechnung VK ↔ Aufschlag in der Maske (wie stufenpreis: ohne Leistungskosten)
         ek, quelle = _ek_quelle(self.instance, mit_kosten=False) if self.instance.pk else (None, "")
+        vorgabe = PreisVorgabe.objects.first()
+        rund99 = "1" if vorgabe and vorgabe.rundung_99 else ""  # die Maske rundet live wie der Server (preise.runden)
         for stufe in (1, 2, 3):
             if f"vk{stufe}" in self.fields:
-                self.fields[f"vk{stufe}"].widget.attrs.update({"data-ek": "" if ek is None else str(ek), "data-ek-quelle": quelle})
+                self.fields[f"vk{stufe}"].widget.attrs.update({"data-ek": "" if ek is None else str(ek), "data-ek-quelle": quelle,
+                                                               "data-rund99": rund99})
         if self.instance.pk and self.instance.typ != Artikeltyp.L:
             for stufe in (1, 2, 3):
                 feld, preis = f"vk{stufe}", stufenpreis(self.instance, stufe)
