@@ -13,13 +13,17 @@
     <a class="knopf leise" href="{% url 'einkauf:artikelpreise' %}">Artikelpreise (EK/VK) aus Excel importieren</a>
     <a class="knopf leise" href="{% url 'einkauf:bestpreise' %}">Günstigsten EK in Artikel übernehmen</a></p>
   <table>
-    <tr><th>Profil</th><th>Lieferant</th><th>Quelle</th><th>Format</th><th>Zeitplan</th><th>letzter Import</th></tr>
+    <tr><th>Profil</th><th>Lieferant</th><th>Quelle</th><th>Format</th><th>Zeitplan</th><th>letzter Import</th><th></th></tr>
     {% for p in profile %}
     <tr><td><a href="{% url 'einkauf:preisliste' p.pk %}">{{ p.name }}</a>{% if not p.aktiv %} <small>(inaktiv)</small>{% endif %}</td>
         <td><span title="{{ p.lieferant.nummer }} – {{ p.lieferant.name1 }}">{{ p.lieferant.kurz }}</span></td><td>{{ p.get_quelle_display }}</td><td>{{ p.get_dateityp_display }}</td>
         <td>{% if p.intervall_stunden %}alle {{ p.intervall_stunden }} Std.{% else %}manuell{% endif %}</td>
-        <td>{% with letzter=p.importe.first %}{% if letzter %}<a href="{% url 'einkauf:preislistenimport' letzter.pk %}">{{ letzter.zeitpunkt|date:"d.m.Y H:i" }}</a> – {{ letzter.meldung }}{% else %}–{% endif %}{% endwith %}</td></tr>
-    {% empty %}<tr><td colspan="6">Noch kein Profil angelegt.</td></tr>{% endfor %}
+        <td>{% with letzter=p.importe.first %}{% if letzter %}<a href="{% url 'einkauf:preislistenimport' letzter.pk %}">{{ letzter.zeitpunkt|date:"d.m.Y H:i" }}</a> – {{ letzter.meldung }}{% else %}–{% endif %}{% endwith %}</td>
+        <td>{% if p.laeuft_seit %}<span class="fein">läuft seit {{ p.laeuft_seit|date:"H:i" }}</span>{% elif p.aktiv and p.quelle != "upload" %}<form method="post" style="margin:0">{% csrf_token %}<input type="hidden" name="aktion" value="abrufen"><input type="hidden" name="profil" value="{{ p.pk }}"><button type="submit" class="leise" title="Preisliste sofort abrufen und importieren (im Hintergrund)">Jetzt abrufen</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="7">Noch kein Profil angelegt.</td></tr>{% endfor %}
   </table>
+  {% if abrufbar %}<form method="post" class="zeile" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="aktion" value="abrufen">
+    <button type="submit" title="Alle Preislisten mit FTP/SFTP/URL sofort abrufen; danach wird – falls eingestellt – der günstigste EK übernommen">Alle jetzt abrufen</button></form>{% endif %}
+  {% if protokoll %}<details style="margin-top:12px"><summary>Ausgabe des letzten Handabrufs</summary><pre style="white-space:pre-wrap">{{ protokoll }}</pre></details>{% endif %}
 </div>
 {% endblock %}
