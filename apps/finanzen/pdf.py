@@ -6,7 +6,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from apps.kern.pdfhilfe import logo_elemente
+from apps.kern.pdfhilfe import Firmenkopf, seitenzahl_unten
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.verkauf.pdf import absatz, euro
@@ -17,10 +17,13 @@ def mahnung_text(mahnung) -> str:
     return text_fuer(mahnung)
 
 
-def fusszeile(m):
-    """Seitenfuß mit Firmendaten des Mandanten (wie auf Mahnungen)."""
+def fusszeile(m, firmenkopf=None):
+    """Seitenfuß mit Firmendaten des Mandanten (wie auf Mahnungen), dazu das Logo oben auf jeder Seite."""
+    firmenkopf = firmenkopf or Firmenkopf(m)
+
     def seite(canvas, doc):
         canvas.saveState()
+        firmenkopf.zeichnen(canvas)
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.grey)
         zeilen = [" · ".join(t for t in (m.firmenname, m.strasse, f"{m.plz} {m.ort}".strip()) if t),
@@ -29,7 +32,6 @@ def fusszeile(m):
                   " · ".join(t for t in (m.telefon, m.email) if t)]
         for i, zeile in enumerate(zeilen):
             canvas.drawCentredString(A4[0] / 2, 16 * mm - i * 3.5 * mm, zeile)
-        canvas.drawRightString(A4[0] - 20 * mm, 16 * mm - 3 * 3.5 * mm, f"Seite {doc.page}")
         canvas.restoreState()
     return seite
 
@@ -44,13 +46,14 @@ def kontoauszug_pdf(mandant, partner, art, zeilen, saldo, saldo_text, stichtag=N
     zelle = ParagraphStyle("z", parent=normal, fontSize=9, leading=11)
     klein = ParagraphStyle("k", parent=normal, fontSize=7.5, leading=10, textColor=colors.grey)
     titel = ParagraphStyle("t", parent=normal, fontName="Helvetica-Bold", fontSize=14, leading=18)
+    firmenkopf = Firmenkopf(m)
     puffer = BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=15 * mm,
+    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=firmenkopf.rand_oben,
                             bottomMargin=28 * mm, title=f"{art}kontoauszug {partner.nummer}", author=m.firmenname)
     anschrift = "\n".join(t for t in (partner.name1, partner.name2, partner.strasse,
                                       f"{partner.plz} {partner.ort}".strip()) if t)
     absender = " · ".join(t for t in (m.firmenname, m.strasse, f"{m.plz} {m.ort}".strip()) if t)
-    inhalt = [*logo_elemente(m), absatz(absender, klein), Spacer(1, 4 * mm),
+    inhalt = [absatz(absender, klein), Spacer(1, 4 * mm),
               absatz(anschrift, normal), Spacer(1, 6 * mm),
               absatz(f"Stand: {stichtag:%d.%m.%Y} · {art}-Nr. {partner.nummer}"
                      + (f" · Zeitraum: {zeitraum_text}" if zeitraum_text else ""), klein), Spacer(1, 4 * mm),
@@ -72,8 +75,8 @@ def kontoauszug_pdf(mandant, partner, art, zeilen, saldo, saldo_text, stichtag=N
                            ("FONT", (3, -1), (3, -1), "Helvetica-Bold", 9), ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black)]))
     inhalt.append(t)
     inhalt += [Spacer(1, 4 * mm), absatz("Beträge in Klammern sind Verrechnungen zwischen Belegen und ändern den Saldo nicht.", klein)]
-    seite = fusszeile(m)
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+    seite = fusszeile(m, firmenkopf)
+    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl_unten())
     return puffer.getvalue()
 
 
@@ -87,14 +90,15 @@ def zahlungsavis_pdf(mandant, lieferant, avis) -> bytes:
     fett = ParagraphStyle("zb", parent=zelle, fontName="Helvetica-Bold")
     klein = ParagraphStyle("k", parent=normal, fontSize=7.5, leading=10, textColor=colors.grey)
     titel = ParagraphStyle("t", parent=normal, fontName="Helvetica-Bold", fontSize=14, leading=18)
+    firmenkopf = Firmenkopf(m)
     puffer = BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=15 * mm,
+    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=firmenkopf.rand_oben,
                             bottomMargin=28 * mm, title=f"Zahlungsavis {lieferant.nummer}", author=m.firmenname)
     anschrift = "\n".join(t for t in (lieferant.name1, lieferant.name2, lieferant.strasse,
                                       f"{lieferant.plz} {lieferant.ort}".strip()) if t)
     absender = " · ".join(t for t in (m.firmenname, m.strasse, f"{m.plz} {m.ort}".strip()) if t)
     konto = f" auf Ihr Konto IBAN {lieferant.iban}" if lieferant.iban else ""
-    inhalt = [*logo_elemente(m), absatz(absender, klein), Spacer(1, 4 * mm), absatz(anschrift, normal), Spacer(1, 6 * mm),
+    inhalt = [absatz(absender, klein), Spacer(1, 4 * mm), absatz(anschrift, normal), Spacer(1, 6 * mm),
               absatz(f"Datum: {timezone_heute():%d.%m.%Y} · Lieferanten-Nr. {lieferant.nummer}", klein), Spacer(1, 4 * mm),
               Paragraph("Zahlungsavis", titel), Spacer(1, 5 * mm),
               absatz(f"Sehr geehrte Damen und Herren,\n\nam {datum:%d.%m.%Y} überweisen wir Ihnen{konto} den Betrag von "
@@ -117,8 +121,8 @@ def zahlungsavis_pdf(mandant, lieferant, avis) -> bytes:
                absatz("Gutschrift/Teilz.: mit der Rechnung verrechnete Gutschriften von Ihnen bzw. schon geleistete Teilzahlungen. Skonto/Abzug: Skonto innerhalb der "
                       "Zahlungsfrist bzw. sonstige Differenz zum Rechnungsbetrag.", klein),
                Spacer(1, 6 * mm), absatz(f"Mit freundlichen Grüßen\n{m.firmenname}", normal)]
-    seite = fusszeile(m)
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+    seite = fusszeile(m, firmenkopf)
+    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl_unten())
     return puffer.getvalue()
 
 
@@ -134,8 +138,11 @@ def mahnung_pdf(mahnung) -> bytes:
     klein = ParagraphStyle("k", parent=normal, fontSize=7.5, leading=10, textColor=colors.grey)
     titel = ParagraphStyle("t", parent=normal, fontName="Helvetica-Bold", fontSize=14, leading=18)
 
+    firmenkopf = Firmenkopf(m)
+
     def seite(canvas, doc):
         canvas.saveState()
+        firmenkopf.zeichnen(canvas)
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.grey)
         zeilen = [f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}",
@@ -147,12 +154,12 @@ def mahnung_pdf(mahnung) -> bytes:
         canvas.restoreState()
 
     puffer = BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=15 * mm,
+    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=firmenkopf.rand_oben,
                             bottomMargin=28 * mm, title=str(mahnung), author=m.firmenname)
     k = beleg.kunde
     anschrift = beleg.rechnungsanschrift or "\n".join(t for t in (k.name1, k.name2, k.strasse, f"{k.plz} {k.ort}") if t)
     gesamt = mahnung.offener_betrag + mahnung.gebuehr
-    inhalt = [*logo_elemente(m), absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm),
+    inhalt = [absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm),
               absatz(anschrift, normal), Spacer(1, 6 * mm),
               absatz(f"Datum: {mahnung.datum:%d.%m.%Y} · Kunden-Nr. {k.nummer}", klein), Spacer(1, 4 * mm),
               Paragraph(escape(f"{mahnung.bezeichnung} zu Rechnung {beleg.nummer}"), titel), Spacer(1, 6 * mm),
@@ -166,5 +173,5 @@ def mahnung_pdf(mahnung) -> bytes:
     t.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "Helvetica", 10), ("ALIGN", (1, 1), (1, -1), "RIGHT"),
                            ("FONT", (0, 4), (-1, 4), "Helvetica-Bold", 10), ("LINEABOVE", (0, 4), (-1, 4), 0.8, colors.black)]))
     inhalt.append(t)
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl_unten())
     return puffer.getvalue()

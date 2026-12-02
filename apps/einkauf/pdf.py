@@ -6,7 +6,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from apps.kern.pdfhilfe import logo_elemente
+from apps.kern.pdfhilfe import Firmenkopf, seitenzahl_unten
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.stammdaten.models import Steuersatz
@@ -32,8 +32,11 @@ def bestellung_pdf(bestellung) -> bytes:
     titel = ParagraphStyle("t", parent=normal, fontName="Helvetica-Bold", fontSize=14, leading=18)
     fett = ParagraphStyle("f", parent=normal, fontName="Helvetica-Bold")
 
+    firmenkopf = Firmenkopf(m)
+
     def seite(canvas, doc):
         canvas.saveState()
+        firmenkopf.zeichnen(canvas)
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.grey)
         canvas.drawCentredString(A4[0] / 2, 16 * mm, f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort} · {m.telefon} · {m.email}")
@@ -41,7 +44,7 @@ def bestellung_pdf(bestellung) -> bytes:
 
     kundennr = next((d.unsere_kundennummer for d in lf.mandantendaten.all() if d.mandant_id == m.pk), "")
     puffer = BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=15 * mm,
+    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=firmenkopf.rand_oben,
                             bottomMargin=28 * mm, title=bestellung.nummer, author=m.firmenname)
     ap = bestellung.ansprechpartner
     z_hd = ("z. Hd. " + " ".join(t for t in (str(ap.anrede) if ap.anrede_id else "", ap.vorname, ap.nachname) if t)) if ap else ""
@@ -60,7 +63,7 @@ def bestellung_pdf(bestellung) -> bytes:
     rechts = Table([[absatz(a, klein), absatz(b, normal)] for a, b in daten], colWidths=[30 * mm, 40 * mm])
     kopf = Table([[absatz(anschrift, normal), rechts]], colWidths=[100 * mm, 70 * mm])
     kopf.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    inhalt = [*logo_elemente(m), absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm), kopf, Spacer(1, 10 * mm),
+    inhalt = [absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm), kopf, Spacer(1, 10 * mm),
               Paragraph(f"Bestellung {bestellung.nummer}", titel), Spacer(1, 4 * mm)]
     zeilen = [[absatz(t, fett) for t in ("Pos.", "Best.-Nr.", "Bezeichnung", "Menge", "Preis netto", "Gesamt netto")]]
     for i, p in enumerate(bestellung.positionen.select_related("artikel"), start=1):
@@ -82,5 +85,5 @@ def bestellung_pdf(bestellung) -> bytes:
     inhalt += [t, Spacer(1, 4 * mm), KeepTogether([st])]  # Summenblock nie auf zwei Seiten
     if bestellung.bemerkung:
         inhalt += [Spacer(1, 4 * mm), absatz(bestellung.bemerkung, normal)]
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl_unten())
     return puffer.getvalue()

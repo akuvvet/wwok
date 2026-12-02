@@ -80,6 +80,9 @@ class ESDTest(TestCase):
         zeilen = [z.strip() for z in PdfReader(io.BytesIO(beleg_pdf(b))).pages[0].extract_text().splitlines()]
         for key in lang:
             self.assertIn(key, zeilen)
+        from apps.kern.test_pdf_seitenrahmen import schriften
+        for name, eingebettet in schriften(PdfReader(io.BytesIO(beleg_pdf(b)))):  # PDF/A: kein nicht eingebettetes Courier
+            self.assertTrue(eingebettet, name)
 
     def test_zu_wenig_keys_verhindert_abschluss(self):
         services.importieren(self.m, self.win, "KEY-A")

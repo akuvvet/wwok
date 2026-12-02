@@ -7,7 +7,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from apps.kern.pdfhilfe import logo_elemente
+from apps.kern.pdfhilfe import Firmenkopf, seitenzahl_unten
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.verkauf.models import runden
@@ -21,22 +21,25 @@ def schein_pdf(reparatur, abholung=False) -> bytes:
     klein = ParagraphStyle("k", parent=normal, fontSize=7.5, leading=10, textColor=colors.grey)
     titel = ParagraphStyle("t", parent=normal, fontName="Helvetica-Bold", fontSize=15, leading=19)
 
+    firmenkopf = Firmenkopf(m)
+
     def seite(canvas, doc):
         canvas.saveState()
+        firmenkopf.zeichnen(canvas)
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(colors.grey)
         canvas.drawCentredString(A4[0] / 2, 16 * mm, f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort} · {m.telefon} · {m.email}")
         canvas.restoreState()
 
     puffer = BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=15 * mm,
+    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=firmenkopf.rand_oben,
                             bottomMargin=28 * mm, title=reparatur.nummer, author=m.firmenname)
     anschrift = "\n".join(t for t in (k.name1, k.name2, k.strasse, f"{k.plz} {k.ort}") if t)
     daten = [["Auftragsnummer", reparatur.nummer], ["Angenommen am", reparatur.angenommen_am.strftime("%d.%m.%Y")],
              ["Gerät", reparatur.geraet], ["Seriennummer", reparatur.seriennummer or "–"],
              ["Zubehör", reparatur.zubehoer or "–"], ["Garantiefall", "ja" if reparatur.garantie else "nein"]]
     tab = Table([[absatz(a, klein), absatz(b, normal)] for a, b in daten], colWidths=[38 * mm, 120 * mm])
-    inhalt = [*logo_elemente(m), absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm),
+    inhalt = [absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm),
               absatz(anschrift, normal), Spacer(1, 8 * mm),
               Paragraph("Abholschein" if abholung else "Annahmeschein Reparatur", titel), Spacer(1, 4 * mm), tab,
               Spacer(1, 5 * mm), absatz("Fehlerbeschreibung:", klein), absatz(reparatur.fehler, normal), Spacer(1, 5 * mm)]
@@ -62,5 +65,5 @@ def schein_pdf(reparatur, abholung=False) -> bytes:
     inhalt += [Spacer(1, 14 * mm), absatz("Ich bestätige, " + ("das Gerät vollständig und in funktionsfähigem Zustand zurückerhalten zu haben." if abholung
                else "das oben beschriebene Gerät zur Reparatur übergeben zu haben.") , normal), Spacer(1, 16 * mm),
                absatz("_______________________________            _______________________________\nDatum, Unterschrift Kunde                                         Datum, Unterschrift " + escape(m.kurzname), klein)]
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite)
+    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl_unten())
     return puffer.getvalue()
