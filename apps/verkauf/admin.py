@@ -238,9 +238,10 @@ class VersandartAdmin(admin.ModelAdmin):
 class BezugnahmetextAdmin(admin.ModelAdmin):
     """Bezugnahmetexte („Ihre telefonische Bestellung“ …): Verkauf/Einkauf per Häkchen; am Beleg auswählbar, Druck über den Positionen."""
 
-    list_display = ["nummer", "text", "verkauf", "einkauf", "aktiv"]
+    list_display = ["nummer", "text", "verkauf", "einkauf", "standard_angebot", "standard_bestellung", "standard_werkstatt",
+                    "bei_bestellung", "aktiv"]
     list_display_links = ["nummer", "text"]
-    list_editable = ["verkauf", "einkauf", "aktiv"]
+    list_editable = ["verkauf", "einkauf", "standard_angebot", "standard_bestellung", "standard_werkstatt", "bei_bestellung", "aktiv"]
     search_fields = ["text", "nummer"]
 
     def get_changeform_initial_data(self, request):

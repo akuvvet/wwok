@@ -273,7 +273,8 @@ def beleg_neu(request, kunde_id):
             ansprechpartner=ansprechpartner,
             zahlungsbedingung=kunde.zahlungsbedingung,
             rechnungsanschrift=adresse_text(kunde, Anschriftart.RECHNUNG),
-            versandanschrift=adresse_text(kunde, Anschriftart.VERSAND), bearbeiter=request.user)
+            versandanschrift=adresse_text(kunde, Anschriftart.VERSAND), bearbeiter=request.user,
+            bezugnahme=Bezugnahmetext.fuer_neuen_beleg(kunde, request.mandant, art))
         if kunde.standard_versandart_id and kunde.standard_versandart.aktiv:  # Standard-Versandart des Kunden samt Kosten
             try:
                 beleg.versandart_setzen(kunde.standard_versandart.name)
@@ -420,6 +421,25 @@ def beleg_kopf(request, beleg_id):
         beleg.schlusstext = request.POST.get("schlusstext", "")
         if versandart_geaendert:  # Stammdaten-Standardkosten überschreiben die eingegebenen Kosten
             beleg.versandart_setzen(neue_versandart)
+    elif beleg.am_abschlusstag:  # abgeschlossene Rechnung, heute abgeschlossen: Felder ohne Betrag (Entscheidung des Nutzers 02.12.2026)
+        vorher = {f: getattr(beleg, f) for f in (*Beleg.AM_ABSCHLUSSTAG_AENDERBAR, "versandart")}
+        for feld in ("rechnungsanschrift", "versandanschrift", "vortext", "schlusstext", "bemerkung"):
+            if feld in request.POST:
+                setattr(beleg, feld, request.POST.get(feld, ""))
+        if "referenz" in request.POST:
+            beleg.referenz = request.POST.get("referenz", "").strip()[:100]
+        if "referenz_vom" in request.POST:
+            beleg.referenz_vom = datum_oder_none(request.POST.get("referenz_vom"))
+        if "bezugnahme" in request.POST:
+            beleg.bezugnahme = request.POST.get("bezugnahme", "").strip()[:60]
+        if "liefertermin" in request.POST:
+            beleg.liefertermin = datum_oder_none(request.POST.get("liefertermin"))
+        geaendert = [f for f, w in vorher.items() if getattr(beleg, f) != w and f != "bemerkung"]
+        if "rechnungsanschrift" in geaendert:
+            beleg.kaeufer_aus_anschrift()
+        if geaendert:  # Gedrucktes geändert: archivierte E-Rechnung bleibt als frühere Fassung, die neue entsteht beim nächsten Abruf
+            from .zugferd import archiv_erneuern
+            archiv_erneuern(beleg, grund="Am Abschlusstag geändert: " + ", ".join(geaendert), benutzer=request.user)
     beleg.save()
     if not beleg.gesperrt:
         beleg.berechne()

@@ -79,6 +79,15 @@ def position_hinzufuegen(reparatur, art, bezeichnung, menge, preis, artikel=None
                                             menge=menge, einzelpreis=preis, steuer_prozent=steuer)
 
 
+def werkstatt_bezugnahme(reparatur) -> str:
+    """Bezugnahme der Werkstatt-Rechnung: wie bei der letzten Werkstatt-Rechnung des Kunden, sonst die Vorgabe „Werkstatt“."""
+    from apps.verkauf.models import Bezugnahmetext
+    letzte = (Reparatur.objects.filter(kunde=reparatur.kunde, mandant=reparatur.mandant, rechnung__isnull=False)
+              .exclude(rechnung__bezugnahme="").order_by("-rechnung__belegdatum", "-rechnung_id")
+              .values_list("rechnung__bezugnahme", flat=True).first())
+    return letzte or Bezugnahmetext.vorgabe("werkstatt")
+
+
 @transaction.atomic
 def rechnung_erzeugen(reparatur, benutzer=None) -> Beleg:
     """Rechnung (nicht abgeschlossen) aus Teilen und Arbeitszeit; Teile werden erst beim Abschluss der Rechnung abgebucht."""
@@ -91,6 +100,7 @@ def rechnung_erzeugen(reparatur, benutzer=None) -> Beleg:
     k = reparatur.kunde
     beleg = Beleg.objects.create(
         mandant=reparatur.mandant, art=Belegart.RECHNUNG, kunde=k, zahlungsbedingung=k.zahlungsbedingung,
+        bezugnahme=werkstatt_bezugnahme(reparatur),
         bemerkung=f"Reparatur {reparatur.nummer}: {reparatur.geraet}" + (f" (SN {reparatur.seriennummer})" if reparatur.seriennummer else ""),
         rechnungsanschrift="\n".join(t for t in (k.name1, k.name2, k.strasse, f"{k.plz} {k.ort}") if t))
     for p in reparatur.positionen.all():
