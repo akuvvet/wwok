@@ -6,8 +6,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from apps.kern.pdfhilfe import Firmenkopf, seitenzahl_unten
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from apps.kern.pdfhilfe import Firmenkopf, dokument_mit_folgekopf, seitenzahl_unten
+from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from apps.stammdaten.models import Steuersatz
 from apps.verkauf.pdf import absatz, euro, zahl
@@ -43,9 +43,10 @@ def bestellung_pdf(bestellung) -> bytes:
         canvas.restoreState()
 
     kundennr = next((d.unsere_kundennummer for d in lf.mandantendaten.all() if d.mandant_id == m.pk), "")
+    folgekopf = [f"Bestellung {bestellung.nummer} · Datum {bestellung.datum:%d.%m.%Y}"
+                 + (f" · Unsere Kundennr. {kundennr}" if kundennr else ""), lf.name1]  # Folgeseiten (02.12.2026)
     puffer = BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=firmenkopf.rand_oben,
-                            bottomMargin=28 * mm, title=bestellung.nummer, author=m.firmenname)
+    doc = dokument_mit_folgekopf(puffer, firmenkopf, folgekopf, seite, title=bestellung.nummer, author=m.firmenname)
     ap = bestellung.ansprechpartner
     z_hd = ("z. Hd. " + " ".join(t for t in (str(ap.anrede) if ap.anrede_id else "", ap.vorname, ap.nachname) if t)) if ap else ""
     anschrift = "\n".join(t for t in (lf.name1, lf.name2, z_hd, lf.strasse, f"{lf.plz} {lf.ort}") if t)
@@ -85,5 +86,5 @@ def bestellung_pdf(bestellung) -> bytes:
     inhalt += [t, Spacer(1, 4 * mm), KeepTogether([st])]  # Summenblock nie auf zwei Seiten
     if bestellung.bemerkung:
         inhalt += [Spacer(1, 4 * mm), absatz(bestellung.bemerkung, normal)]
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl_unten())
+    doc.build(inhalt, canvasmaker=seitenzahl_unten(f"Bestellung {bestellung.nummer} · "))
     return puffer.getvalue()

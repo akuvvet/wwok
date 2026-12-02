@@ -8,8 +8,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
-from apps.kern.pdfhilfe import Firmenkopf, seitenzahl_unten
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from apps.kern.pdfhilfe import Firmenkopf, dokument_mit_folgekopf, seitenzahl_unten
+from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from .models import Belegart
 
@@ -97,13 +97,15 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
             canvas.drawCentredString(0, 0, "ENTWURF")
         canvas.restoreState()
 
+    k = beleg.kunde
+    # Folgeseiten: kompakter Kopf statt Anschrift und Datenblock (Wunsch des Nutzers 02.12.2026)
+    folgekopf = [f"{ueberschrift} · Kunden-Nr. {k.nummer} · Datum {beleg.belegdatum:%d.%m.%Y}",
+                 " · ".join(t for t in (k.name1, f"Ansprechpartner: {beleg.ansprechpartner}" if beleg.ansprechpartner else "") if t)]
     puffer = BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
-                            topMargin=firmenkopf.rand_oben, bottomMargin=28 * mm, title=str(beleg), author=m.firmenname)
+    doc = dokument_mit_folgekopf(puffer, firmenkopf, folgekopf, seite, title=str(beleg), author=m.firmenname)
     seitenzahl = seitenzahl_unten(f"{ueberschrift} · ")  # „Rechnung RE2026-… · Seite 2/3“
     inhalt = [absatz(f"{m.firmenname} · {m.strasse} · {m.plz} {m.ort}", klein), Spacer(1, 4 * mm)]
 
-    k = beleg.kunde
     anschrift = beleg.rechnungsanschrift or "\n".join(
         t for t in (k.name1, k.name2, k.strasse, f"{k.plz} {k.ort}") if t)
     daten = [["Kunden-Nr.", k.nummer], ["Datum", beleg.belegdatum.strftime("%d.%m.%Y")]]
@@ -182,7 +184,7 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
             inhalt += [absatz("Lieferanschrift:", fett), absatz(beleg.versandanschrift, normal), Spacer(1, 3 * mm)]
         if beleg.versandart:
             inhalt += [absatz(f"Versandart: {beleg.versandart}", normal)]
-        doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl)
+        doc.build(inhalt, canvasmaker=seitenzahl)
         return puffer.getvalue()
 
     summen = []
@@ -233,5 +235,5 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         inhalt += [Spacer(1, 3 * mm), absatz(beleg.zahlungstext, normal)]
     if beleg.schlusstext:
         inhalt += [Spacer(1, 3 * mm), absatz(beleg.schlusstext, normal)]
-    doc.build(inhalt, onFirstPage=seite, onLaterPages=seite, canvasmaker=seitenzahl)
+    doc.build(inhalt, canvasmaker=seitenzahl)
     return puffer.getvalue()

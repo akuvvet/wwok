@@ -75,6 +75,41 @@ def seitenzaehler(x, y, praefix="", schrift=("Helvetica", 7.5), ausrichtung="rec
     return SeitenCanvas
 
 
+FOLGEZEILE = 4.2 * mm
+
+
+def dokument_mit_folgekopf(puffer, firmenkopf, folgekopf, seite, unten=28 * mm, links=20 * mm, rechts=20 * mm, **meta):
+    """Dokument mit eigener Folgeseite (Wunsch des Nutzers 02.12.2026, „kompakter Kopf“): ab Seite 2 stehen unter dem Logo
+    die wichtigsten Belegdaten (`folgekopf`: Zeilen, die erste fett) mit Linie darunter; der Inhalt beginnt dort.
+    `seite(canvas, doc)` zeichnet Fuß und Logo auf allen Seiten."""
+    from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate
+    breite = A4[0] - links - rechts
+    oben1 = firmenkopf.rand_oben
+    oben2 = oben1 + len(folgekopf) * FOLGEZEILE + 4 * mm
+
+    def folge(canvas, doc):
+        seite(canvas, doc)
+        canvas.saveState()
+        y = A4[1] - oben1 - 3 * mm
+        for i, zeile in enumerate(folgekopf):
+            canvas.setFont("Helvetica-Bold" if i == 0 else "Helvetica", 8.5)
+            canvas.drawString(links, y - i * FOLGEZEILE, zeile)
+        canvas.setLineWidth(0.5)
+        canvas.setStrokeGray(0.6)
+        linie = A4[1] - oben2 + 1.5 * mm
+        canvas.line(links, linie, A4[0] - rechts, linie)
+        canvas.restoreState()
+
+    doc = BaseDocTemplate(puffer, pagesize=A4, leftMargin=links, rightMargin=rechts, topMargin=oben1, bottomMargin=unten, **meta)
+    doc.addPageTemplates([
+        PageTemplate(id="erste", frames=[Frame(links, unten, breite, A4[1] - oben1 - unten, id="f1")], onPage=seite,
+                     autoNextPageTemplate="folge"),
+        PageTemplate(id="folge", frames=[Frame(links, unten, breite, A4[1] - oben2 - unten, id="f2")], onPage=folge,
+                     autoNextPageTemplate="folge"),
+    ])
+    return doc
+
+
 def seitenzahl_unten(praefix=""):
     """Seitenzahl unten rechts unter dem Fuß (A4, Rand 20 mm) – für alle Belege gleich."""
     return seitenzaehler(A4[0] - 20 * mm, 16 * mm - 3 * 3.5 * mm, praefix)
