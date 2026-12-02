@@ -30,7 +30,7 @@
     </p>
     {% if beleg.art == 'PF' and beleg.gesperrt %}<p style="margin:6px 0 0;opacity:.75">Positionen und Beträge sind fest, weil schon gezahlt, umgewandelt oder storniert wurde.</p>
     {% elif beleg.art == 'SP' %}<p style="margin:6px 0 0;opacity:.75">Storno-Beleg zur Proforma-Rechnung: unveränderlich, kein Umsatz und keine Gutschrift.</p>
-    {% elif beleg.gesperrt %}<p style="margin:6px 0 0;opacity:.75">Korrektur nur per Storno/Gutschrift. Versandart und Zahlungsbedingung bleiben änderbar.</p>{% endif %}
+    {% elif beleg.gesperrt %}<p style="margin:6px 0 0;opacity:.75">Korrektur nur per Storno/Gutschrift. Versandart und Zahlungsbedingung bleiben änderbar{% if beleg.am_abschlusstag %}; heute (Abschlusstag) auch Referenz, Bezugnahme, Liefertermin, Anschriften und Texte – Beträge nicht{% endif %}.</p>{% endif %}
     {% if gs_ueber and not beleg.abgeschlossen %}<p class="warnung" style="margin:6px 0 0">Achtung: Mit dieser Gutschrift ergeben die Gutschriften zur Rechnung {{ gs_ueber.rechnung.nummer }} zusammen {{ gs_ueber.gesamt|floatformat:"2g" }} € – das sind {{ gs_ueber.ueber|floatformat:"2g" }} € mehr als der Rechnungsbetrag ({{ gs_ueber.betrag|floatformat:"2g" }} €). Beim Abschließen wird eine Begründung verlangt.</p>{% endif %}
     {% if beleg.freie_gutschrift %}<p class="fein" style="margin:6px 0 0" data-freie-gutschrift>Gutschrift ohne Rechnung{% if beleg.gutschrift_grund %} – Grund: {{ beleg.gutschrift_grund }}{% elif not beleg.abgeschlossen %}: Beim Speichern wird nach dem Grund gefragt (Pflicht, wird gedruckt). Bezug auf eine Rechnung oder ein Gespräch unter „Bezugnahme“.{% endif %}</p>{% endif %}
     {% if beleg.ueber_rechnung_grund %}<p class="warnung" style="margin:6px 0 0">Gutschriften über dem Rechnungsbetrag – Begründung: {{ beleg.ueber_rechnung_grund }}{% if beleg.ueber_rechnung_von %} ({{ beleg.ueber_rechnung_von }}){% endif %}</p>{% endif %}
@@ -268,15 +268,13 @@
       </select></div>
     <div><label>Versandart</label><input name="versandart" value="{{ beleg.versandart }}" list="versandarten">
       <datalist id="versandarten">{% for v in versandarten %}<option value="{{ v.name }}">{% endfor %}</datalist></div>
-    <div><label>Ihre Referenz / Bestellnummer des Kunden</label><input name="referenz" value="{{ beleg.referenz }}" {% if beleg.gesperrt %}disabled{% endif %}></div>
-    <div><label>vom (Bestelldatum des Kunden)</label><input type="date" name="referenz_vom" value="{{ beleg.referenz_vom|date:'Y-m-d' }}" {% if beleg.gesperrt %}disabled{% endif %}></div>
-    <div><label>Bezugnahme</label><select name="bezugnahme" data-bezugnahme {% if beleg.gesperrt %}disabled{% endif %}>
-      <option value="">– keine –</option>
-      {% for t in bezugnahmetexte %}<option{% if t == beleg.bezugnahme %} selected{% endif %}>{{ t }}</option>{% endfor %}
-      {% if beleg.bezugnahme and beleg.bezugnahme not in bezugnahmetexte %}<option selected>{{ beleg.bezugnahme }}</option>{% endif %}
-    </select>
-      <p class="fein" style="margin:2px 0 0">Steht im Druck über den Positionen, mit Referenz und Datum. Texte: Verwaltung → Bezugnahmetexte.</p></div>
-    <div><label>Liefertermin</label><input type="date" name="liefertermin" value="{{ beleg.liefertermin|date:'Y-m-d' }}" {% if beleg.gesperrt %}disabled{% endif %}></div>
+    <div><label>Ihre Referenz / Bestellnummer des Kunden</label><input name="referenz" value="{{ beleg.referenz }}" {% if not beleg.texte_aenderbar %}disabled{% endif %}></div>
+    <div><label>vom (Bestelldatum des Kunden)</label><input type="date" name="referenz_vom" value="{{ beleg.referenz_vom|date:'Y-m-d' }}" {% if not beleg.texte_aenderbar %}disabled{% endif %}></div>
+    <div><label>Bezugnahme</label><input name="bezugnahme" value="{{ beleg.bezugnahme }}" list="bezugnahmetexte" maxlength="60" data-bezugnahme
+      autocomplete="off" placeholder="auswählen oder frei eingeben" {% if not beleg.texte_aenderbar %}disabled{% endif %}>
+      <datalist id="bezugnahmetexte">{% for t in bezugnahmetexte %}<option value="{{ t }}">{% endfor %}</datalist>
+      <p class="fein" style="margin:2px 0 0">Auswählen oder frei eingeben; steht im Druck über den Positionen, mit Referenz und Datum. Texte und Vorgaben: Verwaltung → Bezugnahmetexte.</p></div>
+    <div><label>Liefertermin</label><input type="date" name="liefertermin" value="{{ beleg.liefertermin|date:'Y-m-d' }}" {% if not beleg.texte_aenderbar %}disabled{% endif %}></div>
     {% if beleg.art == "AN" %}<div><label>Angebot gültig bis</label><input type="date" name="gueltig_bis" value="{{ beleg.gueltig_bis|date:'Y-m-d' }}" {% if beleg.gesperrt %}disabled{% endif %}></div>{% endif %}
     <div><label>Bearbeiter</label><input value="{{ beleg.bearbeiter|default:'–' }}" disabled></div>
     <div><label>Belegrabatt % (auf alle Positionen)</label><input name="rabatt_prozent" value="{{ beleg.rabatt_prozent }}" size="6" inputmode="decimal" data-wert="belegrabatt" {% if beleg.gesperrt %}disabled{% endif %}></div>
@@ -286,15 +284,15 @@
     {% if rechnen %}<div><label>Ergibt</label><div style="padding:6px 0">netto <strong data-ergibt="{{ rechnen.netto }}"></strong> · brutto <strong data-ergibt="{{ rechnen.brutto }}"></strong></div></div>{% endif %}
   </div>
   <div class="raster" style="margin-top:12px">
-    <div><label>Rechnungsanschrift</label><textarea name="rechnungsanschrift" rows="5" {% if beleg.gesperrt %}disabled{% endif %}>{{ beleg.rechnungsanschrift }}</textarea></div>
-    <div><label>Versandanschrift</label><textarea name="versandanschrift" rows="5" {% if beleg.gesperrt %}disabled{% endif %}>{{ beleg.versandanschrift }}</textarea></div>
+    <div><label>Rechnungsanschrift</label><textarea name="rechnungsanschrift" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.rechnungsanschrift }}</textarea></div>
+    <div><label>Versandanschrift</label><textarea name="versandanschrift" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.versandanschrift }}</textarea></div>
   </div>
 </div>
 <div class="karte tabinhalt" id="tab-texte" hidden>
   <div class="raster">
-    <div><label>Text vor den Positionen (wird gedruckt)</label><textarea name="vortext" rows="5" {% if beleg.gesperrt %}disabled{% endif %}>{{ beleg.vortext }}</textarea></div>
-    <div><label>Text nach den Positionen (wird gedruckt)</label><textarea name="schlusstext" rows="5" {% if beleg.gesperrt %}disabled{% endif %}>{{ beleg.schlusstext }}</textarea></div>
-    <div><label>Interne Bemerkung (wird nicht gedruckt)</label><textarea name="bemerkung" rows="5" {% if beleg.gesperrt %}disabled{% endif %}>{{ beleg.bemerkung }}</textarea></div>
+    <div><label>Text vor den Positionen (wird gedruckt)</label><textarea name="vortext" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.vortext }}</textarea></div>
+    <div><label>Text nach den Positionen (wird gedruckt)</label><textarea name="schlusstext" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.schlusstext }}</textarea></div>
+    <div><label>Interne Bemerkung (wird nicht gedruckt)</label><textarea name="bemerkung" rows="5" {% if not beleg.texte_aenderbar %}disabled{% endif %}>{{ beleg.bemerkung }}</textarea></div>
   </div>
 </div>
 <p class="speicherleiste" id="speichern" hidden><button type="submit">Änderungen speichern</button></p>

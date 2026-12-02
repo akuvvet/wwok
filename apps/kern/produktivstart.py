@@ -40,7 +40,7 @@ LOESCHEN = {
     "stammdaten.Preislistenartikel", "stammdaten.UstIdPruefung", "stammdaten.RadarGesehen",
     "verkauf.Nummernkreis", "verkauf.Beleg", "verkauf.BelegUmwandlung", "verkauf.BelegVorgang", "verkauf.BelegUebernahme",
     "verkauf.MailVersand", "verkauf.Position", "verkauf.BelegArbeitsstand", "verkauf.Abo", "verkauf.AboPosition", "verkauf.Versand",
-    "verkauf.Wiedervorlage", "verkauf.ERechnungArchiv",
+    "verkauf.Wiedervorlage", "verkauf.ERechnungArchiv", "verkauf.ERechnungArchivAlt",
     "lager.Lagerbewegung", "lager.Reparaturbewegung", "lager.Seriennummer",
     "finanzen.Zahlung", "finanzen.Gutschriftverrechnung", "finanzen.Anzahlungsverrechnung", "finanzen.Mahnung", "finanzen.Bankumsatz",
     "finanzen.Kassenbuch", "finanzen.Lastschrift",

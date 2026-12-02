@@ -49,7 +49,7 @@ class BezugnahmetexteTest(TestCase):
         Bezugnahmetext.objects.create(nummer=30, text="Nur Einkauf", verkauf=False, einkauf=True)
         Bezugnahmetext.objects.filter(nummer=13).update(aktiv=False)
         r = self.client.get(reverse("verkauf:beleg", args=[self.b.pk]))
-        self.assertContains(r, "<option>Ihre telefonische Bestellung</option>", html=True)
+        self.assertContains(r, '<option value="Ihre telefonische Bestellung">')
         self.assertNotContains(r, "Nur Einkauf")
         self.assertNotContains(r, "Rückgabe per Post")
 
@@ -57,7 +57,7 @@ class BezugnahmetexteTest(TestCase):
         self.b.bezugnahme = "Shop"
         self.b.save()
         r = self.client.get(reverse("verkauf:beleg", args=[self.b.pk]))
-        self.assertContains(r, "<option selected>Shop</option>", html=True)
+        self.assertContains(r, 'name="bezugnahme" value="Shop"')
 
     def test_speichern_und_satz_ueber_den_positionen(self):
         self.client.post(reverse("verkauf:beleg_kopf", args=[self.b.pk]), {
@@ -99,3 +99,89 @@ class BezugnahmetexteTest(TestCase):
         self.assertContains(r, '<option value="Ihr Angebot">', html=False)
         self.assertContains(r, '<option value="Ihre schriftliche Anfrage">')  # „Beide“
         self.assertNotContains(r, 'value="Ihre telefonische Bestellung"')
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class BezugnahmeVorgabenTest(TestCase):
+    """Vorgaben je Belegart, letzter Beleg des Kunden, Anfrage → Bestellung → Rechnung (Wunsch des Nutzers 02.12.2026)."""
+
+    def setUp(self):
+        from apps.stammdaten.models import Artikel, Steuersatz
+        self.m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.kunde = Kunde.objects.create(nummer="1000", name1="Muster GmbH", ort="Solingen")
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = self.m.pk
+        s.save()
+        st = Steuersatz.objects.create(bezeichnung="19", prozent=Decimal("19"))
+        self.leistung = Artikel.objects.create(nummer="L1", bezeichnung="Arbeit", typ="L", steuersatz=st)
+
+    def neu(self, art):
+        self.client.post(reverse("verkauf:beleg_neu", args=[self.kunde.pk]), {"art": art})
+        return Beleg.objects.filter(art=art).latest("pk")
+
+    def test_vorgaben_aus_der_migration(self):
+        self.assertEqual(Bezugnahmetext.vorgabe(Belegart.ANGEBOT), "Ihre telefonische Anfrage")
+        self.assertEqual(Bezugnahmetext.vorgabe(Belegart.AUFTRAG), "Ihre telefonische Bestellung")
+        self.assertEqual(Bezugnahmetext.vorgabe("werkstatt"), "Ihre telefonische Reklamation")
+        self.assertEqual(Bezugnahmetext.vorgabe(Belegart.RECHNUNG), "")
+
+    def test_neuer_beleg_bekommt_vorgabe_dann_den_letzten_text_des_kunden(self):
+        an = self.neu(Belegart.ANGEBOT)
+        self.assertEqual(an.bezugnahme, "Ihre telefonische Anfrage")
+        au = self.neu(Belegart.AUFTRAG)
+        self.assertEqual(au.bezugnahme, "Ihre telefonische Bestellung")
+        Beleg.objects.filter(pk=au.pk).update(bezugnahme="Ihre persönliche Bestellung")
+        self.assertEqual(self.neu(Belegart.AUFTRAG).bezugnahme, "Ihre persönliche Bestellung")
+        self.assertEqual(self.neu(Belegart.ANGEBOT).bezugnahme, "Ihre telefonische Anfrage")  # je Belegart getrennt
+        anderer = Kunde.objects.create(nummer="1001", name1="Andere")
+        self.client.post(reverse("verkauf:beleg_neu", args=[anderer.pk]), {"art": Belegart.AUFTRAG})
+        self.assertEqual(Beleg.objects.filter(kunde=anderer).get().bezugnahme, "Ihre telefonische Bestellung")
+
+    def test_vorgabe_haekchen_nur_einmal_je_belegart(self):
+        neu = Bezugnahmetext.objects.create(nummer=40, text="Ihre Messe-Anfrage", standard_angebot=True)
+        self.assertEqual(Bezugnahmetext.objects.filter(standard_angebot=True).get(), neu)
+        self.assertEqual(Bezugnahmetext.vorgabe(Belegart.ANGEBOT), "Ihre Messe-Anfrage")
+        self.assertEqual(Bezugnahmetext.vorgabe(Belegart.AUFTRAG), "Ihre telefonische Bestellung")  # andere Vorgabe bleibt
+
+    def test_freitext_wird_gespeichert(self):
+        an = self.neu(Belegart.ANGEBOT)
+        self.client.post(reverse("verkauf:beleg_kopf", args=[an.pk]), {"bezugnahme": "Ihr Anruf am Samstag"})
+        an.refresh_from_db()
+        self.assertEqual(an.bezugnahme, "Ihr Anruf am Samstag")
+        r = self.client.get(reverse("verkauf:beleg", args=[an.pk]))
+        self.assertContains(r, 'value="Ihr Anruf am Samstag"')
+        self.assertContains(r, '<option value="Ihre telefonische Anfrage">')
+
+    def test_folgetext(self):
+        self.assertEqual(Bezugnahmetext.folgetext("Ihre telefonische Anfrage", Belegart.AUFTRAG), "Ihre telefonische Bestellung")
+        self.assertEqual(Bezugnahmetext.folgetext("ihre persönliche anfrage", Belegart.RECHNUNG), "Ihre persönliche Bestellung")
+        self.assertEqual(Bezugnahmetext.folgetext("Ihre telefonische Anfrage", Belegart.ANGEBOT), "Ihre telefonische Anfrage")
+        self.assertEqual(Bezugnahmetext.folgetext("Ihre telefonische Bestellung", Belegart.RECHNUNG), "Ihre telefonische Bestellung")
+        self.assertEqual(Bezugnahmetext.folgetext("Freitext", Belegart.AUFTRAG), "Freitext")
+
+    def test_angebot_wird_bestellung_wird_rechnung(self):
+        an = Beleg.objects.create(mandant=self.m, art=Belegart.ANGEBOT, kunde=self.kunde, bezugnahme="Ihre telefonische Anfrage")
+        Position.objects.create(beleg=an, artikel=self.leistung, typ="L", bezeichnung="Arbeit", menge=Decimal("1"), einzelpreis=Decimal("10"))
+        an.berechne()
+        au = an.folgebeleg_erzeugen()
+        self.assertEqual((au.art, au.bezugnahme), (Belegart.AUFTRAG, "Ihre telefonische Bestellung"))
+        re = au.folgebeleg_erzeugen(art=Belegart.RECHNUNG)
+        self.assertEqual((re.art, re.bezugnahme), (Belegart.RECHNUNG, "Ihre telefonische Bestellung"))
+
+    def test_kopie_angebot_als_bestellung(self):
+        an = Beleg.objects.create(mandant=self.m, art=Belegart.ANGEBOT, kunde=self.kunde, bezugnahme="Ihre schriftliche Anfrage")
+        Position.objects.create(beleg=an, artikel=self.leistung, typ="L", bezeichnung="Arbeit", menge=Decimal("1"), einzelpreis=Decimal("10"))
+        au = an.kopieren_als(Belegart.AUFTRAG)
+        self.assertEqual(au.bezugnahme, "Ihre schriftliche Bestellung")
+
+    def test_werkstatt_rechnung(self):
+        from apps.werkstatt import services
+        r = services.annehmen(self.m, self.kunde, "Notebook", "startet nicht")
+        services.position_hinzufuegen(r, "A", "Arbeitszeit", Decimal("1"), Decimal("50"))
+        re = services.rechnung_erzeugen(r)
+        self.assertEqual(re.bezugnahme, "Ihre telefonische Reklamation")
+        Beleg.objects.filter(pk=re.pk).update(bezugnahme="Ihre persönliche Reklamation")
+        r2 = services.annehmen(self.m, self.kunde, "PC", "laut")
+        services.position_hinzufuegen(r2, "A", "Arbeitszeit", Decimal("1"), Decimal("50"))
+        self.assertEqual(services.rechnung_erzeugen(r2).bezugnahme, "Ihre persönliche Reklamation")

@@ -237,7 +237,17 @@ class Bezugnahmetext(Zeitstempel):
     text = models.CharField("Bezugnahmetext", max_length=60, unique=True)
     verkauf = models.BooleanField("Verkauf", default=True, help_text="Auswählbar in Angebot, Bestellung, Rechnung …")
     einkauf = models.BooleanField("Einkauf", default=False, help_text="Auswählbar in der Lieferantenbestellung.")
+    # Vorgaben (Wunsch des Nutzers 02.12.2026): je Belegart höchstens ein Text, gilt für neue Belege ohne früheren Beleg des Kunden
+    standard_angebot = models.BooleanField("Vorgabe Angebot", default=False)
+    standard_bestellung = models.BooleanField("Vorgabe Bestellung", default=False)
+    standard_werkstatt = models.BooleanField("Vorgabe Werkstatt", default=False, help_text="Rechnung aus einem Werkstattauftrag.")
+    bei_bestellung = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                       verbose_name="wird in der Bestellung zu",
+                                       help_text="Beim Übernehmen eines Angebots in Bestellung oder Rechnung, z. B. „Ihre telefonische "
+                                                 "Anfrage“ → „Ihre telefonische Bestellung“. Leer = Text bleibt.")
     aktiv = models.BooleanField(default=True)
+
+    VORGABEN = ("standard_angebot", "standard_bestellung", "standard_werkstatt")
 
     class Meta:
         verbose_name = "Bezugnahmetext"
@@ -250,6 +260,37 @@ class Bezugnahmetext(Zeitstempel):
     @property
     def verwendung(self) -> str:
         return "Beide" if self.verkauf and self.einkauf else "Verkauf" if self.verkauf else "Einkauf" if self.einkauf else "–"
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            for feld in self.VORGABEN:  # Häkchen „Vorgabe …“ gibt es je Belegart nur einmal: der zuletzt gesetzte gewinnt
+                if getattr(self, feld):
+                    Bezugnahmetext.objects.filter(**{feld: True}).exclude(pk=self.pk).update(**{feld: False})
+
+    @classmethod
+    def vorgabe(cls, art) -> str:
+        """Vorgabetext für eine Belegart: Angebot, Bestellung (Auftrag) oder „werkstatt“. Leer, wenn keiner gesetzt ist."""
+        feld = {Belegart.ANGEBOT: "standard_angebot", Belegart.AUFTRAG: "standard_bestellung", "werkstatt": "standard_werkstatt"}.get(art)
+        if not feld:
+            return ""
+        return cls.objects.filter(**{feld: True}, aktiv=True).values_list("text", flat=True).first() or ""
+
+    @classmethod
+    def fuer_neuen_beleg(cls, kunde, mandant, art) -> str:
+        """Neuer Beleg: Bezugnahme des letzten Belegs dieser Art beim Kunden, sonst die Vorgabe der Belegart."""
+        letzte = (Beleg.objects.filter(kunde=kunde, mandant=mandant, art=art).exclude(bezugnahme="")
+                  .order_by("-belegdatum", "-pk").values_list("bezugnahme", flat=True).first())
+        return letzte or cls.vorgabe(art)
+
+    @classmethod
+    def folgetext(cls, text, nach_art) -> str:
+        """Text beim Übergang in eine andere Belegart: aus dem Angebot in Bestellung/Rechnung wird „Anfrage“ zu „Bestellung“
+        (Feld „wird in der Bestellung zu“); alles andere bleibt unverändert."""
+        if not text or nach_art == Belegart.ANGEBOT:
+            return text
+        t = cls.objects.filter(text__iexact=text.strip()).select_related("bei_bestellung").first()
+        return t.bei_bestellung.text if t is not None and t.bei_bestellung_id else text
 
 
 class GutschriftUeberRechnung(ValueError):
@@ -313,6 +354,7 @@ class Beleg(Zeitstempel):
         "vorläufig (nicht gespeichert)", default=False, db_index=True, editable=False,
         help_text="In der Belegmaske neu angelegt oder umgewandelt und noch nicht mit „Speichern: abschließen & Nummer vergeben“ "
                   "gespeichert: ohne Nummer; wird verworfen (alles zurückgenommen), wenn er nicht abgeschlossen wird.")
+    abgeschlossen_am = models.DateTimeField("abgeschlossen am", null=True, blank=True, editable=False)
     zuletzt_aktiv = models.DateTimeField("zuletzt aktiv", null=True, blank=True, editable=False,
                                          help_text="Vorläufiger Beleg: letzte Aktivität des Benutzers; ohne Lebenszeichen der geöffneten Maske wird verworfen.")
     abo = models.ForeignKey("Abo", on_delete=models.SET_NULL, null=True, blank=True, related_name="belege", editable=False,
@@ -381,6 +423,23 @@ class Beleg(Zeitstempel):
     @property
     def gesperrt(self) -> bool:
         return self.abgeschlossen and (self.art in GESPERRT_NACH_ABSCHLUSS or self.proforma_fest)
+
+    # Felder ohne Betrag, die eine abgeschlossene Rechnung am Abschlusstag noch ändern darf (Entscheidung des Nutzers 02.12.2026)
+    AM_ABSCHLUSSTAG_AENDERBAR = ("referenz", "referenz_vom", "bezugnahme", "liefertermin", "rechnungsanschrift", "versandanschrift",
+                                 "vortext", "schlusstext", "bemerkung")
+
+    @property
+    def am_abschlusstag(self) -> bool:
+        """Abgeschlossene Rechnung, heute abgeschlossen (ältere ohne Zeitpunkt: Belegdatum heute) – auch wenn schon versendet."""
+        if not (self.abgeschlossen and self.art == Belegart.RECHNUNG):
+            return False
+        tag = timezone.localdate(self.abgeschlossen_am) if self.abgeschlossen_am else self.belegdatum
+        return tag == timezone.localdate()
+
+    @property
+    def texte_aenderbar(self) -> bool:
+        """Kopf- und Textfelder ohne Betrag in der Maske änderbar: offener Beleg oder Rechnung am Abschlusstag."""
+        return not self.gesperrt or self.am_abschlusstag
 
     @property
     def steuerfrei(self) -> bool:
@@ -1097,7 +1156,9 @@ class Beleg(Zeitstempel):
         if self.ueber_rechnung_grund:
             from apps.kern.middleware import aktueller_benutzer as wer
             self.ueber_rechnung_von = wer() if wer() is not None and wer().is_authenticated else None
+        self.abgeschlossen_am = timezone.now()
         Beleg.objects.filter(pk=self.pk).update(nummer=self.nummer, abgeschlossen=True, vorlaeufig=False, zuletzt_aktiv=None,
+                                                abgeschlossen_am=self.abgeschlossen_am,
                                                 ueber_rechnung_grund=self.ueber_rechnung_grund, ueber_rechnung_von=self.ueber_rechnung_von,
                                                 gutschrift_grund=self.gutschrift_grund,
                                                 belegdatum=self.belegdatum, kaeufer_name=self.kaeufer_name,
@@ -1253,6 +1314,8 @@ class Beleg(Zeitstempel):
             heute = timezone.localdate()
             if self.abo_id:  # Abo-Bestellung: nie vor dem Stichtag
                 heute = max(heute, self.belegdatum)
+            if self.art == Belegart.ANGEBOT:  # „Ihre telefonische Anfrage“ → „Ihre telefonische Bestellung“
+                self.bezugnahme = Bezugnahmetext.folgetext(self.bezugnahme, art)
             self.art, self.belegdatum, self.abgeschlossen = art, heute, False
             self.gueltig_bis = self.liefertermin = None
             self.vorlaeufig = vorlaeufig
@@ -1318,7 +1381,7 @@ class Beleg(Zeitstempel):
             zahlungsbedingung=self.zahlungsbedingung, rechnungsanschrift=self.rechnungsanschrift,
             versandanschrift=self.versandanschrift, versandart=self.versandart,
             versandkosten=self.versandkosten, verpackung=self.verpackung, versicherung=self.versicherung,
-            rabatt_prozent=self.rabatt_prozent,
+            rabatt_prozent=self.rabatt_prozent, bezugnahme=Bezugnahmetext.folgetext(self.bezugnahme, art),
             referenz=self.referenz, referenz_vom=self.referenz_vom, vortext=self.vortext, schlusstext=self.schlusstext,
             bemerkung=self.bemerkung, vorgaenger=self, vorlaeufig=vorlaeufig, abo=self.abo)
         if vorlaeufig:
@@ -1470,6 +1533,7 @@ class Beleg(Zeitstempel):
             versandanschrift=self.versandanschrift, versandart=self.versandart,
             versandkosten=0 if nachlieferung else self.versandkosten, verpackung=0 if nachlieferung else self.verpackung,
             versicherung=0 if nachlieferung else self.versicherung, rabatt_prozent=self.rabatt_prozent,
+            bezugnahme=Bezugnahmetext.folgetext(self.bezugnahme, art),
             referenz=self.referenz, referenz_vom=self.referenz_vom, vortext=self.vortext, schlusstext=self.schlusstext,
             bemerkung=f"Nachlieferung zu Rechnung {self.nummer}" if nachlieferung else self.bemerkung,
             vorgaenger=self if art != self.art else None)
@@ -1804,6 +1868,7 @@ def rechnung_aus_lieferscheinen(lieferscheine, vorlaeufig=False) -> Beleg:
         zahlungsbedingung=erster.zahlungsbedingung or erster.kunde.zahlungsbedingung,
         rechnungsanschrift=erster.rechnungsanschrift, versandanschrift=erster.versandanschrift,
         versandart=erster.versandart, rabatt_prozent=erster.rabatt_prozent, vorgaenger=erster, vorlaeufig=vorlaeufig,
+        bezugnahme=erster.bezugnahme, referenz=erster.referenz, referenz_vom=erster.referenz_vom,
         abo_id=erster.abo_id if len({ls.abo_id for ls in lieferscheine}) == 1 else None,  # gehören alle zum selben Abo, zählt die Rechnung zu dessen Zeitraum
         bemerkung="Lieferscheine: " + ", ".join(ls.nummer for ls in lieferscheine))
     if vorlaeufig:
@@ -2416,6 +2481,37 @@ class Wiedervorlage(Zeitstempel):
 
     def __str__(self):
         return f"{self.faellig:%d.%m.%Y} {self.kunde} – {self.text}"
+
+
+class ERechnungArchivAlt(models.Model):
+    """Frühere Fassung einer archivierten E-Rechnung: Wird eine Rechnung am Abschlusstag noch geändert (Texte, Anschrift, Referenz),
+    wandert das bisher archivierte PDF/XML hierher und bleibt unveränderlich erhalten; das Archiv entsteht danach neu."""
+
+    beleg = models.ForeignKey(Beleg, on_delete=models.PROTECT, related_name="erechnung_alt")
+    pdf = models.BinaryField("ZUGFeRD-PDF (PDF/A-3)", editable=False)
+    pdf_sha256 = models.CharField(max_length=64, editable=False)
+    xrechnung = models.BinaryField("XRechnung (XML)", null=True, blank=True, editable=False)
+    xrechnung_sha256 = models.CharField(max_length=64, blank=True, editable=False)
+    erstellt_am = models.DateTimeField(editable=False)
+    ersetzt_am = models.DateTimeField(default=timezone.now, editable=False)
+    ersetzt_von = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+", editable=False)
+    grund = models.CharField(max_length=300, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "frühere Fassung einer E-Rechnung"
+        verbose_name_plural = "frühere Fassungen von E-Rechnungen"
+        ordering = ["beleg", "ersetzt_am"]
+
+    def __str__(self):
+        return f"E-Rechnung {self.beleg} (ersetzt {self.ersetzt_am:%d.%m.%Y %H:%M})"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("Eine frühere Fassung einer E-Rechnung lässt sich nicht ändern (GoBD).")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Eine frühere Fassung einer E-Rechnung lässt sich nicht löschen (GoBD).")
 
 
 class ERechnungArchiv(models.Model):

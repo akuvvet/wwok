@@ -335,6 +335,23 @@ def archivieren(beleg, pdf: bytes):
         return ERechnungArchiv.objects.get(beleg=beleg)
 
 
+def archiv_erneuern(beleg, grund="", benutzer=None):
+    """Rechnung am Abschlusstag geändert: die archivierte Fassung bleibt als frühere Fassung (ERechnungArchivAlt) unveränderlich
+    erhalten, das Archiv wird beim nächsten Abruf aus dem neuen Stand erzeugt. Ohne Archiv passiert nichts."""
+    from django.db import transaction
+
+    from .models import ERechnungArchiv, ERechnungArchivAlt
+    with transaction.atomic():
+        archiv = ERechnungArchiv.objects.select_for_update().filter(beleg=beleg).first()
+        if archiv is None:
+            return None
+        alt = ERechnungArchivAlt.objects.create(
+            beleg=beleg, pdf=archiv.pdf, pdf_sha256=archiv.pdf_sha256, xrechnung=archiv.xrechnung,
+            xrechnung_sha256=archiv.xrechnung_sha256, erstellt_am=archiv.erstellt_am, ersetzt_von=benutzer, grund=grund[:300])
+        ERechnungArchiv.objects.filter(pk=archiv.pk).delete()  # Queryset: die Sperre in delete() gilt dem Einzelobjekt
+    return alt
+
+
 def xrechnung_archiviert(beleg) -> bytes:
     """XRechnung (XML) zum Beleg: beim ersten Abruf erzeugt und im Archiv festgeschrieben, danach unverändert."""
     import hashlib
