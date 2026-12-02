@@ -1042,9 +1042,21 @@ class Beleg(Zeitstempel):
         teile = [self.bezugnahme.strip()]
         if self.referenz:
             teile.append(self.referenz.strip())
-        if self.referenz_vom:
-            teile.append(f"vom {self.referenz_vom:%d.%m.%Y}")
+        datum = self.referenz_vom or self.bestelldatum  # ohne „vom“ des Kunden: Datum der Bestellung bzw. des Belegs (Nutzer 02.12.2026)
+        if datum:
+            teile.append(f"vom {datum:%d.%m.%Y}")
         return " ".join(teile)
+
+    @property
+    def bestelldatum(self):
+        """Datum der Bestellung im Vorgang: aus einer Bestellung umgewandelt oder übernommen gilt deren Datum, sonst das Belegdatum."""
+        if self.art != Belegart.AUFTRAG:
+            for u in reversed(self.verlauf):
+                if u.von_art == Belegart.AUFTRAG and u.von_belegdatum:
+                    return u.von_belegdatum
+            if self.vorgaenger_id and self.vorgaenger.art == Belegart.AUFTRAG:
+                return self.vorgaenger.belegdatum
+        return self.belegdatum
 
     def versandart_setzen(self, name: str):
         """Versandart wählen; gehört sie zur Stammtabelle, werden Standardkosten vorbelegt (frachtfrei ab Warenwert, nur Inland)."""

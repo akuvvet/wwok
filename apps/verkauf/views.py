@@ -299,7 +299,10 @@ def beleg_detail(request, beleg_id):
     for p in positionen:  # Warnung, wenn der verfügbare Bestand nicht reicht
         p.letzter = None if p.gruppe_id else letzte.get(("a", p.artikel_id) if p.artikel_id else ("p", p.preisliste_artikel_id))
         p.knapp = None
-        if p.artikel_id and p.artikel.typ == "A" and not beleg.abgeschlossen and beleg.art in ("AB", "LS", "RE"):
+        # Bestellung auch gespeichert (abgeschlossen), solange etwas offen ist – Lieferschein/Rechnung buchen beim Abschluss ab
+        # (Meldung des Nutzers 02.12.2026: gespeicherte Bestellung zeigte nicht vorrätige Artikel nicht mehr rot)
+        pruefen = (beleg.art == "AB" and p.offen_menge > 0) if beleg.abgeschlossen else beleg.art in ("AB", "LS", "RE")
+        if p.artikel_id and p.artikel.typ == "A" and pruefen:
             frei = bestand(beleg.mandant, p.artikel) - reserviert(beleg.mandant, p.artikel)
             if beleg.art == "AB":
                 if p.reservieren:

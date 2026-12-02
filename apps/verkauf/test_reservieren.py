@@ -143,3 +143,22 @@ class ReservierenTest(VorlaeufigBasis):
         self.haken(self.a, self.pa, False)
         self.assertEqual(menge(), [D("10")])  # ohne Haken bleibt Kunde A Bedarf: er wartet auf genau diese Ware
         self.assertEqual(reserviert(self.m, self.win), D("3"))  # festgehalten wird trotzdem nur die Menge von Kunde B
+
+
+class GespeicherteBestellungRotTest(ReservierenTest):
+    """Meldung des Nutzers 02.12.2026: Eine gespeicherte (abgeschlossene) Bestellung zeigt nicht vorrätige Artikel weiter rot."""
+
+    def test_gespeicherte_bestellung_bleibt_rot(self):
+        Beleg.objects.filter(pk=self.a.pk).update(abgeschlossen=True)
+        r = self.client.get(reverse("verkauf:beleg", args=[self.a.pk]))
+        p = r.context["positionen"][0]
+        self.assertEqual(p.knapp, D("2"))  # 10 bestellt, 5 am Lager, 3 für Kunde B reserviert
+        self.assertTrue(p.fehlt)
+        self.assertContains(r, "nur 2 verfügbar")
+
+    def test_gespeicherte_bestellung_mit_genug_bestand_nicht_rot(self):
+        Beleg.objects.filter(pk=self.b.pk).update(abgeschlossen=True)
+        Position.objects.filter(pk=self.pa.pk).update(reservieren=False)
+        p = self.client.get(reverse("verkauf:beleg", args=[self.b.pk])).context["positionen"][0]
+        self.assertIsNone(p.knapp)
+        self.assertFalse(p.fehlt)
