@@ -596,6 +596,39 @@ def _importieren(profil, zeilen: list, dateiname: str, benutzer, inhalt: bytes =
     return protokoll
 
 
+ABRUF_PROTOKOLL = "wwok_preislisten_abruf.log"  # im Temp-Ordner des Servers; zeigt die Ausgabe des letzten Handabrufs
+
+
+def abruf_protokoll_pfad():
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), ABRUF_PROTOKOLL)
+
+
+def abruf_starten(profil_ids=None) -> None:
+    """Startet preislisten_abrufen im Hintergrund (Knopf „Jetzt abrufen“, Wunsch des Nutzers 02.12.2026): der Import großer Listen
+    dauert Minuten und darf die Seite nicht blockieren. Ohne profil_ids alle aktiven Profile mit Abruf (FTP/SFTP/URL)."""
+    import subprocess
+    import sys
+
+    from django.conf import settings
+    befehl = [sys.executable, str(settings.BASE_DIR / "manage.py"), "preislisten_abrufen"]
+    befehl += [x for pk in profil_ids for x in ("--profil", str(pk))] if profil_ids else ["--alle"]
+    extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    with open(abruf_protokoll_pfad(), "w", encoding="utf-8") as ausgabe:  # der Kindprozess behält seinen eigenen Dateizeiger
+        ausgabe.write(f"gestartet {timezone.localtime():%d.%m.%Y %H:%M}\n")
+        ausgabe.flush()
+        subprocess.Popen(befehl, cwd=str(settings.BASE_DIR), stdin=subprocess.DEVNULL, stdout=ausgabe, stderr=subprocess.STDOUT, **extra)
+
+
+def abruf_protokoll() -> str:
+    """Ausgabe des letzten Handabrufs (leer, wenn es keinen gab)."""
+    try:
+        with open(abruf_protokoll_pfad(), encoding="utf-8", errors="replace") as f:
+            return f.read()[-3000:]
+    except OSError:
+        return ""
+
+
 def faellige_profile(jetzt=None):
     jetzt = jetzt or timezone.now()
     for p in Preislistenprofil.objects.filter(aktiv=True).exclude(quelle=Quelle.UPLOAD):

@@ -1584,10 +1584,28 @@ def rma_detail(request, rma_id):
 # ---- Preislisten ------------------------------------------------------------------------------------
 
 @mit_mandant
+@admin_bei_aenderung
 def preislisten_liste(request):
-    from .models import Preislistenprofil
+    from datetime import timedelta
+
+    from . import preislisten
+    from .models import Preislistenprofil, Quelle
+    abrufbar = Preislistenprofil.objects.filter(aktiv=True).exclude(quelle=Quelle.UPLOAD)
+    if request.method == "POST" and request.POST.get("aktion") == "abrufen":  # „Jetzt abrufen“ (Wunsch des Nutzers 02.12.2026)
+        wahl = request.POST.get("profil", "")
+        profile = list(abrufbar.filter(pk=wahl)) if wahl.isdigit() else list(abrufbar)
+        if not profile:
+            messages.error(request, "Keine Preisliste mit Abruf (FTP, SFTP, URL) gefunden.")
+        elif any(p.laeuft_seit and p.laeuft_seit > timezone.now() - timedelta(hours=preislisten.SPERRE_STUNDEN) for p in profile):
+            messages.error(request, "Es läuft bereits ein Import – bitte warten, bis er fertig ist.")
+        else:
+            preislisten.abruf_starten([p.pk for p in profile] if wahl.isdigit() else None)
+            messages.success(request, f"Abruf gestartet: {', '.join(p.name for p in profile)}. Der Import läuft im Hintergrund und dauert "
+                                      "je nach Größe einige Minuten – danach die Seite neu laden („letzter Import“).")
+        return redirect("einkauf:preislisten")
     return render(request, "einkauf/preislisten.html", {
-        "profile": Preislistenprofil.objects.select_related("lieferant").prefetch_related("importe")})
+        "profile": Preislistenprofil.objects.select_related("lieferant").prefetch_related("importe"),
+        "abrufbar": abrufbar.exists(), "protokoll": preislisten.abruf_protokoll()})
 
 
 @mit_mandant

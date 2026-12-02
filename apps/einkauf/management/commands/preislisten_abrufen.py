@@ -11,10 +11,15 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--alle", action="store_true", help="Intervall ignorieren")
+        parser.add_argument("--profil", type=int, action="append", help="nur dieses Profil (ID) sofort abrufen; mehrfach möglich")
 
-    def handle(self, alle=False, **opts):
-        profile = list(Preislistenprofil.objects.filter(aktiv=True).exclude(quelle="upload")) if alle \
-            else list(preislisten.faellige_profile())
+    def handle(self, alle=False, profil=None, **opts):
+        if profil:  # Knopf „Jetzt abrufen“ je Preisliste
+            profile = list(Preislistenprofil.objects.filter(aktiv=True, pk__in=profil).exclude(quelle="upload"))
+        elif alle:
+            profile = list(Preislistenprofil.objects.filter(aktiv=True).exclude(quelle="upload"))
+        else:
+            profile = list(preislisten.faellige_profile())
         importiert = False
         for profil in profile:
             try:
