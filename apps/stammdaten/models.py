@@ -523,6 +523,10 @@ class ArtikelQuerySet(models.QuerySet):
         return self.filter(online=True, nicht_aktiv=False).filter(self._alle_kategorien_offline())
 
 
+class ArtikelnummerVergeben(ValueError):
+    """Die Artikelnummer gehört schon einem anderen Artikel (gleich welcher Typ, Groß-/Kleinschreibung egal)."""
+
+
 class Artikel(Zeitstempel):
     nummer = models.CharField("Artikelnummer", max_length=40, unique=True)
     typ = models.CharField("Typ", max_length=1, choices=Artikeltyp.choices, default=Artikeltyp.A)
@@ -572,7 +576,25 @@ class Artikel(Zeitstempel):
     ek_herkunft = models.CharField("EK-Herkunft", max_length=12, choices=EkHerkunft.choices, blank=True, editable=False)
     ek_geaendert_am = models.DateTimeField("EK geändert am", null=True, blank=True, editable=False)
 
+    def nummer_vergeben(self):
+        """Artikel mit derselben Nummer – über alle Typen (A, G, L), ohne Unterschied von Groß- und Kleinschreibung und ohne
+        Leerzeichen am Rand (Regel des Nutzers 02.12.2026: Artikelnummern sind auch typübergreifend nie doppelt). None = frei."""
+        nummer = (self.nummer or "").strip()
+        if not nummer:
+            return None
+        return Artikel.objects.filter(nummer__iexact=nummer).exclude(pk=self.pk).only("nummer", "typ").first()
+
+    def nummer_doppelt_text(self, vorhanden) -> str:
+        return (f"Die Artikelnummer {self.nummer.strip()} ist schon vergeben: {vorhanden.nummer} ist ein "
+                f"{vorhanden.get_typ_display()}-Artikel. Artikelnummern dürfen auch zwischen A, G und L nie doppelt sein.")
+
     def save(self, *args, **kwargs):
+        self.nummer = (self.nummer or "").strip()
+        if not self.nummer:
+            raise ValueError("Die Artikelnummer fehlt.")
+        vorhanden = self.nummer_vergeben()
+        if vorhanden is not None:  # letzte Sperre für jeden Weg (Maske, Kopie, Importe, Wareneingang): nie still doppelt
+            raise ArtikelnummerVergeben(self.nummer_doppelt_text(vorhanden))
         if self.typ == Artikeltyp.L:  # Leistung: keine Maße, kein Gewicht, kein Versand, nicht im Shop
             self.laenge_cm = self.breite_cm = self.hoehe_cm = self.gewicht_kg = None
             self.sperrgut, self.esd_key, self.online = False, False, False
@@ -639,6 +661,11 @@ class Artikel(Zeitstempel):
     def clean(self):
         super().clean()
         fehler = {}
+        if self.nummer:
+            self.nummer = self.nummer.strip()
+            vorhanden = self.nummer_vergeben()
+            if vorhanden is not None:
+                fehler["nummer"] = self.nummer_doppelt_text(vorhanden)
         if self.isbn:
             sauber = isbn_normalisieren(self.isbn)
             if isbn_gueltig(sauber):

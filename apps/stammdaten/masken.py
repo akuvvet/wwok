@@ -18,7 +18,7 @@ from apps.verkauf.views import dezimal, mit_mandant
 
 from . import forms as f
 from . import kopie, ustid
-from .models import (BILD_FORMATE, MAX_BILD_BYTES, MAX_BILDER, Artikel, ArtikelBild, ArtikelMandant, Artikeltyp, GruppenKomponente, Kunde, KundeMandant,
+from .models import (BILD_FORMATE, MAX_BILD_BYTES, MAX_BILDER, Artikel, ArtikelBild, ArtikelnummerVergeben, ArtikelMandant, Artikeltyp, GruppenKomponente, Kunde, KundeMandant,
                      Lieferant, LieferantMandant, Preislistenartikel, Stammnummer, UstIdPruefung)
 from .models import kennungen_filter
 from .preise import komponenten_zeile
@@ -462,19 +462,23 @@ def artikel_bearbeiten(request, pk=None):
                         from apps.einkauf.services import we_artikel_uebernehmen
                         we_artikel_uebernehmen(we_bezug, objekt)
                     bilder_speichern(objekt, bilderplan)  # zuletzt: Dateien erst, wenn alles andere gelungen ist
+            except (IntegrityError, ArtikelnummerVergeben) as grund:
+                # Zweiter Benutzer war schneller und hat dieselbe Nummer gespeichert: neue Nummer vorschlagen statt Fehler 500
+                nummer_alt, art_nummer = form.cleaned_data["nummer"], form.cleaned_data["typ"]
+                if not pk:
+                    form.instance.pk = None
+                if pk and isinstance(grund, ArtikelnummerVergeben):
+                    form.add_error("nummer", str(grund))  # Bearbeiten: die Nummer gehört inzwischen einem anderen Artikel
+                elif pk or not Artikel.objects.filter(nummer__iexact=nummer_alt.strip()).exists():
+                    raise
+                else:
+                    form.data = form.data.copy()
+                    form.data["nummer"] = Stammnummer.vorschlag(art_nummer)
+                    form.add_error("nummer", f"Die Nummer {nummer_alt} wurde inzwischen vergeben. Es steht eine neue Nummer im Feld – bitte erneut speichern.")
             except ValueError as grund:  # z. B. Wareneingang inzwischen gebucht: nichts angelegt, Meldung im Formular
                 if not pk:
                     form.instance.pk = None
                 form.add_error(None, str(grund))
-            except IntegrityError:
-                # Zweiter Benutzer war schneller und hat dieselbe Nummer gespeichert: neue Nummer vorschlagen statt Fehler 500
-                nummer_alt, art_nummer = form.cleaned_data["nummer"], form.cleaned_data["typ"]
-                if pk or not Artikel.objects.filter(nummer=nummer_alt).exists():
-                    raise
-                form.instance.pk = None
-                form.data = form.data.copy()
-                form.data["nummer"] = Stammnummer.vorschlag(art_nummer)
-                form.add_error("nummer", f"Die Nummer {nummer_alt} wurde inzwischen vergeben. Es steht eine neue Nummer im Feld – bitte erneut speichern.")
             else:
                 if we_bezug:
                     return JsonResponse({"ok": True, "ziel": reverse("einkauf:wareneingang", args=[we_bezug["we"].pk])})
