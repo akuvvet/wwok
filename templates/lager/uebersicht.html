@@ -54,7 +54,7 @@
         <td class="zahl">{{ z.bestand|floatformat:"-3" }}</td><td class="zahl">{{ z.reserviert|floatformat:"-3" }}</td>
         <td class="zahl"><strong>{{ z.verfuegbar|floatformat:"-3" }}</strong></td>
         <td class="zahl">{% if z.reparatur %}{{ z.reparatur|floatformat:"-3" }}{% endif %}</td>
-        <td class="zahl">{% if z.ek is not None %}<span title="{{ z.ek_quelle }}">{{ z.ek|floatformat:"2g" }}</span>{% else %}<span class="gefahr-text">EK fehlt</span>{% endif %}</td></tr>
+        <td class="zahl">{% if z.ek is not None %}<span title="{{ z.ek_quelle }}{% if z.ek_rot %} – {{ z.ek_rot }}{% endif %}"{% if z.ek_rot %} class="gefahr-text"{% endif %}>{{ z.ek|floatformat:"2g" }}</span>{% else %}<span class="gefahr-text">EK fehlt</span>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="9">{% if q or kategorie or nur_bestand or nicht_aktiv %}{% include "filter_leer.html" %}{% else %}Keine Artikel.{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>

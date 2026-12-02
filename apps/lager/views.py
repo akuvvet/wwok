@@ -11,7 +11,8 @@ from django.views.decorators.http import require_POST
 from apps.kern.models import Mandant
 from apps.kern.seiten import blaettern
 from apps.shop.models import Shop, ShopArtikel
-from apps.stammdaten.models import Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, keine_leistung, kennungen_filter
+from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, in_preislisten, keine_leistung,
+                                    kennungen_filter)
 from apps.stammdaten.preise import gruppen_kalkulation
 from apps.verkauf.views import mit_mandant
 
@@ -97,6 +98,7 @@ def uebersicht(request):
     seite, parameter = blaettern(request, artikel.select_related("steuersatz").prefetch_related("bilder").order_by("nummer"))
     zeilen = []
     eks = ek_je_artikel(seite.object_list)
+    mit_preisliste = in_preislisten(a.pk for a in seite.object_list)
     reserviert_summen = reserviert_je_artikel(request.mandant, [a.pk for a in seite.object_list if summen.get(a.pk)])
     vk_feld = f"vk{request.mandant.standard_vk}"  # Standard-VK des Mandanten (Verwaltung → Mandanten)
     # dieselbe Regel wie Artikel.objects.shop_sichtbar(): verdeckt nur, wenn alle Kategorien (Haupt- und weitere) offline sind
@@ -119,7 +121,7 @@ def uebersicht(request):
         else:
             online = ("ja", "online – im Shop sichtbar")
         zeilen.append({"artikel": a, "online": online, "vk": getattr(a, vk_feld), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
-                       "ek": ek, "ek_quelle": quelle})
+                       "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in mit_preisliste)})
     lagerwert = Decimal("0")  # mit demselben EK wie der VK: Import-EK, sonst manueller EK (README 18)
     mit_bestand = list(Artikel.objects.filter(pk__in=[k for k, s in summen.items() if s]))
     for pk, (ek, _) in ek_je_artikel(mit_bestand).items():
@@ -156,7 +158,7 @@ def artikel_detail(request, artikel_id):
         "eingabe_am": eingabe_am, "eingabe_von": eingabe_von, "historie": artikel_historie.historie(artikel, request.mandant),
         "historie_max": artikel_historie.HISTORIE_MAX, "weitere_kategorien": artikel.weitere_kategorien.order_by("name"),
         "grundpreis_netto": artikel.grundpreis_text(stueck), "grundpreis_brutto": artikel.grundpreis_text(brutto),
-        "ek": ek, "ek_quelle": ek_quelle, "ek_datum": artikel.ek_datum(ek_quelle),
+        "ek": ek, "ek_quelle": ek_quelle, "ek_datum": artikel.ek_datum(ek_quelle), "ek_rot": ek_ohne_import(artikel, ek_quelle),
         "bestellt": offen_bestellt(request.mandant, artikel), "letzter_we": letzter_we,
         "lieferanten": artikel.lieferanten.select_related("lieferant").order_by("ek"),
         "gruppe_verfuegbar": gruppe, "kalkulation": gruppen_kalkulation(artikel) if artikel.typ == "G" else None,

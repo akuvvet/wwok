@@ -7,7 +7,7 @@ from django.forms import inlineformset_factory
 from django.utils import formats, timezone
 
 from .models import (Anrede, Ansprechpartner, Artikel, ArtikelMandant, Artikeltyp, EkHerkunft, Kategorie, Kunde, KundeMandant, Kundenanschrift,
-                     Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, _ek_quelle, nummer_und_name)
+                     Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, _ek_quelle, ek_ohne_import, nummer_und_name)
 
 from .preise import stufenpreis
 
@@ -295,6 +295,11 @@ class VkVorschlagForm(forms.ModelForm):
             elif quelle != "manuell":
                 text += " – der Import-EK ist maßgebend und hat Vorrang vor dem manuellen EK."
             feld.help_text = text
+            rot = ek_ohne_import(a, quelle)
+            if rot:  # rot in der Maske (Wunsch des Nutzers 02.12.2026)
+                feld.help_text = f"{text} {rot}"
+                feld.ek_rot = True
+                feld.widget.attrs["class"] = (feld.widget.attrs.get("class", "") + " gefahr-text").strip()
 
     def clean_preiseinheit(self):
         wert = self.cleaned_data.get("preiseinheit")
