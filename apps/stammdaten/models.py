@@ -918,6 +918,20 @@ def in_preislisten(artikel_ids) -> set:
     return set(ArtikelLieferant.objects.filter(artikel_id__in=list(artikel_ids), ek__gt=0).values_list("artikel_id", flat=True))
 
 
+def preisliste_stand(artikel_ids) -> dict:
+    """{Artikel-ID: zuletzt eingelesen am (oder None)} für alle Artikel mit einem Preislisten-EK – die Schlüssel sind dieselben wie
+    bei in_preislisten, so reicht eine Abfrage für den roten EK und die Spalte „Update“."""
+    from django.db.models import Max
+    return dict(ArtikelLieferant.objects.filter(artikel_id__in=list(artikel_ids), ek__gt=0).values("artikel_id")
+                .annotate(m=Max("aktualisiert_am")).values_list("artikel_id", "m"))
+
+
+def ek_stand(artikel, stand: dict):
+    """Wann der EK zuletzt aktualisiert wurde (Spalte „Update“ in Artikel & Bestand, Wunsch des Nutzers 03.12.2026): bei Artikeln
+    in einer Lieferanten-Preisliste das letzte Einlesen der Preisliste, sonst die letzte EK-Änderung (manuell, Import)."""
+    return stand.get(artikel.pk) or artikel.ek_geaendert_am
+
+
 def ek_je_artikel(artikel_liste):
     """{pk: (EK, Quelle)} für eine Artikelliste mit einer Abfrage für die Preislisten (Typ A); Gruppen und Leistungen einzeln."""
     artikel_liste = list(artikel_liste)

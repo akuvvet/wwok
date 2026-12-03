@@ -35,7 +35,7 @@ class OnlineSpalteTest(TestCase):
 
     def test_spalte_mit_symbol_und_legende(self):
         r = self.client.get(reverse("lager:uebersicht"))
-        self.assertContains(r, ">Onl.<details")  # Spaltenkopf mit Legende
+        self.assertContains(r, ">Onl. </a><details")  # Spaltenkopf mit Legende
         self.assertContains(r, 'class="status-symbol ton-ok" role="img" tabindex="0" aria-label="online – im Shop sichtbar"', count=3)
         self.assertContains(r, 'aria-label="nicht online"', count=2)  # A4 und Legende
         self.assertContains(r, 'data-tip="online gesetzt, aber nicht im Shop: Kategorie ist offline"')
