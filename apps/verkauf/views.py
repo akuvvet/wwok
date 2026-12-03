@@ -157,7 +157,7 @@ def kunde_detail(request, kunde_id):
     kunde = get_object_or_404(Kunde, pk=kunde_id)
     Beleg.leere_entwuerfe_entfernen(request.mandant, kunde)
     Beleg.vorlaeufige_verwerfen(request.mandant)
-    belege = Beleg.objects.filter(Q(positionen__isnull=False) | Q(uebernahmen_aus__isnull=False), kunde=kunde, mandant=request.mandant).distinct()         .select_related("kunde", "zahlungsbedingung", "vorgaenger").prefetch_related("umwandlungen")  # Belege ohne Position gelten nicht als gespeichert – außer einer Bestellung, deren Menge vollständig in Folgebelege wanderte (erledigt, Verlauf)
+    belege = Beleg.objects.filter(positionen__isnull=False, kunde=kunde, mandant=request.mandant).distinct()         .select_related("kunde", "zahlungsbedingung", "vorgaenger").prefetch_related("umwandlungen")  # Belege ohne Position erscheinen nicht – auch keine Bestellung, die vollständig in Folgebelege wanderte (Entscheidung des Nutzers 03.12.2026: ausblenden; erreichbar über den Bezug im Folgebeleg und die Suche nach der Nummer)
     art = request.GET.get("art", "")
     if art == "offen":
         belege = belege.filter(abgeschlossen=False)
@@ -1653,7 +1653,8 @@ def belege(request):
     from datetime import date
 
     from django.core.paginator import Paginator
-    liste = Beleg.objects.filter(Q(positionen__isnull=False) | Q(uebernahmen_aus__isnull=False), mandant=request.mandant).distinct().select_related("kunde").prefetch_related("umwandlungen")
+    # leere, vollständig übernommene Bestellung: ausgeblendet (Entscheidung des Nutzers 03.12.2026)
+    liste = Beleg.objects.filter(positionen__isnull=False, mandant=request.mandant).distinct().select_related("kunde").prefetch_related("umwandlungen")
     q = request.GET.get("q", "").strip()
     for wort in q.split():
         # Auch in den Positionen suchen: die Bezeichnung IM BELEG (die steht auf dem Papier und kann von Hand

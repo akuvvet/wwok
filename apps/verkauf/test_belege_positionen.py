@@ -146,8 +146,8 @@ class BelegePositionenTest(TestCase):
         self.assertNotIn("pos", r.context["parameter"])  # steckt in den Blätter- und Schließen-Links
         self.assertIn("q=Tastatur", r.context["parameter"])  # die Filter dagegen bleiben
 
-    def test_beleg_ohne_positionen_sagt_es(self):
-        """Eine leergeräumte Bestellung steht weiter in der Liste: ihre Positionen sind in den Lieferschein gewandert."""
+    def test_leergeraeumte_bestellung_steht_nicht_in_der_liste(self):
+        """Eine leergeräumte Bestellung (Positionen in den Lieferschein gewandert) wird ausgeblendet (03.12.2026)."""
         quelle = self._beleg(nummer="AB2026-00001")
         ziel = self._beleg(nummer="LS2026-00001", art=Belegart.LIEFERSCHEIN, vorgaenger=quelle)
         position = self._position(ziel, "Tastatur", self.artikel)
@@ -157,6 +157,6 @@ class BelegePositionenTest(TestCase):
 
         r = self._liste(pos=quelle.pk)
 
-        self.assertEqual(r.context["gewaehlt"], quelle)
-        self.assertEqual(r.context["positionen"], [])
-        self.assertIn("keine Positionen", r.content.decode())
+        self.assertIsNone(r.context["gewaehlt"])
+        self.assertNotIn(quelle.pk, [b.pk for b in r.context["seite"].object_list])
+        self.assertIn(ziel.pk, [b.pk for b in r.context["seite"].object_list])

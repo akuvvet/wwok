@@ -33,6 +33,12 @@ class LieferscheinMarkeTest(TestCase):
         ab.berechne()
         return ab
 
+    def rest(self, ab):
+        """Noch offene Position: Eine vollständig übernommene, leere Bestellung steht nicht mehr in den Listen (03.12.2026),
+        die Markierung zeigt sich an einer Bestellung mit Rest."""
+        Position.objects.create(beleg=ab, artikel=self.art, typ="A", bezeichnung="Maus Rest", menge=Decimal("1"),
+                                einzelpreis=Decimal("10"), steuer_prozent=Decimal("19"))
+
     def test_ohne_p_artikel_entsteht_kein_angebot(self):
         ab = self.bestellung()
         self.client.post(reverse("verkauf:beleg_folgebeleg", args=[ab.pk]), {"von_art": "AB"})
@@ -48,6 +54,7 @@ class LieferscheinMarkeTest(TestCase):
         ls_url = reverse("verkauf:beleg", args=[ls.pk])
         kopf = self.client.get(reverse("verkauf:beleg", args=[ab.pk]), {"von_art": "AB"})
         self.assertContains(kopf, f'href="{ls_url}" title="Lieferschein aus dieser Bestellung">L · {ls.nummer or "(nicht abgeschlossen)"}</a>')
+        self.rest(ab)
         for url, daten in ((reverse("verkauf:belege"), {"status": ""}), (reverse("verkauf:kunde", args=[self.kunde.pk]), {})):
             with self.subTest(url=url):
                 r = self.client.get(url, daten)
@@ -71,6 +78,7 @@ class LieferscheinMarkeTest(TestCase):
         kopf = self.client.get(reverse("verkauf:beleg", args=[ab.pk]), {"von_art": "AB"})
         self.assertContains(kopf, f'href="{re_url}" title="Rechnung aus dieser Bestellung">R · {re.nummer or "(nicht abgeschlossen)"}</a>')
         self.assertNotContains(kopf, "Lieferschein aus dieser Bestellung")
+        self.rest(ab)
         for url, daten in ((reverse("verkauf:belege"), {"status": ""}), (reverse("verkauf:kunde", args=[self.kunde.pk]), {})):
             with self.subTest(url=url):
                 r = self.client.get(url, daten)
@@ -90,6 +98,7 @@ class LieferscheinMarkeTest(TestCase):
         markiert = Beleg.versand_markieren([Beleg.objects.get(pk=ab.pk)])[0]
         self.assertEqual([x.pk for x in markiert.rechnungen_aus_bestellung], [direkt.pk])
         self.assertNotIn(aus_ls.pk, [x.pk for x in markiert.rechnungen_aus_bestellung])
+        self.rest(ab)
         r = self.client.get(reverse("verkauf:belege"), {"status": ""})
         self.assertContains(r, 'aria-label="Lieferschein erstellt"', count=1)
         self.assertContains(r, 'aria-label="Rechnung erstellt"', count=1)
