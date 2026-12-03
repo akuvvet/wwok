@@ -82,6 +82,11 @@ def nach_kategorie(artikel, kategorie):
     return artikel.filter(Q(kategorie_id__in=ids) | Q(weitere_kategorien__in=ids)).distinct()
 
 
+def dubletten_anzahl() -> int:
+    from apps.stammdaten.dubletten import anzahl
+    return anzahl()
+
+
 @mit_mandant
 def uebersicht(request):
     q = request.GET.get("q", "").strip()
@@ -136,7 +141,8 @@ def uebersicht(request):
             lagerwert += summen[pk] * ek
     return render(request, "lager/uebersicht.html", {
         "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter, "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
-        "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf})
+        "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf,
+        "dubletten": dubletten_anzahl()})
 
 
 ONLINE_REIHENFOLGE = {"nein": 0, "verdeckt": 1, "ja": 2}

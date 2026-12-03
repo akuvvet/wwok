@@ -45,6 +45,7 @@
   </form>
   <div data-ergebnis data-mandant="{{ request.mandant.pk }}">
   <p class="zeile" style="align-items:center">Lagerwert (EK × Bestand): <strong>{{ lagerwert|floatformat:"2g" }} €</strong> · {{ seite.paginator.count }} Artikel
+    {% if dubletten %}<a class="knopf leise" href="{% url 'stammdaten:dubletten' %}" title="Artikel mit gleicher EAN bzw. Herstellernummer – der Preisimport versorgt nur einen davon">Dubletten ({{ dubletten }})</a>{% endif %}
     <span style="margin-left:auto" title="Exportiert die ganze gefilterte Liste; die Spalten passen zum Artikelimport">Exportieren:
       <a class="knopf leise" href="?{{ export_parameter }}{% if export_parameter %}&amp;{% endif %}ausgabe=xlsx" download>Excel</a>
       <a class="knopf leise" href="?{{ export_parameter }}{% if export_parameter %}&amp;{% endif %}ausgabe=csv" download>CSV</a></span></p>

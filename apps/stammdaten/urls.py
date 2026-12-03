@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import masken, radar_ansicht
+from . import dubletten_ansicht, masken, radar_ansicht
 
 app_name = "stammdaten"
 
@@ -12,6 +12,7 @@ urlpatterns = [
     path("lieferant/<int:pk>/bearbeiten/", masken.lieferant_bearbeiten, name="lieferant_bearbeiten"),
     path("lieferant/<int:pk>/ust-id-pruefen/", masken.lieferant_ust_id_pruefen, name="lieferant_ust_id_pruefen"),
     path("radar/", radar_ansicht.radar_liste, name="radar"),
+    path("artikel/dubletten/", dubletten_ansicht.dubletten_liste, name="dubletten"),
     path("artikel/neu/", masken.artikel_bearbeiten, name="artikel_neu"),
     path("artikel/komponenten-suche/", masken.komponenten_suche, name="komponenten_suche"),
     path("artikel/tabelle/", masken.artikel_tabelle, name="artikel_tabelle"),
