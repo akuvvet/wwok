@@ -500,7 +500,7 @@ def bestandteile(artikel) -> str:
     if artikel.typ != "G":
         return ""
     zeilen = [f"<li>{f'{k.menge.normalize():f}'.replace('.', ',')} × {escape(k.komponente.bezeichnung)}</li>"
-              for k in sorted(artikel.komponenten.all(), key=lambda k: k.pk)]
+              for k in sorted(artikel.komponenten.all(), key=lambda k: (k.reihenfolge, k.pk))]
     return "<p><strong>Bestandteile:</strong></p>\n<ul>" + "".join(zeilen) + "</ul>" if zeilen else ""
 
 

@@ -957,10 +957,13 @@ class GruppenKomponente(Zeitstempel):
                                limit_choices_to={"typ": Artikeltyp.G})
     komponente = models.ForeignKey(Artikel, on_delete=models.PROTECT, related_name="in_gruppen")
     menge = models.DecimalField("Menge", max_digits=10, decimal_places=3, default=Decimal("1"))
+    reihenfolge = models.PositiveIntegerField("Reihenfolge", default=0,
+                                              help_text="Reihenfolge wie in der Artikelmaske gewählt bzw. verschoben; gilt auch für die Unterpositionen im Beleg.")
 
     class Meta:
         verbose_name = "Komponente"
         verbose_name_plural = "Komponenten"
+        ordering = ["reihenfolge", "pk"]
         constraints = [models.UniqueConstraint(fields=["gruppe", "komponente"], name="gruppenkomponente_eindeutig")]
 
     def clean(self):
