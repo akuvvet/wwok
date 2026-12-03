@@ -136,7 +136,9 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         inhalt += [absatz(beleg.vortext, normal), Spacer(1, 4 * mm)]
     if beleg.bezugnahme_satz:  # „Ihre telefonische Bestellung 4711 vom 01.12.2026“ direkt über dem Positionskopf
         inhalt += [absatz(beleg.bezugnahme_satz, normal), Spacer(1, 2 * mm)]
-    spalten = ("Pos.", "Artikel", "Bezeichnung", "Menge") if als_lieferschein else (
+    # Lieferscheine zeigen nur Position, Artikel, Bezeichnung und Menge – keine Preise, keine Summen (Hinweis des Nutzers 03.12.2026)
+    ohne_preise = als_lieferschein or beleg.art in (Belegart.LIEFERSCHEIN, Belegart.NACHLIEFERSCHEIN)
+    spalten = ("Pos.", "Artikel", "Bezeichnung", "Menge") if ohne_preise else (
         "Pos.", "Artikel", "Bezeichnung", "Menge", "Preis", "Rabatt", "Netto")
     zeilen = [[absatz(t, fett) for t in spalten]]
     for p in beleg.positionen.select_related("artikel", "preisliste_artikel"):
@@ -155,19 +157,19 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         keys = [v.key.key for v in p.esd_vergaben.filter(status="aktiv").order_by("id").select_related("key")] or (
             [v.key.key for v in p.quellposition.esd_vergaben.filter(status="aktiv").order_by("id").select_related("key")]
             if p.quellposition_id else [])
-        spalte_mm = 117 if als_lieferschein else 55
+        spalte_mm = 117 if ohne_preise else 55
         if p.gruppe_id:  # Unterartikel einer Gruppe: eingerückt, ohne Einzelpreise
             zeilen.append(["", absatz(p.artikelnummer, normal), positionstext("   – " + text, keys, normal, spalte_mm),
                            zahl(p.menge), "", "", ""][:len(spalten)])
             continue
-        if als_lieferschein:
+        if ohne_preise:
             zeilen.append([str(p.pos), absatz(p.artikelnummer, normal), positionstext(text, keys, normal, spalte_mm), zahl(p.menge)])
             continue
         zeilen.append([str(p.pos), absatz(p.artikelnummer, normal), positionstext(text, keys, normal, spalte_mm),
                        zahl(p.menge), euro(p.einzelpreis) + (f"\nje {p.preiseinheit} Stück" if p.preiseinheit > 1 else ""),
                        f"{zahl(p.rabatt_prozent)} %" if p.rabatt_prozent else "",
                        euro(p.netto_gesamt)])
-    breiten = [12 * mm, 24 * mm, 117 * mm, 17 * mm] if als_lieferschein else [12 * mm, 24 * mm, 55 * mm, 17 * mm, 24 * mm, 16 * mm, 22 * mm]
+    breiten = [12 * mm, 24 * mm, 117 * mm, 17 * mm] if ohne_preise else [12 * mm, 24 * mm, 55 * mm, 17 * mm, 24 * mm, 16 * mm, 22 * mm]
     tabelle = Table(zeilen, colWidths=breiten, repeatRows=1)
     tabelle.setStyle(TableStyle([
         ("FONT", (0, 1), (-1, -1), "Helvetica", 9), ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -187,30 +189,9 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         doc.build(inhalt, canvasmaker=seitenzahl)
         return puffer.getvalue()
 
-    summen = []
-    if beleg.rabatt_prozent:
-        roh = {}
-        for p in beleg.positionen.all():
-            roh[p.steuer_prozent] = roh.get(p.steuer_prozent, Decimal("0")) + p.netto_gesamt
-        _, rabatte = beleg.nach_rabatt(roh)
-        summen.append([f"Positionen netto", euro(sum(roh.values(), Decimal("0")))])
-        summen.append([f"Belegrabatt {zahl(beleg.rabatt_prozent)} %", "-" + euro(sum(rabatte.values(), Decimal("0")))])
-    for name, wert in (("Versandkosten netto", beleg.versandkosten), ("Verpackung netto", beleg.verpackung),
-                       ("Versicherung netto", beleg.versicherung)):
-        if wert:
-            summen.append([name, euro(wert)])
-    summen += [["Summe netto", euro(beleg.summe_netto)], ["Umsatzsteuer", euro(beleg.summe_steuer)],
-               ["Gutschriftbetrag" if beleg.art == Belegart.GUTSCHRIFT else "Gesamtbetrag", euro(beleg.summe_brutto)]]
-    vorab = anzahlungen(beleg)
-    if vorab:
-        erhalten = sum((b for _, b, _ in vorab), Decimal("0"))
-        summen.append(["abzüglich erhaltene Zahlung", "-" + euro(erhalten)])
-        summen.append(["Restbetrag", euro(beleg.summe_brutto - erhalten)])
-    st = Table(summen, colWidths=[40 * mm, 30 * mm], hAlign="RIGHT")
-    st.setStyle(TableStyle([("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONT", (0, 0), (-1, -1), "Helvetica", 9),
-                            ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 10),
-                            ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black)]))
-    inhalt += [KeepTogether([st]), Spacer(1, 6 * mm)]  # Summe netto, Umsatzsteuer, Gesamtbetrag nie auf zwei Seiten
+    vorab = [] if ohne_preise else anzahlungen(beleg)
+    if not ohne_preise:
+        inhalt += _summenblock(beleg, vorab)
     if beleg.versandanschrift and beleg.versandanschrift != beleg.rechnungsanschrift:
         inhalt += [absatz("Lieferanschrift:", fett), absatz(beleg.versandanschrift, normal), Spacer(1, 3 * mm)]
     if beleg.versandart:
@@ -237,3 +218,30 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         inhalt += [Spacer(1, 3 * mm), absatz(beleg.schlusstext, normal)]
     doc.build(inhalt, canvasmaker=seitenzahl)
     return puffer.getvalue()
+
+
+def _summenblock(beleg, vorab):
+    """Belegrabatt, Nebenkosten, Summe netto, Umsatzsteuer, Gesamtbetrag und Anzahlungen – nicht auf Lieferscheinen."""
+    summen = []
+    if beleg.rabatt_prozent:
+        roh = {}
+        for p in beleg.positionen.all():
+            roh[p.steuer_prozent] = roh.get(p.steuer_prozent, Decimal("0")) + p.netto_gesamt
+        _, rabatte = beleg.nach_rabatt(roh)
+        summen.append([f"Positionen netto", euro(sum(roh.values(), Decimal("0")))])
+        summen.append([f"Belegrabatt {zahl(beleg.rabatt_prozent)} %", "-" + euro(sum(rabatte.values(), Decimal("0")))])
+    for name, wert in (("Versandkosten netto", beleg.versandkosten), ("Verpackung netto", beleg.verpackung),
+                       ("Versicherung netto", beleg.versicherung)):
+        if wert:
+            summen.append([name, euro(wert)])
+    summen += [["Summe netto", euro(beleg.summe_netto)], ["Umsatzsteuer", euro(beleg.summe_steuer)],
+               ["Gutschriftbetrag" if beleg.art == Belegart.GUTSCHRIFT else "Gesamtbetrag", euro(beleg.summe_brutto)]]
+    if vorab:
+        erhalten = sum((b for _, b, _ in vorab), Decimal("0"))
+        summen.append(["abzüglich erhaltene Zahlung", "-" + euro(erhalten)])
+        summen.append(["Restbetrag", euro(beleg.summe_brutto - erhalten)])
+    st = Table(summen, colWidths=[40 * mm, 30 * mm], hAlign="RIGHT")
+    st.setStyle(TableStyle([("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONT", (0, 0), (-1, -1), "Helvetica", 9),
+                            ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 10),
+                            ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black)]))
+    return [KeepTogether([st]), Spacer(1, 6 * mm)]  # Summe netto, Umsatzsteuer, Gesamtbetrag nie auf zwei Seiten
