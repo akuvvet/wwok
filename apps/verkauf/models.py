@@ -1595,7 +1595,7 @@ class Beleg(Zeitstempel):
             vortext=self.vortext, schlusstext=self.schlusstext)
         vorgang.vorgang_beginnen(neu, Vorgangsweg.NEU)
         neue = {}
-        for p in self.positionen.order_by("pos", "pk"):
+        for p in self.positionen.all():  # Meta-Reihenfolge: Gruppe vor ihren Unterpositionen, diese in ihrer Reihenfolge
             if p.gruppe_id and p.gruppe_id not in neue:
                 continue
             neue[p.pk] = Position.objects.create(
@@ -1947,6 +1947,9 @@ class Position(Zeitstempel):
     gruppe = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="unterpositionen",
                                help_text="Gesetzt bei Unterpositionen einer Gruppe (Typ G); sie haben keinen eigenen Preis.")
     pos = models.PositiveSmallIntegerField("Pos.", default=0)
+    unterpos = models.PositiveSmallIntegerField(
+        "Reihenfolge in der Gruppe", default=0,
+        help_text="Nur Unterpositionen: Reihenfolge innerhalb der Gruppe (▲/▼ im Beleg). 0 = Altbestand, dann nach Anlage.")
     typ = models.CharField("Typ", max_length=1, choices=Artikeltyp.choices, default=Artikeltyp.A)
     artikel = models.ForeignKey(Artikel, on_delete=models.PROTECT, null=True, blank=True)
     preisliste_artikel = models.ForeignKey("stammdaten.Preislistenartikel", on_delete=models.SET_NULL, null=True, blank=True,
@@ -1976,7 +1979,8 @@ class Position(Zeitstempel):
         verbose_name = "Position"
         verbose_name_plural = "Positionen"
         # Die Gruppe steht vor ihren Unterpositionen, auch wenn eine ältere Position nachträglich in sie verschoben wurde
-        ordering = ["pos", models.F("gruppe").asc(nulls_first=True), "id"]
+        # Unterpositionen nach ihrer Reihenfolge in der Gruppe (unterpos), dann nach Anlage
+        ordering = ["pos", models.F("gruppe").asc(nulls_first=True), "unterpos", "id"]
 
     @property
     def uebernommen(self) -> Decimal:
@@ -2071,6 +2075,9 @@ class Position(Zeitstempel):
         if not self.pk and not self.pos:
             letzte = Position.objects.filter(beleg=self.beleg).aggregate(m=models.Max("pos"))["m"] or 0
             self.pos = letzte + 1
+        if self.gruppe_id and not self.unterpos:  # neue (oder neu zugeordnete) Unterposition kommt ans Ende ihrer Gruppe
+            self.unterpos = (Position.objects.filter(gruppe_id=self.gruppe_id).exclude(pk=self.pk)
+                             .aggregate(m=models.Max("unterpos"))["m"] or 0) + 1
         if not self.pk and not self.ruecknahme and self.beleg.art == Belegart.GUTSCHRIFT:  # neue Position folgt der Gutschrift
             erste = Position.objects.filter(beleg=self.beleg).order_by("pk").values_list("ruecknahme", flat=True).first()
             # freie Gutschrift (ohne Rechnung): meist Kulanz oder Nachlass – Standard „keine Ware zurück“, in Spalte B änderbar

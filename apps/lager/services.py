@@ -177,7 +177,7 @@ def buche_beleg(beleg, benutzer=None) -> int:
 def teilung(beleg):
     """Teilt die Hauptpositionen eines Belegs nach Lagerbestand: (lieferbar, knapp), je eine Liste von Positionen.
     Eine Gruppe zählt als Einheit (alle ihre Lagerartikel müssen reichen); Artikel in mehreren Positionen teilen sich den Bestand."""
-    positionen = list(beleg.positionen.select_related("artikel").order_by("pos", "id"))
+    positionen = list(beleg.positionen.select_related("artikel"))
     unter = defaultdict(list)
     for p in positionen:
         if p.gruppe_id:
