@@ -625,9 +625,36 @@
         var ek = t.ek === '' ? null : zahl(t.ek), vk = t.vk === '' ? null : zahl(t.vk);
         zelle(tr, euro(ek), true); zelle(tr, euro(vk), true); zelle(tr, marge(ek, vk), true);
         var weg = document.createElement('button'), z = document.createElement('td');
+        z.style.whiteSpace = 'nowrap';
+        [['▲', 'Nach oben', -1], ['▼', 'Nach unten', 1]].forEach(function (k) {  // Reihenfolge verschieben
+          var b = document.createElement('button'); b.type = 'button'; b.className = 'leise'; b.textContent = k[0]; b.title = k[1];
+          b.setAttribute('aria-label', k[1]); b.dataset.verschieben = k[2];
+          b.addEventListener('click', function (e) { e.stopPropagation(); verschiebe(tr, k[2]); });
+          z.appendChild(b);
+        });
         weg.type = 'button'; weg.className = 'gefahr'; weg.textContent = '×'; weg.title = 'Komponente entfernen';
-        weg.addEventListener('click', function () { tr.remove(); rechnen(); geaendert = true; });
-        z.appendChild(weg); tr.appendChild(z); zeilen.appendChild(tr); rechnen();
+        weg.addEventListener('click', function (e) {
+          e.stopPropagation(); if (gewaehlteZeile === tr) markiere(null); tr.remove(); rechnen(); geaendert = true;
+        });
+        tr.addEventListener('click', function (e) { if (e.target.tagName !== 'INPUT') markiere(gewaehlteZeile === tr ? null : tr); });
+        tr.style.cursor = 'pointer';
+        z.appendChild(weg); tr.appendChild(z);
+        // neue Komponente kommt unter die markierte Zeile (sonst ans Ende) und wird selbst markiert: so bleibt die Auswahlreihenfolge
+        if (bereit && gewaehlteZeile && gewaehlteZeile.parentNode === zeilen) gewaehlteZeile.after(tr); else zeilen.appendChild(tr);
+        if (bereit) { markiere(gewaehlteZeile ? tr : null); geaendert = true; }
+        rechnen();
+      }
+      var gewaehlteZeile = null;
+      function markiere(tr) {
+        if (gewaehlteZeile) { gewaehlteZeile.style.background = ''; gewaehlteZeile.removeAttribute('data-markiert'); }
+        gewaehlteZeile = tr;
+        if (tr) { tr.style.background = 'var(--grund)'; tr.dataset.markiert = '1'; }
+      }
+      function verschiebe(tr, richtung) {
+        var ziel = richtung < 0 ? tr.previousElementSibling : tr.nextElementSibling;
+        if (!ziel) return;
+        if (richtung < 0) ziel.before(tr); else ziel.after(tr);
+        geaendert = true;
       }
       function zeige() {
         box.innerHTML = '';

@@ -70,12 +70,12 @@ def komponenten_lesen(post, gruppe):
 def komponenten_speichern(gruppe, gewaehlt):
     """Nur tatsächliche Änderungen schreiben, damit das Änderungsprotokoll stimmt."""
     vorhanden = {k.komponente_id: k for k in gruppe.komponenten.all()}
-    for artikel, menge in gewaehlt:
+    for nr, (artikel, menge) in enumerate(gewaehlt, start=1):  # Reihenfolge wie in der Maske (gewählt bzw. verschoben)
         k = vorhanden.pop(artikel.pk, None)
         if k is None:
-            GruppenKomponente.objects.create(gruppe=gruppe, komponente=artikel, menge=menge)
-        elif k.menge != menge:
-            k.menge = menge
+            GruppenKomponente.objects.create(gruppe=gruppe, komponente=artikel, menge=menge, reihenfolge=nr)
+        elif k.menge != menge or k.reihenfolge != nr:
+            k.menge, k.reihenfolge = menge, nr
             k.save()
     for k in vorhanden.values():
         k.delete()
