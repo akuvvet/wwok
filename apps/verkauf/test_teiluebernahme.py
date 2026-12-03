@@ -499,10 +499,16 @@ class AnzeigeUndWeitereTest(TeiluebernahmeBasis):
         self.assertContains(ziel, "Aus der Bestellung übernommen")
         self.assertContains(ziel, f"Bestellung {self.ab.nummer}")
 
-    def test_vollstaendig_uebernommene_bestellung_bleibt_in_den_listen_sichtbar(self):
-        self.uebernehmen({self.pos.pk: D("10")})
-        self.assertContains(self.client.get(reverse("verkauf:belege"), {"status": ""}), self.ab.nummer)
-        self.assertContains(self.client.get(reverse("verkauf:kunde", args=[self.kunde.pk])), self.ab.nummer)
+    def test_vollstaendig_uebernommene_bestellung_verschwindet_aus_den_listen(self):
+        """Entscheidung des Nutzers 03.12.2026: die leere Bestellung wird ausgeblendet, nicht gelöscht. Sie bleibt über die Suche
+        nach der Nummer und den Bezug im Lieferschein erreichbar, ihr Verlauf zeigt den Lieferschein."""
+        ls = self.uebernehmen({self.pos.pk: D("10")})
+        self.assertNotContains(self.client.get(reverse("verkauf:belege"), {"status": ""}), self.ab.nummer)
+        self.assertNotContains(self.client.get(reverse("verkauf:kunde", args=[self.kunde.pk])), f">{self.ab.nummer}<")
+        self.assertRedirects(self.client.get(reverse("verkauf:suche"), {"q": self.ab.nummer}),
+                             reverse("verkauf:beleg", args=[self.ab.pk]), fetch_redirect_response=False)
+        self.assertContains(self.client.get(reverse("verkauf:beleg", args=[ls.pk])), f"Bestellung {self.ab.nummer}")
+        self.assertTrue(Beleg.objects.filter(pk=self.ab.pk).exists())
         seite = self.client.get(reverse("verkauf:beleg", args=[self.ab.pk]))
         self.assertContains(seite, "Verlauf der Übernahmen")
         self.assertContains(seite, "Lieferschein LS")

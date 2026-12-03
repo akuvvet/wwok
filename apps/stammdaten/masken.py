@@ -242,14 +242,21 @@ def lieferant_dublette(form, pk):
 
 
 def artikel_dublette(form, pk):
-    """Warntext, wenn ein anderer Artikel dieselbe EAN hat (leere EAN zählt nicht; beim Ändern nur, wenn die EAN geändert wurde)."""
-    ean = (form.cleaned_data.get("ean") or "").strip()
-    if not ean or (pk and "ean" not in form.changed_data):
+    """Warntext, wenn es den Artikel schon gibt (apps/stammdaten/dubletten.py): gleiche EAN oder gleiche Herstellernummer mit
+    gleichem Hersteller bzw. gleicher EAN. Beim Ändern nur, wenn EAN, Herstellernummer oder Hersteller geändert wurden."""
+    from .dubletten import dubletten_zu
+    d = form.cleaned_data
+    if pk and not {"ean", "herstellernummer", "hersteller"} & set(form.changed_data):
         return ""
-    gleich = Artikel.objects.filter(ean=ean).exclude(pk=pk).order_by("nummer").first() if pk else Artikel.objects.filter(ean=ean).order_by("nummer").first()
-    if not gleich:
+    ean, hnr = (d.get("ean") or "").strip(), (d.get("herstellernummer") or "").strip()
+    hersteller = d.get("hersteller")
+    treffer = dubletten_zu(hnr, hersteller.name if hersteller else "", ean, ausser_pk=pk)
+    if not treffer:
         return ""
-    return f"Die EAN {ean} hat schon Artikel {gleich.nummer} „{gleich.bezeichnung}“. Trotzdem speichern?"
+    liste = "; ".join(f"{a.nummer} „{a.bezeichnung}“" for a in treffer)
+    grund = f"Die EAN {ean}" if ean and any(a.ean.strip() == ean for a in treffer) else f"Die Herstellernummer {hnr}"
+    return (f"{grund} gibt es schon: {liste}. Eine Dublette bekommt beim Preislistenimport keine Lieferantenpreise "
+            "(nur der zuerst angelegte Artikel). Trotzdem speichern?")
 
 
 def bearbeiten(request, art: str, pk=None):

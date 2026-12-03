@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titel %}Artikel-Dubletten – wwok{% endblock %}
+{% block inhalt %}
+<div class="karte">
+  <h1>Artikel-Dubletten ({{ gruppen|length }})</h1>
+  <p style="opacity:.8">Artikel mit gleicher EAN oder gleicher Herstellernummer bei gleichem Hersteller bzw. gleicher EAN.
+    Der Preislistenimport versorgt davon nur den zuerst angelegten Artikel (markiert mit „bekommt Preise“), die übrigen bekommen keine
+    Lieferantenpreise. Überzählige Artikel bitte zusammenführen bzw. löschen (Server: <code>manage.py artikel_loeschen &lt;Nummer&gt;</code>,
+    zuerst ohne <code>--ausfuehren</code> als Vorschau).</p>
+  <p><a class="knopf leise" href="{% url 'lager:uebersicht' %}">← Artikel &amp; Bestand</a></p>
+  {% if gruppen %}
+  <div class="scroll"><table>
+    <thead><tr><th>Artikel</th><th>Hersteller</th><th>Herstellernummer</th><th>EAN</th><th class="zahl">Bestand</th><th></th></tr></thead>
+    {% for gruppe in gruppen %}<tbody>{% for a, bestand, erster in gruppe %}<tr{% if forloop.first and not forloop.parentloop.first %} style="border-top:2px solid var(--rand, #999)"{% endif %}>
+      <td><a href="{% url 'lager:artikel' a.pk %}">{{ a.nummer }} {{ a.bezeichnung }}</a></td>
+      <td>{{ a.hersteller|default:"–" }}</td><td>{{ a.herstellernummer|default:"–" }}</td><td>{{ a.ean|default:"–" }}</td>
+      <td class="zahl">{{ bestand|floatformat:"-3" }}</td>
+      <td>{% if erster %}<small>bekommt Preise</small>{% else %}<small><strong>Dublette</strong></small>{% endif %}</td>
+    </tr>{% endfor %}</tbody>{% endfor %}
+  </table></div>
+  {% else %}<p>Keine Dubletten gefunden.</p>{% endif %}
+</div>
+{% endblock %}
