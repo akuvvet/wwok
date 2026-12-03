@@ -110,6 +110,7 @@
           <input type="hidden" name="urbeleg_abschliessen" value="0">
           {% for wert, name in arten %}{% if beleg.art == 'SP' %}{% elif wert == 'SP' or wert == 'PF' and beleg.art != 'AB' or wert == 'RE' and beleg.art == 'PF' %}{% elif wert != 'GS' and wert != 'LS' and wert != 'NL' or wert == 'LS' and beleg.art == 'AB' or wert == 'NL' and beleg.art == 'RE' and beleg.abgeschlossen %}<button class="leise" type="submit" name="art" value="{{ wert }}">{{ name }}</button>{% endif %}{% endfor %}
         </form></details>
+      {% if beleg.art != 'SP' %}<a class="knopf leise" href="{% url 'verkauf:beleg_kopieren_zu' beleg.pk %}">Als Angebot zu anderem Kunden/Mandanten …</a>{% endif %}
       {% if beleg.art == 'AN' and not beleg.vorlaeufig or beleg.art == 'AB' and not beleg.vorlaeufig %}<form method="post" action="{% url 'einkauf:aus_beleg' beleg.pk %}">{% csrf_token %}<button class="leise" type="submit">In Lieferantenbestellung kopieren</button></form>{% endif %}
       {% if beleg.art == 'RE' and beleg.abgeschlossen or beleg.art == 'LS' and beleg.abgeschlossen %}<a class="knopf leise" href="{% url 'werkstatt:reklamation' beleg.pk %}">Gerät reklamiert → Werkstatt</a>{% endif %}
       {% if beleg.art == 'RE' and beleg.abgeschlossen or beleg.art == 'GS' and beleg.abgeschlossen %}<a class="knopf leise" href="{% url 'verkauf:beleg_xrechnung' beleg.pk %}">XRechnung (XML) herunterladen</a>
