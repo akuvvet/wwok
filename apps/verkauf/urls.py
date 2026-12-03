@@ -30,6 +30,7 @@ urlpatterns = [
     path("beleg/<int:beleg_id>/abschliessen/", views.beleg_abschliessen, name="beleg_abschliessen"),
     path("beleg/<int:beleg_id>/teillieferung/", views.beleg_teillieferung, name="beleg_teillieferung"),
     path("beleg/<int:beleg_id>/kopieren/", views.beleg_kopieren, name="beleg_kopieren"),
+    path("beleg/<int:beleg_id>/kopieren-zu/", views.beleg_kopieren_zu, name="beleg_kopieren_zu"),
     path("beleg/<int:beleg_id>/folgebeleg/", views.beleg_folgebeleg, name="beleg_folgebeleg"),
     path("beleg/<int:beleg_id>/gutschrift/", views.beleg_gutschrift, name="beleg_gutschrift"),
     path("beleg/<int:beleg_id>/umwandeln/", views.beleg_umwandeln, name="beleg_umwandeln"),

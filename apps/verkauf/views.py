@@ -1073,6 +1073,43 @@ def beleg_kopieren(request, beleg_id):
 
 
 @mit_mandant
+@sperr_schutz
+def beleg_kopieren_zu(request, beleg_id):
+    """Beleg als Angebot zu einem anderen Kunden und/oder Mandanten kopieren (Wunsch des Nutzers 03.12.2026). Liegt das Angebot
+    bei einem anderen Mandanten, wechselt die Sitzung dorthin, damit es gleich bearbeitet werden kann."""
+    beleg = beleg_holen(request, beleg_id)
+    mandanten = Mandant.objects.filter(aktiv=True).order_by("kurzname")
+    fehler, kundennummer, ziel_id = "", beleg.kunde.nummer, str(request.mandant.pk)
+    if request.method == "POST":
+        kundennummer = request.POST.get("kundennummer", "").strip()
+        ziel_id = request.POST.get("mandant", "")
+        ziel = mandanten.filter(pk=ziel_id).first() if ziel_id.isdigit() else None
+        kunde = Kunde.objects.filter(nummer=kundennummer, anonymisiert=False).first() if kundennummer else None
+        if ziel is None:
+            fehler = "Bitte einen Mandanten wählen."
+        elif kunde is None:
+            fehler = f"Kunde „{kundennummer}“ nicht gefunden. Bitte eine Kundennummer aus der Suche wählen."
+        else:
+            try:
+                neu = beleg.als_angebot_kopieren(ziel, kunde, benutzer=request.user)
+            except ValueError as e:
+                fehler = str(e)
+            else:
+                bei = f" bei Mandant {ziel.kurzname}" if ziel.pk != request.mandant.pk else ""
+                messages.success(request, f"{beleg.get_art_display()} {beleg.nummer or ''} als Angebot für {kunde.name1}{bei} kopiert – "
+                                          "nicht gespeichert, bis „Speichern: abschließen & Nummer vergeben“ gewählt wird.")
+                antwort = redirect("verkauf:beleg", beleg_id=neu.pk)
+                if ziel.pk != request.mandant.pk:  # wie der Mandantenwechsel auf der Startseite
+                    request.session["mandant_id"] = ziel.pk
+                    antwort.set_cookie(MANDANT_COOKIE, ziel.pk, max_age=365 * 24 * 3600, httponly=True, samesite="Lax",
+                                       secure=settings.SESSION_COOKIE_SECURE)
+                return antwort
+    return render(request, "verkauf/beleg_kopieren_zu.html", {
+        "beleg": beleg, "mandanten": mandanten, "fehler": fehler, "kundennummer": kundennummer, "ziel_id": ziel_id,
+        "kunde": Kunde.objects.filter(nummer=kundennummer).first() if kundennummer else None})
+
+
+@mit_mandant
 @require_POST
 @sperr_schutz
 def beleg_umwandeln(request, beleg_id):

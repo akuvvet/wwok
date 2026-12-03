@@ -1565,6 +1565,48 @@ class Beleg(Zeitstempel):
         return neu
 
     @transaction.atomic
+    def als_angebot_kopieren(self, mandant, kunde, benutzer=None) -> "Beleg":
+        """Beliebigen Beleg als neues, nicht gespeichertes Angebot zu einem anderen Mandanten und/oder Kunden kopieren
+        (Wunsch des Nutzers 03.12.2026). Positionen, Preise, Rabatte und Texte kommen mit; Anschriften, Ansprechpartner und
+        Zahlungsbedingung kommen vom Zielkunden, wenn er ein anderer ist. Die Kopie ist ein neuer Vorgang ohne Bezug zum
+        Ursprung (kein Vorgänger, keine Quellpositionen); der Ursprungsbeleg bleibt unverändert."""
+        from apps.stammdaten.models import Anschriftart
+        from . import vorgang
+        from .views import adresse_text  # dieselben Anschriften wie bei „Neuer Beleg“
+        if self.art == Belegart.PROFORMA_STORNO:
+            raise ValueError("Ein Storno kann nicht kopiert werden.")
+        if not mandant.aktiv:
+            raise ValueError("Der Ziel-Mandant ist nicht aktiv.")
+        kundensperre_pruefen(kunde.pk)
+        if mandant.pk == self.mandant_id and kunde.pk == self.kunde_id:
+            raise ValueError("Bitte einen anderen Kunden oder Mandanten wählen – für denselben Kunden gibt es „Kopieren als …“.")
+        gleicher_kunde = kunde.pk == self.kunde_id
+        ansprechpartner = self.ansprechpartner if gleicher_kunde else \
+            kunde.ansprechpartner.order_by("-hauptkontakt", "nachname", "id").first()
+        neu = Beleg.objects.create(
+            vorlaeufig=True, mandant=mandant, art=Belegart.ANGEBOT, kunde=kunde, ansprechpartner=ansprechpartner,
+            bearbeiter=benutzer, steuerart=self.steuerart,
+            zahlungsbedingung=self.zahlungsbedingung if gleicher_kunde else kunde.zahlungsbedingung,
+            rechnungsanschrift=self.rechnungsanschrift if gleicher_kunde else adresse_text(kunde, Anschriftart.RECHNUNG),
+            versandanschrift=self.versandanschrift if gleicher_kunde else adresse_text(kunde, Anschriftart.VERSAND),
+            versandart=self.versandart, versandkosten=self.versandkosten, verpackung=self.verpackung, versicherung=self.versicherung,
+            rabatt_prozent=self.rabatt_prozent, bezugnahme=Bezugnahmetext.fuer_neuen_beleg(kunde, mandant, Belegart.ANGEBOT),
+            referenz=self.referenz if gleicher_kunde else "", referenz_vom=self.referenz_vom if gleicher_kunde else None,
+            vortext=self.vortext, schlusstext=self.schlusstext)
+        vorgang.vorgang_beginnen(neu, Vorgangsweg.NEU)
+        neue = {}
+        for p in self.positionen.order_by("pos", "pk"):
+            if p.gruppe_id and p.gruppe_id not in neue:
+                continue
+            neue[p.pk] = Position.objects.create(
+                beleg=neu, gruppe=neue.get(p.gruppe_id), typ=p.typ, artikel=p.artikel, bezeichnung=p.bezeichnung,
+                preisliste_artikel=p.preisliste_artikel, menge=p.menge, einzelpreis=p.einzelpreis, preiseinheit=p.preiseinheit,
+                rabatt_prozent=p.rabatt_prozent, steuer_prozent=p.steuer_prozent, zusatztext=p.zusatztext, preis_fest=p.preis_fest)
+        neu.steuerart_uebernehmen()  # anderer Kunde (z. B. EG-Ausland): Steuersätze der Positionen passend setzen
+        neu.berechne()
+        return neu
+
+    @transaction.atomic
     def gutschrift_erzeugen(self, ruecknahme="", vorlaeufig=False) -> "Beleg":
         """Storno/Gutschrift zu einer abgeschlossenen Rechnung (Positionen unverändert, Belegart Gutschrift).
         ruecknahme gilt für alle Positionen und lässt sich je Position in Spalte B ändern.
