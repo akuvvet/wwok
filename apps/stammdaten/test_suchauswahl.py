@@ -41,6 +41,14 @@ class KategorieSuchauswahlTest(TestCase):
         self.assertContains(verwaltung, "window.wwokSuchauswahl")
         self.assertContains(verwaltung, "related-widget-wrapper")  # Symbole „+“/Bearbeiten bleiben
 
+    def test_lange_pfade_vollstaendig_lesbar(self):
+        """Wunsch des Nutzers 03.12.2026: lange Kategoriepfade nicht mit „…“ abschneiden, sondern umbrechen; Liste breiter."""
+        seite = self.client.get(reverse("lager:uebersicht")).content.decode()
+        self.assertIn("white-space:normal; overflow-wrap:anywhere", seite)
+        self.assertNotIn("text-overflow:ellipsis; }", seite.split(".suchauswahl li {", 1)[1].split("\n", 1)[0])
+        self.assertIn("min-width:min(520px, 92vw)", seite)
+        self.assertIn("title=\"' + esc(e.text) + '\"", seite)  # ganzer Pfad auch als Tooltip
+
     def test_speichern_mit_gewaehlter_kategorie_und_ungueltige_id_abgelehnt(self):
         form = ArtikelForm(instance=self.a)
         daten = {name: feld.value() for name, feld in ((n, form[n]) for n in form.fields) if feld.value() is not None}
