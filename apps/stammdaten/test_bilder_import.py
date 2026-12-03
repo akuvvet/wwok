@@ -84,10 +84,29 @@ class BilderImportTest(TestCase):
                          **{"f1.jpg": bild(), "kaputt.jpg": b"kein bild", "gross.jpg": gross, "notiz.txt": b"x"})
         text = " ".join(f.exception.fehler)
         for teil in ("Zeile 3: Bild weg.jpg fehlt im ZIP", "Zeile 4: Bild kaputt.jpg: keine gültige Bilddatei",
-                     "Zeile 5: Bild gross.jpg ist größer als 2 MB", "Zeile 6: Bild notiz.txt: nur JPG, PNG oder WEBP"):
+                     "Zeile 5: Bild gross.jpg ist größer als 2 MB", "Zeile 6: Bild notiz.txt: nur JPG, PNG, WEBP oder GIF"):
             self.assertIn(teil, text)
         self.assertFalse(Artikel.objects.filter(nummer="F1").exists())
         self.assertFalse(ArtikelBild.objects.exists())
+
+    def test_gif_auch_mit_endung_jpg_wird_als_jpg_gespeichert(self):
+        """Entscheidung 03.12.2026: Mention-Bilder wie 23400-4.jpg sind teils GIF; sie werden angenommen und als JPG gespeichert."""
+        (neu, *_), statistik = self._import(["G1", "Kabel", "", ""],
+                                            **{"G1-1.jpg": bild(format_="GIF", groesse=(900, 506)), "G1-2.gif": bild("blue", "GIF")})
+        self.assertEqual((neu, statistik["bilder"]), (1, 2))
+        for b in Artikel.objects.get(nummer="G1").bilder.all():
+            self.assertTrue(b.bild.name.endswith(".jpg"))
+            with Image.open(b.bild.path) as offen:
+                self.assertEqual(offen.format, "JPEG")
+        _, statistik = self._import(["G1", "", "", ""], **{"G1-1.jpg": bild(format_="GIF", groesse=(900, 506))})
+        self.assertEqual(statistik["bilder"], 0)  # dasselbe GIF erneut: als gleich erkannt, nichts ersetzt
+
+    def test_kleine_bilder_werden_uebernommen_und_gemeldet(self):
+        """Entscheidung 03.12.2026: längere Seite unter 800 px nur Hinweis, kein Fehler."""
+        _, statistik = self._import(["K1", "Maus", "", ""], ["K2", "Monitor", "", ""],
+                                    **{"K1-1.jpg": bild(groesse=(400, 400)), "K2-1.jpg": bild(groesse=(800, 450))})
+        self.assertEqual(statistik["bilder"], 2)
+        self.assertEqual(statistik["zu_klein"], ["K1: K1-1.jpg (400 × 400 px)"])
 
     def test_doppelter_name_im_zip_ist_mehrdeutig(self):
         with self.assertRaisesMessage(ImportFehler, "Nichts importiert"):
@@ -175,6 +194,15 @@ class BilderImportSeiteTest(TestCase):
             follow=True)
         self.assertContains(antwort, "1 Bild(er) übernommen")
         self.assertContains(antwort, "1 Bild(er) im ZIP ohne passenden Artikel")
+
+    def test_meldung_nennt_zu_kleine_bilder(self):
+        antwort = self.client.post(reverse("admin:stammdaten_artikel_import"), {
+            "datei": SimpleUploadedFile("a.csv", csv_datei(["Nummer", "Bezeichnung"], ["S4", "Maus"])),
+            "bilder": SimpleUploadedFile("bilder.zip", zip_datei(**{"S4-1.jpg": bild(groesse=(400, 400))}).getvalue())},
+            follow=True)
+        self.assertContains(antwort, "1 Bild(er) übernommen")
+        self.assertContains(antwort, "1 Bild(er) kleiner als 800 px")
+        self.assertContains(antwort, "S4: S4-1.jpg (400 × 400 px)")
 
     def test_ohne_zip_hinweis(self):
         antwort = self.client.post(reverse("admin:stammdaten_artikel_import"), {

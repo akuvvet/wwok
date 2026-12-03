@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from django import forms as djforms
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 from django.http import Http404, HttpResponse, JsonResponse
@@ -18,7 +19,7 @@ from apps.verkauf.views import dezimal, mit_mandant
 
 from . import forms as f
 from . import kopie, ustid
-from .models import (BILD_FORMATE, MAX_BILD_BYTES, MAX_BILDER, Artikel, ArtikelBild, ArtikelnummerVergeben, ArtikelMandant, Artikeltyp, GruppenKomponente, Kunde, KundeMandant,
+from .models import (ANNAHME_FORMATE, MAX_BILD_BYTES, MIN_BILD_KANTE, bild_speicherbar, MAX_BILDER, Artikel, ArtikelBild, ArtikelnummerVergeben, ArtikelMandant, Artikeltyp, GruppenKomponente, Kunde, KundeMandant,
                      Lieferant, LieferantMandant, Preislistenartikel, Stammnummer, UstIdPruefung)
 from .models import kennungen_filter
 from .preise import komponenten_zeile
@@ -140,19 +141,27 @@ def baue_tabs(art, form, formsets, mandantform):
 def bilder_daten(artikel, quelle=None):
     """Vorhandene Bilder für die Galerie im Reiter (Reihenfolge = Position). Bei einer Kopie zeigt die Galerie die Bilder der Vorlage."""
     bilder = artikel.bilder.all() if artikel.pk else quelle.bilder.all() if quelle else []
-    return [{"id": b.pk, "url": b.bild.url, "vorschau": b.vorschau_url, "alt": b.alt_text} for b in bilder]
+    return [{"id": b.pk, "url": b.bild.url, "vorschau": b.vorschau_url, "alt": b.alt_text, **bild_masse(b)} for b in bilder]
+
+
+def bild_masse(bild) -> dict:
+    """Breite und Höhe des Originals für den Hinweis „kleiner als 800 px“ in der Galerie; fehlt die Datei, bleibt es leer."""
+    try:
+        return {"breite": bild.bild.width, "hoehe": bild.bild.height}
+    except (OSError, ValueError):
+        return {}
 
 
 def bild_pruefen(datei):
-    """Fehlermeldung zu einer hochgeladenen Datei oder None, wenn sie als Bild (JPG, PNG, WEBP, höchstens 10 MB) taugt."""
+    """Fehlermeldung zu einer hochgeladenen Datei oder None, wenn sie als Bild (JPG, PNG, WEBP, GIF, höchstens 10 MB) taugt."""
     if datei.size > MAX_BILD_BYTES:
         return f"{datei.name}: die Datei ist größer als {MAX_BILD_BYTES // (1024 * 1024)} MB."
     try:
         geprueft = djforms.ImageField().clean(datei)
     except ValidationError as e:
         return f"{datei.name}: {e.messages[0]}"
-    if geprueft.image.format not in BILD_FORMATE:
-        return f"{datei.name}: nur JPG, PNG oder WEBP sind erlaubt."
+    if geprueft.image.format not in ANNAHME_FORMATE:
+        return f"{datei.name}: nur JPG, PNG, WEBP oder GIF sind erlaubt."
     return None
 
 
@@ -200,7 +209,9 @@ def bilder_speichern(artikel, plan):
             bild.save(update_fields=["position", "alt_text"])
         else:
             neu = ArtikelBild(artikel=artikel, position=position, alt_text=alt_text)
-            neu.bild.save(datei.name, datei, save=False)
+            datei.seek(0)
+            daten, name = bild_speicherbar(datei.name, datei.read())  # GIF wird JPG
+            neu.bild.save(name, ContentFile(daten), save=False)
             neu.save()
 
 
@@ -212,7 +223,7 @@ def artikel_tabs(form, mandantform, komponenten, fehler=False, bilder=None, bild
     bilder = bilder or []
     tabs.insert(3, {"id": "bilder", "titel": "Bilder", "felder": [], "form": None, "formset": None, "extra": None,
                     "daten": bilder, "anzahl": len(bilder), "max": MAX_BILDER, "max_bytes": MAX_BILD_BYTES,
-                    "max_mb": MAX_BILD_BYTES // (1024 * 1024), "fehler": bilderfehler})
+                    "max_mb": MAX_BILD_BYTES // (1024 * 1024), "min_kante": MIN_BILD_KANTE, "fehler": bilderfehler})
     return tabs
 
 

@@ -351,7 +351,8 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         "<li>Der Bestand wird nicht importiert, dafür die Inventur verwenden.</li>"
         "<li>Der Mention-Export „Shopwareartikel“ geht unverändert: „EAN-Code“, „Garantie Lieferant“ und „Meta Title Online“ usw. "
         "werden erkannt; steht „Online“ zweimal in der Kopfzeile, gilt die letzte Spalte.</li>"
-        "<li><strong>Bilder:</strong> Die Bilddateien unten als ZIP mitgeben (JPG, PNG oder WEBP, höchstens 2 MB pro Bild, ZIP bis "
+        "<li><strong>Bilder:</strong> Die Bilddateien unten als ZIP mitgeben (JPG, PNG, WEBP oder GIF – GIF wird als JPG gespeichert –, "
+        "höchstens 2 MB pro Bild, empfohlen mindestens 800 px an der längeren Seite, kleinere werden übernommen und gemeldet; ZIP bis "
         "100 MB und 10.000 Dateien, bei mehr Bildern in mehreren Teilen importieren). Zugeordnet wird über den Dateinamen: "
         "<strong>23995-1.jpg</strong> ist Bild 1 (Hauptbild) von Artikel 23995, 23995-2.jpg Bild 2 … bis 23995-10.jpg. "
         "Wahlweise steht in „Abbildung 1“ bis „Abbildung 10“ ein eigener Dateiname (z. B. 21882.jpg, ein Pfad wie "
@@ -374,6 +375,10 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         if statistik["ohne_zip"]:
             meldung += (f" {statistik['ohne_zip']} Bildangabe(n) übersprungen: Für Bilder die Bilddateien als ZIP mit "
                         "hochladen.")
+        if statistik["zu_klein"]:  # nur Hinweis, übernommen sind sie (Entscheidung 03.12.2026)
+            klein = statistik["zu_klein"]
+            meldung += (f" Hinweis: {len(klein)} Bild(er) kleiner als {m.MIN_BILD_KANTE} px (längere Seite), bitte durch größere "
+                        "ersetzen: " + "; ".join(klein[:30]) + (f" … und {len(klein) - 30} weitere." if len(klein) > 30 else "."))
         return meldung
     list_display = ["nummer", "typ", "bezeichnung", "hersteller", "herstellernummer", "vk1", "radar_ampel", "online", "aktiv"]
     list_filter = [AuffaelligFilter, "typ", "online", "nicht_aktiv", "kategorie", "hersteller"]

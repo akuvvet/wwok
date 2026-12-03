@@ -745,6 +745,30 @@ class ArtikelMandant(Zeitstempel):
 MAX_BILDER = 10
 MAX_BILD_BYTES = 10 * 1024 * 1024
 BILD_FORMATE = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+# GIF wird angenommen und als JPG gespeichert (Entscheidung 03.12.2026); im Shop und in der Vorschau gibt es nur die Formate oben
+ANNAHME_FORMATE = {*BILD_FORMATE, "GIF"}
+MIN_BILD_KANTE = 800  # Empfehlung (Entscheidung 03.12.2026): längere Seite ≥ 800 px; kleinere werden übernommen, aber gemeldet
+
+
+def bild_speicherbar(name, daten: bytes):
+    """(Daten, Dateiname) zum Speichern: ein GIF (auch eines mit falscher Endung) wird JPG – erstes Bild, Transparenz auf Weiß."""
+    if not daten.startswith((b"GIF87a", b"GIF89a")):
+        return daten, name
+    from io import BytesIO
+
+    from PIL import Image
+    with Image.open(BytesIO(daten)) as roh:
+        roh.seek(0)
+        rgba = roh.convert("RGBA")
+    bild = Image.new("RGB", rgba.size, (255, 255, 255))
+    bild.paste(rgba, mask=rgba.getchannel("A"))
+    puffer = BytesIO()
+    bild.save(puffer, "JPEG", quality=90)
+    return puffer.getvalue(), os.path.splitext(name)[0] + ".jpg"
+
+
+def bild_zu_klein(breite, hoehe) -> bool:
+    return max(breite, hoehe) < MIN_BILD_KANTE
 VORSCHAU_KANTE = 320  # längste Kante der Vorschaubilder in Pixel
 
 

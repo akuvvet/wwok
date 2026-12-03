@@ -3,11 +3,11 @@ from decimal import Decimal
 from pathlib import Path
 
 import xlrd
-from django.core.files import File
+from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.stammdaten.models import Artikel, ArtikelBild, Artikeltyp, Hersteller, Kategorie, Steuersatz
+from apps.stammdaten.models import Artikel, ArtikelBild, Artikeltyp, Hersteller, Kategorie, Steuersatz, bild_speicherbar
 
 SPALTEN = {
     "nummer": "Nummer", "herstellernummer": "Hersteller-Nr.", "bezeichnung": "Bezeichnung",
@@ -113,8 +113,8 @@ class Command(BaseCommand):
                     if not datei_bild.is_file():
                         fehlende_bilder.append(pfad)
                         continue
-                    with open(datei_bild, "rb") as f:
-                        ArtikelBild(artikel=artikel, position=pos).bild.save(datei_bild.name, File(f), save=True)
+                    daten, name = bild_speicherbar(datei_bild.name, datei_bild.read_bytes())  # GIF wird JPG
+                    ArtikelBild(artikel=artikel, position=pos).bild.save(name, ContentFile(daten), save=True)
                     bilder_neu += 1
 
         self.stdout.write(f"{neu} neu, {aktualisiert} aktualisiert, {doppelt} doppelte Zeilen übersprungen, {bilder_neu} Bilder")

@@ -19,7 +19,7 @@ from apps.einkauf.assistent import format_erkennen
 from apps.einkauf.models import Dateityp
 from apps.einkauf.preislisten import tabelle, text, zahl
 
-from .models import (BILD_FORMATE, MAX_BILDER, Artikel, ArtikelBild, Artikeltyp, EkHerkunft, Hersteller, Kategorie,
+from .models import (ANNAHME_FORMATE, MAX_BILDER, bild_speicherbar, bild_zu_klein, Artikel, ArtikelBild, Artikeltyp, EkHerkunft, Hersteller, Kategorie,
                      Leistungskategorie, Steuersatz)
 
 SPALTEN = {
@@ -72,10 +72,10 @@ BILDSPALTEN = {pos: (f"abbildung{pos}", f"bild{pos}", *(("abbildung", "bild", "h
 MAX_IMPORT_BILD = 2 * 1024 * 1024
 MAX_ZIP = 100 * 1024 * 1024
 MAX_ZIP_EINTRAEGE = 10000
-BILDENDUNGEN = (".jpg", ".jpeg", ".png", ".webp")
+BILDENDUNGEN = (".jpg", ".jpeg", ".png", ".webp", ".gif")  # GIF wird als JPG gespeichert (03.12.2026)
 # Zuordnung über den Dateinamen (Wunsch des Nutzers 01.12.2026): „23995-1.jpg“ ist Bild 1 (Hauptbild) von Artikel 23995,
 # „23995-10.jpg“ Bild 10. Eine gefüllte Spalte „Abbildung n“ hat für ihre Position Vorrang.
-BILDMUSTER = re.compile(r"(?P<nummer>.+)-(?P<pos>[1-9]|10)\.(jpg|jpeg|png|webp)", re.IGNORECASE)
+BILDMUSTER = re.compile(r"(?P<nummer>.+)-(?P<pos>[1-9]|10)\.(jpg|jpeg|png|webp|gif)", re.IGNORECASE)
 EXCEL_FEHLER = re.compile(r"#(N/A|NULL!|DIV/0!|VALUE!|REF!|NAME\?|NUM!)", re.IGNORECASE)
 
 
@@ -155,18 +155,19 @@ class BilderZip:
 
 
 def bild_pruefen(name, daten):
-    """Nur echte JPG-, PNG- oder WEBP-Bilder (Inhalt, nicht nur die Endung)."""
+    """Nur echte JPG-, PNG-, WEBP- oder GIF-Bilder (Inhalt, nicht nur die Endung). Gibt (Breite, Höhe) zurück."""
     from PIL import Image
     if not name.lower().endswith(BILDENDUNGEN):
-        raise ValueError(f"Bild {name}: nur JPG, PNG oder WEBP.")
+        raise ValueError(f"Bild {name}: nur JPG, PNG, WEBP oder GIF.")
     try:
         with Image.open(io.BytesIO(daten)) as bild:
-            format_ = bild.format
+            format_, groesse = bild.format, bild.size
             bild.verify()
     except Exception:  # Pillow meldet kaputte oder zu große Bilder mit verschiedenen Ausnahmen
         raise ValueError(f"Bild {name}: keine gültige Bilddatei.")
-    if format_ not in BILD_FORMATE:
-        raise ValueError(f"Bild {name}: nur JPG, PNG oder WEBP.")
+    if format_ not in ANNAHME_FORMATE:
+        raise ValueError(f"Bild {name}: nur JPG, PNG, WEBP oder GIF.")
+    return groesse
 
 
 def bilder_uebernehmen(artikel, geplante_bilder, bilder) -> int:
@@ -174,7 +175,7 @@ def bilder_uebernehmen(artikel, geplante_bilder, bilder) -> int:
     neuer oder ersetzter Bilder zurück."""
     anzahl = 0
     for pos, name in geplante_bilder:
-        daten = bilder.holen(name)
+        daten, name = bild_speicherbar(name, bilder.holen(name))
         vorhanden = ArtikelBild.objects.filter(artikel=artikel, position=pos).first()
         if vorhanden:
             try:
@@ -339,9 +340,11 @@ def importieren(dateiname: str, inhalt: bytes, typ=Artikeltyp.L, bilder=None, st
     """Gibt (neu, geändert, unverändert, neue Kategorien) zurück. typ: L = Leistungsartikel, A = Artikel (Lagerartikel).
     bilder: BilderZip für die Spalten „Abbildung 1–10“ und die Dateien „<Nummer>-1.jpg“ … „<Nummer>-10.jpg“; ohne ZIP werden
     die Bildspalten übersprungen. In statistik (dict) stehen danach „bilder“ (neu oder ersetzt), „ohne_zip“ (übersprungene
-    Bildangaben) und „nicht_zugeordnet“ (Bilder im ZIP, die zu keinem Artikel der Datei gehören)."""
+    Bildangaben), „nicht_zugeordnet“ (Bilder im ZIP, die zu keinem Artikel der Datei gehören) und „zu_klein“ (Liste der
+    übernommenen Bilder, deren längere Seite unter MIN_BILD_KANTE liegt, Entscheidung 03.12.2026)."""
     statistik = {} if statistik is None else statistik
-    statistik.update(bilder=0, ohne_zip=0, nicht_zugeordnet=0)
+    statistik.update(bilder=0, ohne_zip=0, nicht_zugeordnet=0, zu_klein=[])
+    klein = []
     verwendet = set()
     zeilen = datei_lesen(dateiname, inhalt)
     if not zeilen:
@@ -424,7 +427,9 @@ def importieren(dateiname: str, inhalt: bytes, typ=Artikeltyp.L, bilder=None, st
                 if bilder is None:
                     statistik["ohne_zip"] += 1
                     continue
-                bild_pruefen(name, bilder.holen(name))
+                breite, hoehe = bild_pruefen(name, bilder.holen(name))
+                if bild_zu_klein(breite, hoehe):
+                    klein.append(f"{nummer}: {name} ({breite} × {hoehe} px)")
                 geplante_bilder.append((pos, name))
                 verwendet.add(name.lower())
         except ValueError as e:
@@ -438,6 +443,7 @@ def importieren(dateiname: str, inhalt: bytes, typ=Artikeltyp.L, bilder=None, st
         raise ImportFehler("Nichts importiert. Bitte diese Zeilen in der Datei korrigieren:", fehler)
     if bilder is not None:
         statistik["nicht_zugeordnet"] = len(bilder.bildnamen() - verwendet)
+    statistik["zu_klein"] = klein
 
     zaehler = {"neu": 0, "geaendert": 0, "gleich": 0}
     kategorien, neue_kategorien = {}, []
