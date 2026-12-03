@@ -11,7 +11,8 @@ from django.views.decorators.http import require_POST
 from apps.kern.models import Mandant
 from apps.kern.seiten import blaettern
 from apps.shop.models import Shop, ShopArtikel
-from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, in_preislisten, keine_leistung,
+from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, ek_stand, keine_leistung,
+                                    preisliste_stand,
                                     kennungen_filter)
 from apps.stammdaten.preise import gruppen_kalkulation
 from apps.verkauf.views import mit_mandant
@@ -100,21 +101,69 @@ def uebersicht(request):
         return _artikel_export(request, ausgabe, artikel, summen)
     from urllib.parse import urlencode
     export_parameter = urlencode({k: request.GET[k] for k in ("q", "kategorie", "bestand", "nicht_aktiv") if request.GET.get(k)})
-    seite, parameter = blaettern(request, artikel.select_related("steuersatz", "kategorie__eltern__eltern").prefetch_related("bilder").order_by("nummer"))
+    # Sortierbare Spalten (Wunsch des Nutzers 03.12.2026): erster Klick aufsteigend, zweiter absteigend. Nummer und Bezeichnung
+    # sortiert die Datenbank; die errechneten Spalten (VK, Bestände, EK, Update) werden für die ganze gefilterte Liste errechnet.
+    sort = request.GET.get("sort", "")
+    schluessel = sort.lstrip("-")
+    if schluessel not in LISTE_SORTIERUNG:
+        sort = schluessel = ""
+    absteigend = sort.startswith("-")
+    artikel = artikel.select_related("steuersatz", "kategorie__eltern__eltern")
+    if schluessel in ("", "nummer", "bezeichnung"):
+        feld = schluessel or "nummer"
+        seite, parameter = blaettern(request, artikel.prefetch_related("bilder").order_by(("-" if absteigend else "") + feld, "nummer"))
+        zeilen = _uebersicht_zeilen(request.mandant, list(seite.object_list), summen, reparatur)
+    else:
+        zeilen = _uebersicht_zeilen(request.mandant, list(artikel.order_by("nummer")), summen, reparatur)
+        leer = [z for z in zeilen if LISTE_SORTIERUNG[schluessel](z) is None]  # ohne Wert immer ans Ende
+        zeilen = sorted((z for z in zeilen if LISTE_SORTIERUNG[schluessel](z) is not None), key=LISTE_SORTIERUNG[schluessel],
+                        reverse=absteigend) + leer
+        seite, parameter = blaettern(request, zeilen)
+        zeilen = list(seite.object_list)
+        from django.db.models import prefetch_related_objects
+        prefetch_related_objects([z["artikel"] for z in zeilen], "bilder")
+    basis = request.GET.copy()
+    basis.pop("seite", None)
+    basis.pop("sort", None)
+    basis = basis.urlencode()
+    kopf = {name: {"url": (f"?{basis}&" if basis else "?") + "sort=" + ("-" + name if sort == name else name),
+                   "pfeil": ("▼" if absteigend else "▲") if schluessel == name or (not schluessel and name == "nummer") else ""}
+            for name in LISTE_SORTIERUNG}
+    lagerwert = Decimal("0")  # mit demselben EK wie der VK: Import-EK, sonst manueller EK (README 18)
+    mit_bestand = list(Artikel.objects.filter(pk__in=[k for k, s in summen.items() if s]))
+    for pk, (ek, _) in ek_je_artikel(mit_bestand).items():
+        if ek is not None:
+            lagerwert += summen[pk] * ek
+    return render(request, "lager/uebersicht.html", {
+        "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter, "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
+        "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf})
+
+
+ONLINE_REIHENFOLGE = {"nein": 0, "verdeckt": 1, "ja": 2}
+LISTE_SORTIERUNG = {
+    "nummer": lambda z: z["artikel"].nummer, "bezeichnung": lambda z: z["artikel"].bezeichnung.lower(),
+    "online": lambda z: ONLINE_REIHENFOLGE[z["online"][0]], "vk": lambda z: z["vk"], "lager": lambda z: z["bestand"],
+    "res": lambda z: z["reserviert"], "frei": lambda z: z["verfuegbar"], "rep": lambda z: z["reparatur"], "ek": lambda z: z["ek"],
+    "update": lambda z: z["update"],
+}
+
+
+def _uebersicht_zeilen(mandant, artikel_liste, summen, reparatur):
+    """Zeilen der Lagerübersicht mit wenigen Abfragen für die ganze Liste (nicht je Zeile)."""
     zeilen = []
-    eks = ek_je_artikel(seite.object_list)
-    mit_preisliste = in_preislisten(a.pk for a in seite.object_list)
-    reserviert_summen = reserviert_je_artikel(request.mandant, [a.pk for a in seite.object_list if summen.get(a.pk)])
+    eks = ek_je_artikel(artikel_liste)
+    stand = preisliste_stand(a.pk for a in artikel_liste)  # Schlüssel = Artikel mit Preislisten-EK
+    reserviert_summen = reserviert_je_artikel(mandant, [a.pk for a in artikel_liste if summen.get(a.pk)])
     from apps.stammdaten.models import PreisVorgabe
     from apps.stammdaten.preise import LADEN as LADEN_EK, stufenpreis
-    stufe = request.mandant.standard_vk  # Standard-VK des Mandanten (Verwaltung → Mandanten)
+    stufe = mandant.standard_vk  # Standard-VK des Mandanten (Verwaltung → Mandanten)
     vorgabe = PreisVorgabe.objects.first()
     # dieselbe Regel wie Artikel.objects.shop_sichtbar(): verdeckt nur, wenn alle Kategorien (Haupt- und weitere) offline sind
-    wegen_kategorie = set(Artikel.objects.wegen_kategorie_offline().filter(pk__in=[a.pk for a in seite.object_list]).values_list("pk", flat=True))
-    shops = list(Shop.objects.filter(mandant=request.mandant, aktiv=True).values_list("pk", flat=True))
-    im_shop = Counter(ShopArtikel.objects.filter(shop_id__in=shops, im_shop_aktiv=True, artikel__in=list(seite.object_list))
+    wegen_kategorie = set(Artikel.objects.wegen_kategorie_offline().filter(pk__in=[a.pk for a in artikel_liste]).values_list("pk", flat=True))
+    shops = list(Shop.objects.filter(mandant=mandant, aktiv=True).values_list("pk", flat=True))
+    im_shop = Counter(ShopArtikel.objects.filter(shop_id__in=shops, im_shop_aktiv=True, artikel__in=[a.pk for a in artikel_liste])
                       .values_list("artikel_id", flat=True))  # in wie vielen Shops des Mandanten schon gemeldet
-    for a in seite.object_list:
+    for a in artikel_liste:
         b = summen.get(a.pk, Decimal("0"))
         r = reserviert_summen.get(a.pk, Decimal("0")) if b else Decimal("0")
         ek, quelle = eks[a.pk]
@@ -129,15 +178,8 @@ def uebersicht(request):
         else:
             online = ("ja", "online – im Shop sichtbar")
         zeilen.append({"artikel": a, "online": online, "vk": stufenpreis(a, stufe, vorgabe, ek if a.typ == "A" else LADEN_EK), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
-                       "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in mit_preisliste)})
-    lagerwert = Decimal("0")  # mit demselben EK wie der VK: Import-EK, sonst manueller EK (README 18)
-    mit_bestand = list(Artikel.objects.filter(pk__in=[k for k, s in summen.items() if s]))
-    for pk, (ek, _) in ek_je_artikel(mit_bestand).items():
-        if ek is not None:
-            lagerwert += summen[pk] * ek
-    return render(request, "lager/uebersicht.html", {
-        "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter, "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
-        "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum()})
+                       "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in stand), "update": ek_stand(a, stand)})
+    return zeilen
 
 
 def _artikel_export(request, ausgabe, artikel, summen):
