@@ -142,7 +142,7 @@ def menge_verschieben(ab, ziel, mengen) -> list:
     if ab.art != Belegart.AUFTRAG or ziel.art not in FOLGEARTEN:
         raise ValueError("Verschoben wird nur aus einer Bestellung in Lieferschein, Rechnung oder Proforma-Rechnung.")
     Beleg.objects.select_for_update().get(pk=ab.pk)
-    alle = list(Position.objects.select_for_update().filter(beleg=ab).order_by("pos", "id"))
+    alle = list(Position.objects.select_for_update().filter(beleg=ab))  # Meta-Reihenfolge, auch innerhalb der Gruppen
     unter = {}
     for p in alle:
         if p.gruppe_id:

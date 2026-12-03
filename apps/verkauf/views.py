@@ -520,6 +520,8 @@ def gruppe_wechseln(p, ziel, alter_betrag):
     if ziel:
         gruppenpreis_erhoehen(ziel, p.menge * preis / (p.preiseinheit or 1))
     p.einzelpreis, p.rabatt_prozent = preis, Decimal("0")
+    if p.gruppe != ziel:
+        p.unterpos = 0  # in der neuen Gruppe ans Ende (Position.save)
     p.gruppe = ziel
     p.save()
     if alt and not alt.preis_fest and not alt.unterpositionen.exists():  # ohne Unterpositionen gibt es keine Summe mehr
@@ -798,6 +800,27 @@ def position_loeschen(request, beleg_id, position_id):
         beleg.berechne()
     messages.success(request, "Gespeichert.")
     return redirect("verkauf:beleg", beleg_id=beleg.pk)
+
+
+@mit_mandant
+@require_POST
+@sperr_schutz
+def position_verschieben(request, beleg_id, position_id):
+    """Unterposition (Komponente) innerhalb ihrer Gruppe eine Stelle nach oben oder unten (Wunsch des Nutzers 03.12.2026)."""
+    with transaction.atomic():
+        beleg = beleg_holen(request, beleg_id, sperren=True)
+        if beleg.positionen_gesperrt:
+            raise BelegGesperrt(f"{beleg} ist abgeschlossen – Positionen lassen sich nicht mehr ändern.")
+        p = get_object_or_404(Position, pk=position_id, beleg=beleg, gruppe__isnull=False)
+        geschwister = list(Position.objects.filter(gruppe_id=p.gruppe_id))  # Meta-Reihenfolge: unterpos, id
+        i = next(n for n, g in enumerate(geschwister) if g.pk == p.pk)
+        j = i - 1 if request.POST.get("richtung") == "hoch" else i + 1
+        if 0 <= j < len(geschwister):
+            geschwister[i], geschwister[j] = geschwister[j], geschwister[i]
+            for nr, g in enumerate(geschwister, start=1):
+                if g.unterpos != nr:
+                    Position.objects.filter(pk=g.pk).update(unterpos=nr)  # nur die Reihenfolge, ohne Neuberechnung
+    return redirect(reverse("verkauf:beleg", args=[beleg.pk]) + "#positionsliste")
 
 
 @mit_mandant
