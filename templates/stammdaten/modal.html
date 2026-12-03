@@ -44,18 +44,19 @@
         .bild-zeile.aktiv { outline:2px solid currentColor; }
         .bild-zeile img { width:56px; height:56px; object-fit:contain; flex:none; }
         .bild-nr { min-width:1.2em; text-align:right; opacity:.7; }
+        .bild-klein { font-size:11px; padding:0 6px; border-radius:8px; background:#fde68a; color:#78350f; white-space:nowrap; }
         .bild-tools { margin-left:auto; display:flex; gap:2px; }
         .bild-tools button { padding:2px 6px; }
         .bilder-gross { display:flex; flex-direction:column; gap:8px; min-height:200px; }
         .bilder-gross img { max-width:100%; max-height:320px; object-fit:contain; align-self:flex-start; }
         @media (max-width:700px) { .bilder-raster { grid-template-columns:1fr; } }
       </style>
-      <div data-bilder data-max="{{ t.max }}" data-maxbytes="{{ t.max_bytes }}">
+      <div data-bilder data-max="{{ t.max }}" data-maxbytes="{{ t.max_bytes }}" data-minkante="{{ t.min_kante }}">
         {{ t.daten|json_script:"bilder-daten" }}
         <div class="zeile">
           <button type="button" class="leise" data-bild-neu>Bild hinzufügen</button>
-          <input type="file" multiple accept="image/jpeg,image/png,image/webp" data-bild-datei hidden>
-          <span class="fein">JPG, PNG oder WEBP, je höchstens {{ t.max_mb }} MB, bis zu {{ t.max }} Bilder. Position 1 ist das Hauptbild.</span>
+          <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" data-bild-datei hidden>
+          <span class="fein">JPG, PNG, WEBP oder GIF (wird als JPG gespeichert), je höchstens {{ t.max_mb }} MB, bis zu {{ t.max }} Bilder, empfohlen mindestens {{ t.min_kante }} px an der längeren Seite. Position 1 ist das Hauptbild.</span>
         </div>
         <div class="fehlertext" data-bild-meldung role="status"></div>
         <div class="bilder-raster">

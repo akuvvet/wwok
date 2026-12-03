@@ -696,7 +696,8 @@
     }
     function bilderBereich(bereich) {  // Reiter Bilder: Liste links, große Vorschau rechts; gespeichert wird erst mit „Speichern“ der Maske
       var MAX = parseInt(bereich.dataset.max, 10), MAXBYTES = parseInt(bereich.dataset.maxbytes, 10);
-      var ERLAUBT = ['image/jpeg', 'image/png', 'image/webp'];
+      var MINKANTE = parseInt(bereich.dataset.minkante, 10) || 0;  // nur Hinweis, kein Fehler (Entscheidung 03.12.2026)
+      var ERLAUBT = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];  // GIF speichert der Server als JPG
       var liste = bereich.querySelector('[data-bild-liste]'), gross = bereich.querySelector('[data-bild-gross]');
       var leer = bereich.querySelector('[data-bild-leer]'), meldung = bereich.querySelector('[data-bild-meldung]');
       var altFeld = bereich.querySelector('[data-bild-alt]'), hauptKnopf = bereich.querySelector('[data-bild-haupt]');
@@ -704,7 +705,7 @@
       var halter = bereich.querySelector('[data-bild-halter]'), zaehler = dlg.querySelector('[data-bilderzaehler]');
       var formular = bereich.closest('form');
       var items = JSON.parse(dlg.querySelector('#bilder-daten').textContent).map(function (b) {
-        return {schluessel: 'b' + b.id, url: b.url, vorschau: b.vorschau, alt: b.alt, datei: null};
+        return {schluessel: 'b' + b.id, url: b.url, vorschau: b.vorschau, alt: b.alt, datei: null, breite: b.breite, hoehe: b.hoehe};
       });
       var auswahl = 0, ziehen = null, zaehlerNeu = 0;
       function knopf(aktion, text, titel, aus) {
@@ -732,6 +733,10 @@
           var weg = knopf('weg', '×', 'Bild löschen'); weg.className = 'gefahr'; tools.appendChild(weg);
           z.appendChild(nr); z.appendChild(img);
           if (i === 0) { var h = document.createElement('span'); h.className = 'fein'; h.textContent = 'Hauptbild'; z.appendChild(h); }
+          if (zuKlein(it)) {
+            var k = document.createElement('span'); k.className = 'bild-klein'; k.textContent = it.breite + ' × ' + it.hoehe;
+            k.title = 'Kleiner als ' + MINKANTE + ' px an der längeren Seite – besser ein größeres Bild verwenden'; z.appendChild(k);
+          }
           z.appendChild(tools); liste.appendChild(z);
         });
         var it = items[auswahl];
@@ -742,6 +747,7 @@
         if (zaehler) zaehler.textContent = '(' + items.length + '/' + MAX + ')';
         abgleichen();
       }
+      function zuKlein(it) { return MINKANTE && it.breite && Math.max(it.breite, it.hoehe) < MINKANTE; }
       function sagen(text) { meldung.textContent = text || (items.length >= MAX ? 'Es sind höchstens ' + MAX + ' Bilder je Artikel möglich.' : ''); }
       function verschieben(von, nach) {
         if (nach < 0 || nach >= items.length || von === nach) return;
@@ -756,7 +762,17 @@
           else if (d.size > MAXBYTES) f = d.name + ': die Datei ist größer als ' + Math.round(MAXBYTES / 1048576) + ' MB.';
           if (f) { if (fehler.indexOf(f) < 0) fehler.push(f); return; }
           var url = URL.createObjectURL(d);
-          items.push({schluessel: 'n' + (++zaehlerNeu), url: url, vorschau: url, alt: '', datei: d}); auswahl = items.length - 1; geaendert = true;
+          var it = {schluessel: 'n' + (++zaehlerNeu), url: url, vorschau: url, alt: '', datei: d};
+          items.push(it); auswahl = items.length - 1; geaendert = true;
+          var probe = new Image();  // Maße erst nach dem Laden bekannt; danach Hinweis bei zu kleinem Bild
+          probe.onload = function () {
+            it.breite = probe.naturalWidth; it.hoehe = probe.naturalHeight;
+            if (items.indexOf(it) < 0) return;
+            zeichnen();
+            if (zuKlein(it)) sagen(d.name + ': nur ' + it.breite + ' × ' + it.hoehe + ' px – empfohlen sind mindestens ' + MINKANTE +
+                                   ' px an der längeren Seite. Das Bild wird trotzdem übernommen.');
+          };
+          probe.src = url;
         });
         zeichnen(); sagen(fehler.join(' '));
       }

@@ -162,13 +162,40 @@ class ArtikelMaskeTest(TestCase):
             kaputt = SimpleUploadedFile("x.png", b"kein bild", content_type="image/png")
             r = self.client.post(url, self.daten(**self.bilder(["n1"], bild_neu_1=kaputt)))
             self.assertEqual(r.status_code, 422)
-            gif = self.png("x.gif", format="GIF")
-            r = self.client.post(url, self.daten(**self.bilder(["n1"], bild_neu_1=gif)))
-            self.assertContains(r, "nur JPG, PNG oder WEBP", status_code=422)
+            bmp = self.png("x.bmp", format="BMP")
+            r = self.client.post(url, self.daten(**self.bilder(["n1"], bild_neu_1=bmp)))
+            self.assertContains(r, "nur JPG, PNG, WEBP oder GIF", status_code=422)
             with mock.patch("apps.stammdaten.masken.MAX_BILD_BYTES", 10):
                 r = self.client.post(url, self.daten(**self.bilder(["n1"], bild_neu_1=self.png())))
             self.assertContains(r, "größer als", status_code=422)
             self.assertFalse(Artikel.objects.exists())
+
+    def test_gif_wird_als_jpg_gespeichert(self):
+        """Entscheidung 03.12.2026: GIF (auch mit Endung .jpg) wird angenommen und als JPG gespeichert."""
+        import tempfile
+
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as ordner, override_settings(MEDIA_ROOT=ordner):
+            gif = self.png("produkt.jpg", groesse=(60, 40), format="GIF")
+            r = self.client.post(reverse("stammdaten:artikel_neu"), self.daten(**self.bilder(["n1"], bild_neu_1=gif)))
+            self.assertLess(r.status_code, 400)
+            gespeichert = Artikel.objects.get().bilder.get()
+            self.assertTrue(gespeichert.bild.name.endswith(".jpg"))
+            with Image.open(gespeichert.bild.path) as b:
+                self.assertEqual((b.format, b.size), ("JPEG", (60, 40)))
+            self.assertTrue(gespeichert.vorschau)
+
+    def test_galerie_kennt_bildmasse_und_mindestgroesse(self):
+        import tempfile
+
+        from .masken import bilder_daten
+        with tempfile.TemporaryDirectory() as ordner, override_settings(MEDIA_ROOT=ordner):
+            self.client.post(reverse("stammdaten:artikel_neu"), self.daten(**self.bilder(["n1"], bild_neu_1=self.png(groesse=(400, 300)))))
+            a = Artikel.objects.get()
+            self.assertEqual({k: bilder_daten(a)[0][k] for k in ("breite", "hoehe")}, {"breite": 400, "hoehe": 300})
+            r = self.client.get(reverse("stammdaten:artikel_bearbeiten", args=[a.pk]))
+            self.assertContains(r, 'data-minkante="800"')
+            self.assertContains(r, "image/gif")
 
     def test_bild_loeschen_entfernt_auch_die_dateien(self):
         import os
