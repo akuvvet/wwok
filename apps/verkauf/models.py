@@ -596,6 +596,65 @@ class Beleg(Zeitstempel):
             return "Zum Beleg wurde eine Briefmarke gekauft – der Nachweis muss erhalten bleiben."
         return None
 
+    def zurueck_in_bestellung_hindernis(self):
+        """Grund, warum dieser Lieferschein nicht in die Bestellung zurückgenommen werden kann (None = möglich).
+        Fachregel 04.12.2026 (README 18 „Lieferschein zurück in die Bestellung“): nur ohne Lagerbuchung, Rechnung und Versandnachweis."""
+        if self.art != Belegart.LIEFERSCHEIN:
+            return "Nur ein Lieferschein lässt sich in die Bestellung zurücknehmen."
+        if self.vorlaeufig or not self.abgeschlossen:
+            return "Der Lieferschein ist noch nicht gespeichert – bitte „Verwerfen“ wählen."
+        ab = self.vorgaenger
+        if ab is None or ab.art != Belegart.AUFTRAG or ab.mandant_id != self.mandant_id:
+            return "Der Lieferschein stammt nicht aus einer Bestellung."
+        if not self.positionen.filter(gruppe__isnull=True, verschoben=True).exists():
+            return "Der Lieferschein enthält keine Menge aus der Bestellung."
+        if self.rechnungen.exists() or self.folgebelege.exists():
+            return "Der Lieferschein ist schon in einer Rechnung oder einem anderen Beleg weiterverarbeitet."
+        if self.lagerbewegungen.exists():
+            return "Zum Lieferschein gibt es Lagerbuchungen (Lagerartikel) – er lässt sich nicht zurücknehmen."
+        if self.zahlungen.exists():
+            return "Zum Lieferschein gibt es Zahlungen."
+        if self.mails.exists():
+            return "Der Lieferschein wurde per E-Mail versendet; der Versandnachweis muss erhalten bleiben."
+        if self.versendungen.exists():
+            return "Zum Lieferschein gibt es einen Versand (Etikett oder Briefmarke)."
+        from apps.lager.models import Seriennummer
+        if Seriennummer.objects.filter(position__beleg=self).exists():
+            return "Am Lieferschein hängen Seriennummern."
+        return None
+
+    def zurueck_in_bestellung(self) -> "Beleg":
+        """Lieferschein zurück in die Bestellung, aus der er stammt: die übernommenen Mengen gehen zurück (die Bestellung wird
+        wieder offen), Positionen, die nicht aus der Bestellung kamen, werden dort angehängt; mehr gelieferte Stück (Zusatzmenge)
+        entfallen. Der Lieferschein wird entfernt, seine Nummer bleibt vergeben und steht im Verlauf der Bestellung."""
+        from django.db.models import ProtectedError, Q
+        from . import uebernahme
+        with transaction.atomic():
+            Beleg.objects.select_for_update().get(pk=self.pk)
+            grund = self.zurueck_in_bestellung_hindernis()
+            if grund:
+                raise ValueError(grund)
+            ab = self.vorgaenger
+            Beleg.objects.select_for_update().get(pk=ab.pk)
+            war_erledigt = ab.abgeschlossen and ab.automatisch_erledigt
+            for p in self.positionen.filter(gruppe__isnull=True, verschoben=False):  # nicht aus der Bestellung: dort anhängen
+                nummer = (Position.objects.filter(beleg=ab).aggregate(m=models.Max("pos"))["m"] or 0) + 1
+                kopf = uebernahme._kopie(p, ab, p.menge, nummer, None, verschoben=False, mit_quelle=False)
+                for t in p.unterpositionen.all():
+                    uebernahme._kopie(t, ab, t.menge, nummer, kopf, verschoben=False, mit_quelle=False)
+            BelegUebernahme.objects.filter(Q(ziel=self) | Q(zielposition__beleg=self)).update(ziel=self, ziel_nummer=self.nummer or "")
+            uebernahme.beleg_zurueckbuchen(self, ziel_anpassen=False)
+            ab.refresh_from_db()
+            ab.berechne()
+            if war_erledigt and ab.abgeschlossen and ab.automatisch_erledigt:  # Rückbuchung öffnet sie nur bei Restmenge 0 davor
+                ab.abgeschlossen = ab.automatisch_erledigt = False
+                ab.save(update_fields=["abgeschlossen", "automatisch_erledigt"])
+            try:
+                super(Beleg, self).delete()  # nicht self.delete(): das bucht für abgeschlossene Belege nichts zurück, hier schon erledigt
+            except ProtectedError:
+                raise ValueError("An dem Lieferschein hängen noch andere Daten – er lässt sich nicht zurücknehmen.")
+        return ab
+
     def p_positionen(self):
         """Positionen mit Preislistenartikel (Typ P) ohne eigenen Artikel: in Bestellung, Lieferschein und Rechnung gelten sie nur als Angebot."""
         return self.positionen.filter(preisliste_artikel__isnull=False, artikel__isnull=True)
@@ -1726,6 +1785,8 @@ class BelegUebernahme(models.Model):
     quelle_nummer = models.CharField("Nummer der Bestellung", max_length=20, blank=True)
     ziel = models.ForeignKey(Beleg, on_delete=models.SET_NULL, null=True, blank=True, related_name="uebernahmen_in")
     ziel_art = models.CharField("Art des Folgebelegs", max_length=2, choices=Belegart.choices)
+    ziel_nummer = models.CharField("Nummer des Folgebelegs", max_length=20, blank=True,
+                                   help_text="Bleibt lesbar, wenn der Folgebeleg entfernt wird (Lieferschein zurück in die Bestellung).")
     quellposition = models.ForeignKey("Position", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     zielposition = models.ForeignKey("Position", on_delete=models.SET_NULL, null=True, blank=True, related_name="uebernahmen")
     artikel = models.ForeignKey(Artikel, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
@@ -1757,6 +1818,8 @@ class BelegUebernahme(models.Model):
         beleg = self.ziel_beleg
         if beleg is not None:
             return f"{beleg.get_art_display()} {beleg.nummer or ('(nicht gespeichert)' if beleg.vorlaeufig else '(nicht abgeschlossen)')}"
+        if self.ziel_nummer:
+            return f"{Belegart(self.ziel_art).label} {self.ziel_nummer} (zurückgenommen)"
         return f"{Belegart(self.ziel_art).label} (gelöscht)"
 
     @property

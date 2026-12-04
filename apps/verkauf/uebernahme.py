@@ -44,7 +44,7 @@ def _eintrag(ab, ziel, richtung, menge, quellposition, zielposition, vorlage) ->
         vorgang.beruehrt(ziel, quellposition, menge * (-1 if richtung == BelegUebernahme.ZURUECK else 1))
     return BelegUebernahme.objects.create(
         **zusatz, mandant=ab.mandant, quelle=ab, quelle_art=ab.art, quelle_nummer=ab.nummer or "", ziel=ziel, ziel_art=ziel.art,
-        quellposition=quellposition, zielposition=zielposition, artikel=vorlage.artikel,
+        ziel_nummer=ziel.nummer or "", quellposition=quellposition, zielposition=zielposition, artikel=vorlage.artikel,
         artikelnummer=(vorlage.artikelnummer or "")[:60], bezeichnung=vorlage.bezeichnung[:255], menge=menge,
         richtung=richtung, benutzer=_benutzer())
 
