@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titel %}Katalogartikel {{ shop.name }} – wwok{% endblock %}
+{% block inhalt %}
+<div class="karte">
+  <h1>Katalogartikel · {{ shop.name }}</h1>
+  <p style="opacity:.8">Katalogartikel sind Artikel aus den Preislisten der Lieferanten (Typ P), die im Shop stehen, ohne dass es dafür einen eigenen Artikel gibt.
+    Preis = EK + Aufschlag der Regel, Bestand = Bestand beim Lieferanten, Bilder und Texte aus Icecat.
+    Bestellt ein Kunde, kommt der Artikel als P-Position in die Bestellung; der eigene Artikel entsteht wie immer im Wareneingang.
+    Steht ein eigener Artikel mit derselben Herstellernummer online, geht er vor.</p>
+  <p>Regeln pflegst du unter <a href="/verwaltung/shop/shop/{{ shop.pk|stringformat:"d" }}/change/">Verwaltung → Shops → {{ shop.name }}</a> (unten „Katalogregeln“).
+    Automatisch: {{ shop.get_katalog_takt_display }} · zuletzt {{ shop.letzter_katalogabgleich|date:"d.m.Y H:i"|default:"noch nie" }}</p>
+  <table>
+    <tr><th>Regel</th><th>Lieferant</th><th>Kategorie im Shop</th><th class="zahl">Mindestbestand</th><th class="zahl">Aufschlag</th><th class="zahl">Treffer in der Preisliste</th><th class="zahl">im Shop</th><th>Stand</th></tr>
+    {% for z in zeilen %}<tr>
+      <td>{{ z.regel.name }}</td><td>{{ z.regel.lieferant.kurz }}</td><td>{{ z.regel.kategorie }}</td>
+      <td class="zahl">{{ z.regel.mindestbestand }}</td><td class="zahl">{{ z.regel.aufschlag }} %</td>
+      <td class="zahl">{{ z.treffer }}</td><td class="zahl">{{ z.online }}</td>
+      <td>{% if z.grund %}<span style="color:var(--warn)">{{ z.grund }}</span>{% else %}aktiv{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="8">Noch keine Katalogregel angelegt.</td></tr>{% endfor %}
+  </table>
+  <p style="font-size:13px;opacity:.8">Treffer zählen vor dem Abgleich: Doppelte Herstellernummern, eigene Online-Artikel und Artikel ohne Bild fallen beim Senden noch heraus.</p>
+  {% if shop.aktiv and zeilen %}
+  <form method="post" class="zeile" data-frage="Katalogartikel jetzt an den Shop senden? Neue Artikel sind sofort sichtbar, entfallene werden abgeschaltet.">{% csrf_token %}
+    <button type="submit">Katalog senden</button>
+    <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="alle"> alle (auch Unveränderte; erlaubt das Abschalten vieler Artikel)</label>
+  </form>
+  <p style="font-size:13px;opacity:.8">Ein Klick arbeitet etwa 12 Sekunden; was dann noch offen ist, folgt beim nächsten Klick oder Zeitplan-Lauf.</p>
+  {% endif %}
+  {% for p in protokolle %}<p style="margin:6px 0 0;font-size:13px;{% if not p.erfolgreich %}color:var(--warn){% endif %}">{{ p.zeitpunkt|date:"d.m. H:i" }} · {{ p.meldung }}</p>{% endfor %}
+</div>
+{% endblock %}

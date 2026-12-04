@@ -50,7 +50,7 @@ LOESCHEN = {
     "einkauf.Preispruefung", "einkauf.Ruecksendung", "einkauf.RuecksendungPosition", "einkauf.Lieferantengutschrift",
     "einkauf.LieferantengutschriftVerrechnung", "einkauf.LieferantengutschriftZahlung",
     "esd.ESDKey", "esd.ESDVergabe",
-    "shop.ShopBestellung", "shop.ShopArtikel", "shop.SyncProtokoll",
+    "shop.ShopBestellung", "shop.ShopArtikel", "shop.SyncProtokoll", "shop.KatalogRegel", "shop.KatalogArtikel", "shop.Produktdaten",
 }
 
 # Lieferanten mit Preislisten-Profil bleiben (nur Stammdaten), ebenso ihre Mandantendaten und Ansprechpartner

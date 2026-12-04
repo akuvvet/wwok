@@ -152,6 +152,18 @@ def bestellung_importieren(shop, b: dict):
             continue
         produktnummer = g(z, "payload", "productNumber")
         artikel = Artikel.objects.filter(nummer=produktnummer).first() if produktnummer else None
+        katalog = None
+        if artikel is None:
+            from .katalog import katalogartikel_fuer  # Katalogartikel: Preislistenartikel ohne eigenen Artikel
+            katalog = katalogartikel_fuer(shop, produktnummer)
+            if katalog is not None and katalog.artikel_id:  # inzwischen eingegangen: eigener Artikel
+                artikel, katalog = katalog.artikel, None
+        if katalog is not None:
+            hinweise.append(f"Katalogartikel {produktnummer}: bei {katalog.lieferant.kurz} bestellen")
+            Position.objects.create(
+                beleg=beleg, typ="P", preisliste_artikel=katalog, bezeichnung=str(z.get("label") or katalog.bezeichnung)[:255],
+                menge=dez(z.get("quantity") or 1), einzelpreis=shop_netto(z.get("unitPrice"), steuer, steuerstatus), steuer_prozent=steuer)
+            continue
         if artikel is None:
             hinweise.append(f"Artikel {produktnummer or z.get('label')} nicht im ERP")
         gruppe = artikel is not None and artikel.typ == "G"  # Gruppenartikel: Preis steht am Kopf, die Komponenten buchen das Lager ab

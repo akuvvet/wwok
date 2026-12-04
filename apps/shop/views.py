@@ -8,6 +8,7 @@ from apps.kern.rechte import nur_admin
 from apps.stammdaten.models import Kategorie
 from apps.verkauf.views import mit_mandant
 
+from . import katalog as katalog_dienst
 from . import services
 from .models import Shop, ShopBestellung, SyncProtokoll
 from .shopware import ShopFehler
@@ -96,3 +97,23 @@ def kategorien(request, shop_id):
     offen = [z for z in zeilen if z["stand"] in ("doppelt", "eltern")]
     return render(request, "shop/kategorien.html", {
         "shop": shop, "zeilen": offen if nur_offene else zeilen, "anzahl": len(zeilen), "offen": len(offen), "nur_offene": nur_offene})
+
+
+@mit_mandant
+@nur_admin
+def katalog(request, shop_id):
+    """Katalogartikel aus den Preislisten: Stand je Regel und Abgleich per Knopf."""
+    shop = get_object_or_404(Shop, pk=shop_id, mandant=request.mandant)
+    if request.method == "POST":
+        if not shop.aktiv:
+            messages.error(request, "Der Shop ist nicht aktiv.")
+        else:
+            try:
+                erg = katalog_dienst.katalog_abgleichen(shop, alle=bool(request.POST.get("alle")), zeitlimit=ZEITLIMIT_MASKE)
+                (messages.warning if erg["fehler"] else messages.success)(request, katalog_dienst.katalog_meldung(erg))
+            except ShopFehler as fehler:
+                messages.error(request, str(fehler))
+        return redirect("shop:katalog", shop_id=shop.pk)
+    return render(request, "shop/katalog.html", {
+        "shop": shop, "zeilen": katalog_dienst.regel_stand(shop),
+        "protokolle": SyncProtokoll.objects.filter(shop=shop, art="katalog")[:5]})

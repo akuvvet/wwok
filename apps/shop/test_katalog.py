@@ -1,0 +1,335 @@
+"""Katalogartikel aus Preislisten (Typ P) im Shop: Auswahl, Preis, Abgleich, Icecat, Bestellimport."""
+from datetime import timedelta
+from decimal import Decimal as D
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.einkauf import preislisten
+from apps.kern.models import Mandant
+from apps.stammdaten.models import Artikel, Kategorie, Lieferant, PreisVorgabe, Preislistenartikel, Steuersatz
+
+from . import icecat, katalog, services
+from .models import KatalogArtikel, KatalogRegel, Produktdaten, Shop
+from .tests import FakeClient, bestellung
+
+
+class KatalogClient(FakeClient):
+    """Merkt sich angelegte Produkte wie ein echter Shop: Beim nächsten Lauf sind sie über die Nummer zu finden."""
+
+    def produkte_aktualisieren(self, payload):
+        super().produkte_aktualisieren(payload)
+        for p in payload:
+            if p.get("productNumber"):
+                self.produkte[p["productNumber"]] = p["id"]
+
+
+ICECAT_ANTWORT = {"data": {
+    "GeneralInfo": {"Title": "Lenovo Maus USB", "Description": {"LongDesc": "Gute Maus<br>für <b>alle</b><script>alert(1)</script>"}},
+    "Image": {"HighPic": "https://images.icecat.biz/img/a.jpg"},
+    "Gallery": [{"No": "2", "Pic": "https://images.icecat.biz/img/c.jpg"}, {"No": "1", "Pic": "https://images.icecat.biz/img/a.jpg"}],
+    "FeaturesGroups": [{"Features": [{"Feature": {"Name": {"Value": "DPI"}}, "PresentationValue": "1600 <x>"}]}]}}
+
+
+def mit_icecat(antwort=ICECAT_ANTWORT):
+    """Icecat ohne Netz: Abfrage und Bilder aus dem Speicher."""
+    abfrage = mock.Mock(return_value=antwort)
+    patch = mock.patch.multiple(icecat, _abfrage=abfrage, bild_laden=mock.Mock(return_value=("jpg", b"bild")))
+    patch.abfrage = abfrage
+    return patch
+
+
+class Basis(TestCase):
+    def setUp(self):
+        self.m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.st = Steuersatz.objects.get_or_create(nummer=1, defaults={"bezeichnung": "19", "prozent": D("19")})[0]
+        self.shop = Shop.objects.create(mandant=self.m, name="Webshop", url="https://shop.example.test", client_id="abc")
+        self.lf = Lieferant.objects.create(nummer="L1", name1="API GmbH", kurzname="API")
+        self.kat = Kategorie.objects.create(name="Mäuse", online=True)
+        self.regel = KatalogRegel.objects.create(shop=self.shop, name="Mäuse", lieferant=self.lf, lieferanten_kategorien="Maus\nMouse",
+                                                 ausschluss="B-Ware", aufschlag=D("20"), kategorie=self.kat)
+
+    def p(self, bnr, hnr, ek="10", bestand=10, kategorie="Eingabe > Maus", hersteller="Lenovo", bezeichnung="Maus", lieferant=None, **kw):
+        return Preislistenartikel.objects.create(lieferant=lieferant or self.lf, bestellnummer=bnr, herstellernummer=hnr, ek=D(ek),
+                                                 bestand=bestand, kategorie=kategorie, hersteller=hersteller, bezeichnung=bezeichnung, **kw)
+
+    def senden(self, client=None, **kw):
+        client = client or KatalogClient(self.shop)
+        with mit_icecat():
+            return katalog.katalog_abgleichen(self.shop, client, **kw), client
+
+
+class PreisTest(Basis):
+    def test_aufschlag_mindest_rohertrag_und_rundung(self):
+        self.assertEqual(katalog.katalogpreis(self.regel, D("100"), None), D("120.00"))
+        vorgabe = PreisVorgabe.objects.create(mindest_rohertrag=D("3"), rundung_99=True)
+        self.assertEqual(katalog.katalogpreis(self.regel, D("1.04"), vorgabe), D("4.99"))  # mindestens EK + 3 €, dann ,99
+        self.regel.mindest_rohertrag = D("10")  # eigener Mindest-Rohertrag der Regel geht vor
+        self.assertEqual(katalog.katalogpreis(self.regel, D("1.04"), vorgabe), D("11.99"))
+
+
+class AuswahlTest(Basis):
+    def test_filter_der_regel(self):
+        self.p("1", "M1")
+        self.p("2", "M2", kategorie="Monitore")  # andere Kategorie
+        self.p("3", "M3", bestand=4)  # unter Mindestbestand 5
+        self.p("4", "M4", bezeichnung="Maus B-Ware")  # Ausschluss-Stichwort
+        self.p("5", "M5", kategorie="PC Mouse", ek="0")  # ohne EK
+        self.p("6", "", kategorie="Maus")  # ohne Herstellernummer
+        self.p("7", "M7", kategorie="Gaming-Mouse", ek="80")
+        self.assertEqual(sorted(katalog.treffer(self.regel).values_list("herstellernummer", flat=True)), ["M1", "M7"])
+        self.regel.ek_max = D("50")
+        self.regel.hersteller = "lenovo"
+        self.assertEqual(list(katalog.treffer(self.regel).values_list("herstellernummer", flat=True)), ["M1"])
+
+    def test_guenstigster_ek_eigene_artikel_und_nummern_gehen_vor(self):
+        lf2 = Lieferant.objects.create(nummer="L2", name1="Kosatec")
+        KatalogRegel.objects.create(shop=self.shop, name="Kosatec", lieferant=lf2, aufschlag=D("20"), kategorie=self.kat)
+        self.p("1", "M1", ek="12")
+        billig = self.p("K1", "m1", ek="11", lieferant=lf2)
+        self.p("2", "M2")
+        Artikel.objects.create(nummer="900", bezeichnung="eigene Maus", herstellernummer="M2", steuersatz=self.st, online=True)
+        self.p("3", "M3")
+        Artikel.objects.create(nummer="900x", bezeichnung="offline", herstellernummer="M3", steuersatz=self.st)  # offline: Katalog bleibt
+        self.p("4", "4711")
+        Artikel.objects.create(nummer="4711", bezeichnung="Nummer belegt", steuersatz=self.st)
+        soll = katalog.gewuenscht(self.shop)
+        self.assertEqual(sorted(soll), ["m1", "m3"])
+        self.assertEqual(soll["m1"][0].pk, billig.pk)
+
+    def test_regel_aus_kategorie_offline_lieferant_gesperrt(self):
+        self.p("1", "M1")
+        self.kat.online = False
+        self.kat.save()
+        self.assertEqual(katalog.gewuenscht(self.shop), {})
+        self.kat.online = True
+        self.kat.save()
+        self.lf.gesperrt = True
+        self.lf.save()
+        self.assertEqual(katalog.gewuenscht(self.shop), {})
+        self.lf.gesperrt = False
+        self.lf.save()
+        self.regel.aktiv = False
+        self.regel.save()
+        self.assertEqual(katalog.gewuenscht(self.shop), {})
+
+
+class AbgleichTest(Basis):
+    def test_neuer_katalogartikel_wird_angelegt(self):
+        self.p("1", "4Y50R20863", ek="10", bestand=12, ean="0193386090000")
+        erg, client = self.senden()
+        self.assertEqual(erg["neu"], 1)
+        produkt = client.gesendet[0]
+        self.assertEqual(produkt["productNumber"], "4Y50R20863")
+        self.assertEqual(produkt["name"], "Lenovo Maus USB")
+        self.assertEqual(produkt["stock"], 12)
+        self.assertTrue(produkt["isCloseout"])
+        self.assertEqual(produkt["price"][0]["net"], 12.0)
+        self.assertEqual(produkt["price"][0]["gross"], 14.28)
+        self.assertEqual(produkt["ean"], "0193386090000")
+        self.assertEqual(len(produkt["media"]), 2)  # Hauptbild und zweites Galeriebild, keine Dopplung
+        self.assertNotIn("<script", produkt["description"])
+        self.assertIn("DPI", produkt["description"])
+        ka = KatalogArtikel.objects.get()
+        self.assertEqual((ka.nummer, ka.gemeldeter_bestand, ka.gemeldeter_preis, ka.regel), ("4Y50R20863", 12, D("14.28"), self.regel))
+
+    def test_ohne_bild_nicht_anlegen_ausser_regel_erlaubt_es(self):
+        self.p("1", "M1")
+        client = KatalogClient(self.shop)
+        with mit_icecat(None):
+            erg = katalog.katalog_abgleichen(self.shop, client)
+        self.assertEqual((erg["neu"], erg["ohne_bild"]), (0, 1))
+        self.assertTrue(Produktdaten.objects.filter(gefunden=False).exists())
+        self.regel.nur_mit_bild = False
+        self.regel.save()
+        with mit_icecat(None):
+            erg = katalog.katalog_abgleichen(self.shop, client)
+        self.assertEqual(erg["neu"], 1)
+        self.assertEqual(client.gesendet[-1]["name"], "Maus")  # Bezeichnung aus der Preisliste
+
+    def test_preis_und_bestand_folgen_der_preisliste(self):
+        e = self.p("1", "M1", ek="10", bestand=10)
+        _, client = self.senden()
+        erg, _ = self.senden(client)
+        self.assertEqual((erg["neu"], erg["unveraendert"]), (0, 1))
+        e.ek, e.bestand = D("20"), 7
+        e.save()
+        erg, _ = self.senden(client)
+        self.assertEqual(erg["aktualisiert"], 1)
+        self.assertEqual(client.gesendet[-1]["stock"], 7)
+        self.assertEqual(client.gesendet[-1]["price"][0]["net"], 24.0)
+
+    def test_unter_mindestbestand_wird_abgeschaltet_und_kommt_wieder(self):
+        e = self.p("1", "M1")
+        _, client = self.senden()
+        e.bestand = 2
+        e.save()
+        erg, _ = self.senden(client)
+        self.assertEqual(erg["deaktiviert"], 1)
+        self.assertEqual(client.gesendet[-1], {"id": KatalogArtikel.objects.get().produkt_id, "active": False})
+        e.bestand = 9
+        e.save()
+        erg, _ = self.senden(client)
+        self.assertEqual(erg["aktualisiert"], 1)
+        self.assertTrue(client.gesendet[-1]["active"])
+        self.assertTrue(KatalogArtikel.objects.get().im_shop_aktiv)
+
+    def test_schutz_vor_massenabschaltung(self):
+        for i in range(60):
+            self.p(str(i), f"M{i}")
+        _, client = self.senden()
+        self.assertEqual(KatalogArtikel.objects.filter(im_shop_aktiv=True).count(), 60)
+        Preislistenartikel.objects.update(bestand=0)  # z. B. kaputter Import
+        erg, _ = self.senden(client)
+        self.assertEqual(erg["deaktiviert"], 0)
+        self.assertTrue(erg["fehler"])
+        erg, _ = self.senden(client, alle=True)
+        self.assertEqual(erg["deaktiviert"], 60)
+
+    def test_nummern_mit_trennzeichen_bleiben_draussen(self):
+        self.p("1", "M1|X")
+        self.assertEqual(katalog.gewuenscht(self.shop), {})
+
+    def test_shopfehler_beim_anlegen_wird_beim_naechsten_lauf_nachgeholt(self):
+        self.p("1", "M1")
+        client = KatalogClient(self.shop)
+        with mock.patch.object(KatalogClient, "produkte_aktualisieren", side_effect=services.ShopFehler("Shop antwortet mit 500")):
+            erg, _ = self.senden(client)
+        self.assertEqual(erg["neu"], 0)
+        self.assertEqual(len(erg["fehler"]), 1)
+        erg, _ = self.senden(client)  # im Shop nicht vorhanden: neu angelegt
+        self.assertEqual(erg["neu"], 1)
+        self.assertEqual(KatalogArtikel.objects.count(), 1)
+
+    def test_bestellte_zeile_ohne_bestand_wenn_lieferant_sie_streicht(self):
+        from apps.stammdaten.models import Kunde
+        from apps.verkauf.models import Beleg, Belegart, Position
+        e = self.p("1", "M1", bestand=20)
+        kunde = Kunde.objects.create(nummer="K1", name1="Max")
+        beleg = Beleg.objects.create(mandant=self.m, art=Belegart.AUFTRAG, kunde=kunde)
+        Position.objects.create(beleg=beleg, typ="P", preisliste_artikel=e, bezeichnung="Maus", menge=1, einzelpreis=D("12"), steuer_prozent=D("19"))
+        preislisten.entfernen(self.lf, [e.bestellnummer], [e.pk])
+        e.refresh_from_db()  # bleibt für die Bestellung, gilt aber nicht mehr als lieferbar
+        self.assertEqual(e.bestand, 0)
+        self.assertEqual(katalog.gewuenscht(self.shop), {})
+
+    def test_nummer_im_shop_fremd_belegt(self):
+        self.p("1", "M1")
+        erg, client = self.senden(KatalogClient(self.shop, produkte={"M1": "fremd"}))
+        self.assertEqual((erg["neu"], erg["belegt"]), (0, 1))
+        self.assertFalse(KatalogArtikel.objects.exists())
+
+    def test_eintrag_aus_preisliste_entfernt(self):
+        e = self.p("1", "M1")
+        _, client = self.senden()
+        preislisten.entfernen(self.lf, [e.bestellnummer], [e.pk])  # ohne Fehler trotz Verweis
+        self.assertIsNone(KatalogArtikel.objects.get().preislistenartikel)
+        erg, _ = self.senden(client)
+        self.assertEqual(erg["deaktiviert"], 1)
+
+
+class BestellimportTest(Basis):
+    def test_katalogartikel_kommt_als_p_position(self):
+        e = self.p("API-1", "M1")
+        KatalogArtikel.objects.create(shop=self.shop, nummer="M1", preislistenartikel=e, regel=self.regel, produkt_id="x")
+        sb = services.bestellung_importieren(self.shop, bestellung(produkt="M1"))
+        pos = sb.beleg.positionen.get(einzelpreis__gt=0)
+        self.assertEqual((pos.typ, pos.preisliste_artikel, pos.artikel), ("P", e, None))
+        self.assertIn("Katalogartikel M1: bei API bestellen", sb.hinweis)
+
+    def test_schon_eingegangen_wird_eigener_artikel(self):
+        a = Artikel.objects.create(nummer="555", bezeichnung="Maus", steuersatz=self.st)
+        e = self.p("API-1", "M1", artikel=a)
+        KatalogArtikel.objects.create(shop=self.shop, nummer="M1", preislistenartikel=e, regel=self.regel, produkt_id="x")
+        sb = services.bestellung_importieren(self.shop, bestellung(produkt="M1"))
+        pos = sb.beleg.positionen.get(einzelpreis__gt=0)
+        self.assertEqual((pos.typ, pos.artikel), ("A", a))
+
+
+class IcecatTest(Basis):
+    def test_auswerten(self):
+        werte = icecat.auswerten(ICECAT_ANTWORT)
+        self.assertEqual(werte["titel"], "Lenovo Maus USB")
+        self.assertEqual(werte["bilder"], ["https://images.icecat.biz/img/a.jpg", "https://images.icecat.biz/img/c.jpg"])
+        self.assertNotIn("script", werte["beschreibung"])
+        self.assertIn("<strong>Technische Daten</strong>", werte["beschreibung"])
+        self.assertIn("1600 &lt;x&gt;", werte["beschreibung"])
+        self.assertEqual(icecat.auswerten({}), {"titel": "", "beschreibung": "", "bilder": []})
+
+    def test_merkt_sich_antworten(self):
+        e = self.p("1", "M1")
+        fake = mit_icecat()
+        with fake:
+            icecat.produktdaten(e)
+            icecat.produktdaten(e)
+            self.assertEqual(fake.abfrage.call_count, 1)
+        fake = mit_icecat(None)
+        with fake:
+            Produktdaten.objects.all().delete()
+            icecat.produktdaten(e)  # Hersteller + Nummer, dann ohne EAN keine zweite Frage
+            icecat.produktdaten(e)
+            self.assertEqual(fake.abfrage.call_count, 1)
+            Produktdaten.objects.update(abgerufen_am=timezone.now() - timedelta(days=31))
+            icecat.produktdaten(e)  # „nicht gefunden“ wird nach 30 Tagen erneut gefragt
+            self.assertEqual(fake.abfrage.call_count, 2)
+
+    def test_ean_als_ersatz(self):
+        e = self.p("1", "M1", ean="4711000000001")
+        with mock.patch.object(icecat, "_abfrage", side_effect=[None, ICECAT_ANTWORT]) as abfrage:
+            self.assertTrue(icecat.produktdaten(e).gefunden)
+        self.assertEqual(abfrage.call_args_list[1].args[0], {"GTIN": "4711000000001"})
+
+    def test_bilder_nur_von_icecat(self):
+        with self.assertRaises(icecat.IcecatFehler):
+            icecat.bild_laden("https://example.test/a.jpg")
+        with self.assertRaises(icecat.IcecatFehler):
+            icecat.bild_laden("http://images.icecat.biz/a.jpg")
+
+    def test_unlesbare_antwort_bricht_nicht_ab(self):
+        e = self.p("1", "M1")
+        with mock.patch.object(icecat, "_abfrage", return_value={"data": {"GeneralInfo": "kaputt", "Gallery": ["x"]}}):
+            daten = icecat.produktdaten(e)
+        self.assertFalse(daten.gefunden)
+        self.assertEqual(daten.meldung, "Antwort von Icecat nicht lesbar")
+
+    def test_weiterleitung_nur_zu_icecat(self):
+        handler = icecat._NurIcecat()
+        with self.assertRaises(icecat.IcecatFehler):
+            handler.redirect_request(mock.Mock(), None, 302, "", {}, "http://127.0.0.1/geheim")
+        with self.assertRaises(icecat.IcecatFehler):
+            handler.redirect_request(mock.Mock(), None, 302, "", {}, "https://boese.example/icecat.biz.jpg")
+
+    def test_icecat_nicht_erreichbar(self):
+        self.p("1", "M1")
+        client = KatalogClient(self.shop)
+        with mock.patch.object(icecat, "_abfrage", side_effect=icecat.IcecatFehler("Icecat nicht erreichbar")):
+            erg = katalog.katalog_abgleichen(self.shop, client)
+        self.assertEqual((erg["neu"], erg["ohne_bild"]), (0, 1))
+        self.assertIn("Icecat nicht erreichbar", erg["fehler"])
+        self.assertFalse(Produktdaten.objects.exists())  # nichts gemerkt, der nächste Lauf fragt erneut
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class KatalogSeiteTest(Basis):
+    def test_seite_und_knopf(self):
+        self.p("1", "M1")
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = self.m.pk
+        s.save()
+        r = self.client.get(reverse("shop:katalog", args=[self.shop.pk]))
+        self.assertContains(r, "Katalog senden")
+        self.assertEqual(r.context["zeilen"][0]["treffer"], 1)
+        with mock.patch("apps.shop.katalog.ShopwareClient", lambda s: KatalogClient(s)), mit_icecat():
+            r = self.client.post(reverse("shop:katalog", args=[self.shop.pk]), follow=True)
+        self.assertContains(r, "Katalog: 1 neu")
+
+    def test_takt(self):
+        self.assertFalse(katalog.katalog_faellig(self.shop))  # nur per Knopf
+        self.shop.katalog_takt = 60
+        self.assertTrue(katalog.katalog_faellig(self.shop))
+        self.shop.letzter_katalogabgleich = timezone.now()
+        self.assertFalse(katalog.katalog_faellig(self.shop))
