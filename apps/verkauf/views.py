@@ -1157,6 +1157,18 @@ def beleg_proforma_storno(request, beleg_id):
 
 
 @mit_mandant
+@require_POST
+@sperr_schutz
+def beleg_zurueck_in_bestellung(request, beleg_id):
+    """Lieferschein ohne Lagerbuchung und Rechnung zurück in seine Bestellung (Variante A, Entscheidung 04.12.2026)."""
+    beleg = beleg_holen(request, beleg_id)
+    nummer = beleg.nummer
+    ab = beleg.zurueck_in_bestellung()
+    messages.success(request, f"Lieferschein {nummer} ist zurück in der Bestellung {ab.nummer} – jetzt korrigieren und neu übergeben.")
+    return redirect("verkauf:beleg", beleg_id=ab.pk)
+
+
+@mit_mandant
 @xframe_options_sameorigin
 def beleg_lieferschein_pdf(request, beleg_id):
     """Lieferschein zur Rechnung drucken (ohne Preise); es entsteht kein Beleg und keine Lagerbuchung."""
