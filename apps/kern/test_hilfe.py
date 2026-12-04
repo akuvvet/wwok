@@ -60,6 +60,20 @@ class HilfeSucheTest(SimpleTestCase):
             ("Wie erstelle ich eine Mahnung", "mahnung"),
             ("gutschrift ohne rechnung", "freie_gutschrift"),
             ("skonto", "skonto"),
+            # Ergänzt 04.12.2026 (Wunsch des Nutzers)
+            ("Wie schreibt man eine Sammelbestellung?", "sammelbestellung"),
+            ("Wie wird ein Beleg zu einem anderen Mandanten oder Kunden kopiert?", "beleg_kopieren_zu"),
+            ("Angebot zu anderem Kunden kopieren", "beleg_kopieren_zu"),
+            ("Zahlungsavis", "zahlungsavis"),
+            ("Wareneingang falsch gebucht", "wareneingang_zuruecknehmen"),
+            ("Bild hochladen", "artikelbilder"),
+            ("Gruppenartikel anlegen", "gruppenartikel"),
+            ("Artikel exportieren", "artikel_export"),
+            ("Kontoauszug senden", "kontoauszug_senden"),
+            ("Kunden importieren", "kunden_import"),
+            ("Zahlsperre", "zahlsperre"),
+            ("Bezugnahme", "bezugnahme"),
+            ("Rechnung ändern", "rechnung_aendern"),
         ]:
             with self.subTest(text):
                 self.assertEqual(self.erster(text), kennung)
