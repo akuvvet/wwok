@@ -207,6 +207,42 @@ class BuchhaltungTest(TestCase):
         with self.assertRaises(ValueError):
             bank.zuordnen(teil, b)
 
+    def test_csv_verwendungszweckzeilen_statt_buchungstext(self):
+        from . import bank
+        a = self.rechnung()
+        csv_text = (
+            "Buchungstag;Buchungstext;Name Zahlungsbeteiligter;IBAN Zahlungsbeteiligter;Verwendungszweckzeile 1;"
+            "Verwendungszweckzeile 2;Betrag\n"
+            f"24.10.2026;SEPA-CT HABEN EINZELBUCHUNG;Kunde GmbH;DE02;Rechnung {a.nummer};Kd 4711;119,00\n"
+            "24.10.2026;SEPA-CT HABEN EINZELBUCHUNG;Ohne Zweck;DE03;;;20,00\n")
+        u = bank.lese_csv(csv_text.encode("cp1252"))
+        self.assertEqual(u[0]["zweck"], f"Rechnung {a.nummer} Kd 4711")
+        self.assertEqual(u[1]["zweck"], "SEPA-CT HABEN EINZELBUCHUNG")  # ohne Verwendungszweck bleibt der Buchungstext
+        erg = bank.importiere(self.m, "auszug.csv", csv_text.encode("cp1252"))
+        self.assertEqual((erg["neu"], erg["automatisch"]), (2, 1))
+        self.assertEqual(services.offen(a), Decimal("0.00"))
+
+    def test_csv_erneuter_import_ergaenzt_zweck_ohne_dubletten(self):
+        """Bis 0.61.11 stand bei „Verwendungszweckzeile 1“ nur der Buchungstext im Zweck; erneuter Import korrigiert offene Zeilen."""
+        from . import bank
+        a = self.rechnung()
+        csv_text = (
+            "Buchungstag;Buchungstext;Name Zahlungsbeteiligter;IBAN Zahlungsbeteiligter;Verwendungszweckzeile 1;Betrag\n"
+            f"24.10.2026;SEPA-CT HABEN EINZELBUCHUNG;Kunde GmbH;DE02;{a.nummer};119,00\n"
+            "24.10.2026;SEPA-CT HABEN EINZELBUCHUNG;Kunde GmbH;DE02;ohne Bezug;5,00\n")
+        for u in bank.lese_csv(csv_text.encode()):  # Altbestand wie früher eingelesen
+            Bankumsatz.objects.create(mandant=self.m, buchungsdatum=u["datum"], betrag=u["betrag"], name=u["name"],
+                                      iban=u["iban"], zweck=u["zweck_bisher"],
+                                      pruefsumme=bank.pruefsumme(self.m, {**u, "zweck": u["zweck_bisher"]}))
+        Bankumsatz.objects.filter(betrag=Decimal("5.00")).update(status=Bankumsatz.IGNORIERT)
+        erg = bank.importiere(self.m, "auszug.csv", csv_text.encode())
+        self.assertEqual((erg["neu"], erg["doppelt"], erg["ergaenzt"], erg["automatisch"]), (0, 2, 1, 1))
+        self.assertEqual(Bankumsatz.objects.count(), 2)
+        self.assertEqual(Bankumsatz.objects.get(betrag=Decimal("119.00")).zweck, a.nummer)
+        self.assertEqual(Bankumsatz.objects.get(betrag=Decimal("5.00")).zweck, "SEPA-CT HABEN EINZELBUCHUNG")  # erledigte bleiben
+        self.assertEqual(services.offen(a), Decimal("0.00"))
+        self.assertEqual(bank.importiere(self.m, "auszug.csv", csv_text.encode())["doppelt"], 2)
+
     def test_camt_import(self):
         from . import bank
         a = self.rechnung()
