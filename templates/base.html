@@ -93,6 +93,12 @@
   .mraster.preisraster { grid-template-columns:repeat(3,minmax(0,1fr)); }  /* EK + Häkchen | VK1–VK3 | Aufschlag VK1–VK3 */
   .preisraster .mfeld:has([name=vk1]), .preisraster .mfeld:has([name=aufschlag_vk1]) { grid-column-start:1; }
   @media (max-width:600px) { .mraster.preisraster { grid-template-columns:1fr; } }
+  /* Bezeichnung und Erweiterte Bezeichnung: je 4 Spalten breit, untereinander (Wunsch des Nutzers 04.12.2026);
+     hat das Raster weniger als 4 Spalten (kleines Fenster), nehmen sie die ganze Zeile */
+  .mraster > .mfeld:has(> [name=bezeichnung]), .mraster > .mfeld:has(> [name=bezeichnung_erweitert]) { grid-column:1 / -1; }
+  @media (min-width:900px) {
+    .mraster > .mfeld:has(> [name=bezeichnung]), .mraster > .mfeld:has(> [name=bezeichnung_erweitert]) { grid-column:1 / span 4; }
+  }
   .fix-kopf { display:flex; justify-content:space-between; align-items:center; gap:8px; }
   .fix-wahl { display:flex; align-items:center; gap:4px; font-size:12px; cursor:pointer; }
   .fix-wahl input { margin:0; }
