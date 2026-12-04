@@ -114,15 +114,19 @@ def uebersicht(request):
         sort = schluessel = ""
     absteigend = sort.startswith("-")
     artikel = artikel.select_related("steuersatz", "kategorie__eltern__eltern")
+    if ausgabe in ANSICHT_AUSGABEN:  # die Tabelle, wie sie zu sehen ist: alle gefilterten Zeilen (Wunsch des Nutzers 04.12.2026)
+        if schluessel in ("", "nummer", "bezeichnung"):
+            alle = _uebersicht_zeilen(request.mandant, list(artikel.order_by(("-" if absteigend else "") + (schluessel or "nummer"), "nummer")),
+                                      summen, reparatur)
+        else:
+            alle = _sortieren(_uebersicht_zeilen(request.mandant, list(artikel.order_by("nummer")), summen, reparatur), schluessel, absteigend)
+        return _ansicht_export(request, ausgabe, alle)
     if schluessel in ("", "nummer", "bezeichnung"):
         feld = schluessel or "nummer"
         seite, parameter = blaettern(request, artikel.prefetch_related("bilder").order_by(("-" if absteigend else "") + feld, "nummer"))
         zeilen = _uebersicht_zeilen(request.mandant, list(seite.object_list), summen, reparatur)
     else:
-        zeilen = _uebersicht_zeilen(request.mandant, list(artikel.order_by("nummer")), summen, reparatur)
-        leer = [z for z in zeilen if LISTE_SORTIERUNG[schluessel](z) is None]  # ohne Wert immer ans Ende
-        zeilen = sorted((z for z in zeilen if LISTE_SORTIERUNG[schluessel](z) is not None), key=LISTE_SORTIERUNG[schluessel],
-                        reverse=absteigend) + leer
+        zeilen = _sortieren(_uebersicht_zeilen(request.mandant, list(artikel.order_by("nummer")), summen, reparatur), schluessel, absteigend)
         seite, parameter = blaettern(request, zeilen)
         zeilen = list(seite.object_list)
         from django.db.models import prefetch_related_objects
@@ -140,7 +144,8 @@ def uebersicht(request):
         if ek is not None:
             lagerwert += summen[pk] * ek
     return render(request, "lager/uebersicht.html", {
-        "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter, "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
+        "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter,
+        "ansicht_parameter": export_parameter + (("&" if export_parameter else "") + "sort=" + sort if sort else ""), "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
         "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf,
         "dubletten": dubletten_anzahl()})
 
@@ -148,6 +153,7 @@ def uebersicht(request):
 ONLINE_REIHENFOLGE = {"nein": 0, "verdeckt": 1, "ja": 2}
 LISTE_SORTIERUNG = {
     "nummer": lambda z: z["artikel"].nummer, "bezeichnung": lambda z: z["artikel"].bezeichnung.lower(),
+    "herst": lambda z: (z["artikel"].herstellernummer or "").strip().lower() or None,
     "online": lambda z: ONLINE_REIHENFOLGE[z["online"][0]], "vk": lambda z: z["vk"], "lager": lambda z: z["bestand"],
     "res": lambda z: z["reserviert"], "frei": lambda z: z["verfuegbar"], "rep": lambda z: z["reparatur"], "ek": lambda z: z["ek"],
     "update": lambda z: z["update"],
@@ -186,6 +192,36 @@ def _uebersicht_zeilen(mandant, artikel_liste, summen, reparatur):
         zeilen.append({"artikel": a, "online": online, "vk": stufenpreis(a, stufe, vorgabe, ek if a.typ == "A" else LADEN_EK), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
                        "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in stand), "update": ek_stand(a, stand)})
     return zeilen
+
+
+def _sortieren(zeilen, schluessel, absteigend):
+    """Nach einer errechneten Spalte sortieren; Zeilen ohne Wert stehen immer am Ende."""
+    leer = [z for z in zeilen if LISTE_SORTIERUNG[schluessel](z) is None]
+    return sorted((z for z in zeilen if LISTE_SORTIERUNG[schluessel](z) is not None), key=LISTE_SORTIERUNG[schluessel],
+                  reverse=absteigend) + leer
+
+
+ANSICHT_AUSGABEN = ("ansicht_xlsx", "ansicht_csv", "ansicht_text")
+
+
+def _ansicht_export(request, ausgabe, zeilen):
+    from django.http import HttpResponse
+
+    from .ansicht_export import csv_ansicht, text_ansicht, xlsx_ansicht
+    stufe = request.mandant.standard_vk
+    if ausgabe == "ansicht_text":  # „Tabelle kopieren“ holt den Text und legt ihn in die Zwischenablage
+        antwort = HttpResponse(text_ansicht(zeilen, stufe), content_type="text/plain; charset=utf-8")
+        antwort["Cache-Control"] = "no-store"
+        return antwort
+    name = f"artikel-bestand-{request.mandant.kurzname}-{timezone.localdate():%Y-%m-%d}".lower()
+    if ausgabe == "ansicht_csv":
+        antwort = HttpResponse(csv_ansicht(zeilen, stufe), content_type="text/csv; charset=utf-8")
+        endung = "csv"
+    else:
+        antwort = HttpResponse(xlsx_ansicht(zeilen, stufe), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        endung = "xlsx"
+    antwort["Content-Disposition"] = f'attachment; filename="{name}.{endung}"'
+    return antwort
 
 
 def _artikel_export(request, ausgabe, artikel, summen):
