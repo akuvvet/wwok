@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 
-from apps.shop import services
-from apps.shop.models import Shop
+from apps.shop import katalog, services
+from apps.shop.models import Shop, SyncProtokoll
 from apps.shop.shopware import ShopFehler
 
 
@@ -25,5 +25,10 @@ class Command(BaseCommand):
                     self.stdout.write(f"{shop}: {e['gesendet']} Artikel gesendet")
                     if services.artikeldaten_faellig(shop):
                         self.stdout.write(f"{shop}: {services.artikeldaten_meldung(services.artikeldaten_senden(shop))}")
+                    if katalog.katalog_faellig(shop):
+                        self.stdout.write(f"{shop}: {katalog.katalog_meldung(katalog.katalog_abgleichen(shop))}")
             except ShopFehler as fehler:
                 self.stderr.write(f"{shop}: {fehler}")
+            except Exception as fehler:  # ein Fehler in einem Shop hält die anderen nicht auf
+                SyncProtokoll.objects.create(shop=shop, art="fehler", erfolgreich=False, meldung=f"Abbruch: {fehler!r}"[:500])
+                self.stderr.write(f"{shop}: Abbruch: {fehler!r}")

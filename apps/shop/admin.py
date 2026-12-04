@@ -2,7 +2,14 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .models import Shop, ShopBestellung, SyncProtokoll
+from .models import KatalogArtikel, KatalogRegel, Produktdaten, Shop, ShopBestellung, SyncProtokoll
+
+
+class KatalogRegelInline(admin.StackedInline):
+    model = KatalogRegel
+    extra = 0
+    fields = [("name", "aktiv"), "lieferant", "lieferanten_kategorien", "hersteller", "ausschluss", ("mindestbestand", "ek_min", "ek_max"),
+              ("aufschlag", "mindest_rohertrag"), "kategorie", "lieferzeit_id", "nur_mit_bild"]
 
 
 @admin.register(Shop)
@@ -10,11 +17,13 @@ class ShopAdmin(admin.ModelAdmin):
     list_display = ["name", "mandant", "url", "aktiv", "letzter_bestellimport", "letzter_abgleich"]
     list_filter = ["mandant", "aktiv"]
     readonly_fields = ["geheimnis", "senden"]
+    inlines = [KatalogRegelInline]
     fieldsets = [
         ("Shop", {"fields": ["name", "mandant", "url", "aktiv"]}),
         ("Zugang", {"fields": ["client_id", "geheimnis"]}),
         ("Abgleich", {"fields": ["bestand_puffer", "preisstufe", "preisstufe_kunden", "regel_kunden_id", "artikeldaten_takt", "verkaufskanal_id", "senden"]}),
         ("Bestellungen", {"fields": ["standard_zahlungsbedingung", "zahlungszuordnung"]}),
+        ("Katalogartikel aus Preislisten", {"fields": ["katalog_takt"]}),
     ]
 
     @admin.display(description="Secret Access Key")
@@ -47,3 +56,22 @@ class ShopBestellungAdmin(NurLesen):
 class SyncProtokollAdmin(NurLesen):
     list_display = ["zeitpunkt", "shop", "art", "erfolgreich", "meldung"]
     list_filter = ["shop", "art", "erfolgreich"]
+
+
+@admin.register(KatalogArtikel)
+class KatalogArtikelAdmin(NurLesen):
+    list_display = ["nummer", "shop", "regel", "preislistenartikel", "gemeldeter_bestand", "gemeldeter_preis", "im_shop_aktiv", "gesendet_am"]
+    list_filter = ["shop", "im_shop_aktiv", "regel"]
+    search_fields = ["nummer"]
+
+
+@admin.register(Produktdaten)
+class ProduktdatenAdmin(admin.ModelAdmin):
+    """Löschen erlaubt: Der nächste Katalogabgleich fragt Icecat dann erneut."""
+    list_display = ["schluessel", "gefunden", "titel", "abgerufen_am", "meldung"]
+    list_filter = ["gefunden"]
+    search_fields = ["schluessel", "titel"]
+    readonly_fields = ["schluessel", "gefunden", "titel", "beschreibung", "bilder", "meldung", "abgerufen_am"]
+
+    def has_add_permission(self, request):
+        return False

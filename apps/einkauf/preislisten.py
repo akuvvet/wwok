@@ -353,6 +353,7 @@ def entfernen(lieferant, bestellnummern: list, ids: list) -> int:
     Zeilen, die noch als Preislistenartikel (P) in einer laufenden Lieferantenbestellung oder Kundenbestellung stehen, bleiben:
     ohne den Verweis ließe sich die Ware im Wareneingang nicht mehr gegen die Bestellung buchen. Sie fallen beim nächsten
     Import weg, sobald die Bestellung geliefert oder storniert ist."""
+    from apps.shop.models import KatalogArtikel
     from apps.verkauf.models import Belegart, Position
     gebraucht = set()
     for i in range(0, len(ids), 1000):
@@ -364,13 +365,15 @@ def entfernen(lieferant, bestellnummern: list, ids: list) -> int:
         gebraucht.update(Position.objects.filter(
             preisliste_artikel_id__in=block, artikel__isnull=True, beleg__art=Belegart.AUFTRAG,
         ).values_list("preisliste_artikel_id", flat=True))
-    if gebraucht:
+    if gebraucht:  # bleiben nur für die Bestellung stehen: ohne Bestand, damit sie nirgends mehr als lieferbar gelten (Katalog im Shop)
+        Preislistenartikel.objects.filter(pk__in=gebraucht).exclude(bestand=0).update(bestand=0)
         paare = [(bn, pk) for bn, pk in zip(bestellnummern, ids) if pk not in gebraucht]
         bestellnummern, ids = [bn for bn, _ in paare], [pk for _, pk in paare]
     for i in range(0, len(ids), 1000):
         block = ids[i:i + 1000]
         Position.objects.filter(preisliste_artikel_id__in=block).update(preisliste_artikel=None)
         BestellPosition.objects.filter(preisliste_artikel_id__in=block).update(preisliste_artikel=None)
+        KatalogArtikel.objects.filter(preislistenartikel_id__in=block).update(preislistenartikel=None)  # der Katalogabgleich schaltet ihn ab
         ArtikelLieferant.objects.filter(lieferant=lieferant, bestellnummer__in=bestellnummern[i:i + 1000])._raw_delete(using="default")
         Preislistenartikel.objects.filter(pk__in=block)._raw_delete(using="default")
     return len(ids)

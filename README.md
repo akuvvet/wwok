@@ -517,6 +517,7 @@ Grundwerte stehen in `.env.example`. Zusätzlich liest das Programm Geheimnisse 
 | `SMTP_PASSWORD_<MANDANT>` | Nur noch Rückfall: Passwort des Mail-Postfachs je Mandant (z. B. `SMTP_PASSWORD_OKAY`), wenn in der Verwaltung keines hinterlegt ist |
 | `PREISLISTE_PW_<ID>` | Passwort für den Abruf einer Lieferanten-Preisliste (`<ID>` = Nummer des Importprofils, z. B. `PREISLISTE_PW_1`) |
 | `SHOP_SECRET_<ID>` | Zugangsschlüssel der Shopware-API je Shop |
+| `ICECAT_BENUTZER` | Benutzername bei Open Icecat (kostenlos) für Bilder und Texte der Katalogartikel; ohne Eintrag gilt der öffentliche Zugang `openIcecat-live` (weniger Marken) |
 
 Beim Prüfen der `.env` nur die **Variablennamen** anzeigen (`cut -d= -f1`), nie die Werte.
 
@@ -963,6 +964,7 @@ Der Befehl `preislisten_abrufen` übernimmt danach auch den günstigsten Liefera
 - [x] Bankimport: Verwendungszweckzeilen (04.12.2026, 0.61.12): CSV-Spalten „Verwendungszweckzeile 1/2 …“ bzw. „Verwendungszweck 1/2 …“ werden gelesen und zusammengefügt; der Buchungstext („SEPA-CT HABEN EINZELBUCHUNG“) dient nur noch als Ersatz, wenn kein Verwendungszweck da ist. Erneuter Import derselben Datei legt keine Dubletten an, ergänzt bei offenen Umsätzen den echten Zweck und ordnet sie automatisch zu.
 - [x] Artikel & Bestand: Herstellernummer und Ansicht kopieren/exportieren (04.12.2026, 0.61.13): neue Spalte „Herst.-Nr.“ zwischen Bezeichnung und Onl. (Text, Klick kopiert die Nummer, sortierbar, leere zuletzt); „Ansicht: Tabelle kopieren / Excel / CSV“ liefert die ganze gefilterte Liste in der gewählten Sortierung mit denselben Spalten wie die Tabelle (Kopieren: Tabulator-getrennt zum Einfügen in Excel); der bisherige Export heißt „Für Import: Excel / CSV“
 - [x] Artikelmaske: Bezeichnung und Erweiterte Bezeichnung breiter (04.12.2026, 0.61.15): beide Felder je 4 Spalten breit und untereinander (kleines Fenster: ganze Zeile)
+- [x] Katalogartikel im Shop (04.12.2026, 0.61.16): Preislistenartikel (Typ P) stehen im Shop, ohne vorher einen eigenen Artikel anzulegen. Katalogregeln je Shop (Verwaltung → Shops, unten): Lieferant, Kategorien und Hersteller laut Preisliste, Ausschluss-Stichwörter, Mindestbestand beim Lieferanten (Vorgabe 5), EK-Spanne, Aufschlag und Mindest-Rohertrag, Kategorie im Shop, Lieferzeit, „nur mit Bild“. Produktnummer im Shop = Herstellernummer; bei mehreren Lieferanten gilt der günstigste EK; ein eigener Online-Artikel mit derselben Herstellernummer geht vor. Preis = EK + Aufschlag (,99-Rundung wie Globale Aufschläge), Bestand = Lieferantenbestand, nur so viel bestellbar. Bilder und Texte aus Icecat (Antwort gemerkt, „nicht gefunden“ nach 30 Tagen neu gefragt; fremdes HTML wird zu Text). Fällt ein Artikel aus der Auswahl, wird er im Shop deaktiviert (Schutz: mehr als die Hälfte ab 50 Stück nur mit „alle“). Shop-Seite → „Katalogartikel“: Treffer je Regel, Knopf „Katalog senden“; Takt unter Verwaltung → Shops (Vorgabe nur per Knopf). Eine Shop-Bestellung darauf wird P-Position in der Kundenbestellung (Hinweis „bei … bestellen“); der eigene Artikel entsteht wie immer im Wareneingang (Fachregel Typ P unverändert)
 - [x] Artikel & Bestand ohne Leistungen (04.12.2026, 0.61.14): Leistungsartikel (Typ L) erscheinen nicht mehr in „Artikel & Bestand“ (Liste, Suche, Export); Pflege in der Verwaltung unter „Leistungsartikel“. Inventur und Zählliste zeigen weiterhin nur Lagerartikel (Typ A).
 - [x] Kategorie-Auswahl lesbar (03.12.2026, 0.61.6): die Trefferliste der Kategorie-Suchfelder (Kategorie, Weitere Kategorien) ist breiter und bricht lange Pfade um statt sie mit „…“ abzuschneiden; der ganze Pfad steht zusätzlich als Tooltip
 - [x] Gruppenartikel: Komponenten-Reihenfolge (03.12.2026, 0.61.5): Komponenten stehen in der Reihenfolge, in der sie ausgewählt wurden; eine angeklickte Zeile markiert die Stelle, unter der die nächste Komponente eingefügt wird; mit ▲/▼ verschieben. Die Reihenfolge gilt auch für die Unterpositionen im Beleg und die Bestandteile im Shop
@@ -1027,6 +1029,7 @@ Der Befehl `preislisten_abrufen` übernimmt danach auch den günstigsten Liefera
 9. Bestehende Mailvorlagen auf dem Server auf alten Wortlaut prüfen (z. B. „Auftrag“ statt „Bestellung“)
 10. Umwandeln: Ein per Mail verschicktes Angebot lässt sich nach der Umwandlung nicht originalgetreu nachdrucken (kein PDF-Archiv). Klären, ob Art und Nummer am Versandnachweis gespeichert werden sollen
 11. Hilfe der Schnellbedienung (`apps/kern/hilfe.py`): Wege einmal von Hand in der Oberfläche gegenlesen (Knopfnamen, Reihenfolge) und im Browser prüfen (Tastatur, Screenreader); bei jeder Änderung an Menü, Belegmaske oder Fachregeln den betroffenen Eintrag anpassen
+12. Katalogartikel: erste Regeln für Stufe 1 anlegen (Peripherie, Netzteile, Gehäuse, Kühlung; Mindestbestand 5), Open-Icecat-Konto anlegen und `ICECAT_BENUTZER` in die .env; danach Stufe 2 (CPUs, Mainboards) und Stufe 3 (Grafikkarten 16 GB, RAM, SSD mit Mindestbestand 10 und häufigerem Preislistenabruf); später Aufrüst-Pakete als Gruppenartikel
 
 ## 17. Regeln für das Repository
 
@@ -1137,7 +1140,7 @@ sudo -u shopokaycomputer ../venv/bin/python manage.py <befehl> <datei>
 | `import_bestand` | Anfangsbestände je Mandant |
 | `preislisten_abrufen` | Lieferanten-Preislisten laut Profil abrufen und einlesen (Cron, stündlich) |
 | `p_artikel_zuruecksetzen` | alle Preislistenartikel eines Lieferanten löschen, danach neu einlesen |
-| `shop_sync` | Abgleich mit den Shopware-Shops (Cron, alle 10 Minuten) |
+| `shop_sync` | Abgleich mit den Shopware-Shops (Cron, alle 10 Minuten); sendet auch Artikeldaten und Katalogartikel, wenn ihr Takt fällig ist |
 | `belege_verwerfen` | verwirft nicht gespeicherte (vorläufige) Belege, deren Maske geschlossen wurde; ohne `--ausfuehren` nur Probelauf (Cron, jede Minute) |
 | `wiederkehrende_rechnungen` | legt zu allen fälligen wiederkehrenden Rechnungen eine Bestellung an (Cron, täglich) |
 | `rueckstand_umstellen` | stellt Bestellungen mit alten Teilübernahmen auf die offene Restmenge um; ohne `--ausfuehren` nur Probelauf (einmalig für Altdaten) |

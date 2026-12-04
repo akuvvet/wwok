@@ -42,6 +42,10 @@ class Shop(Zeitstempel):
         "Verkaufskanal-ID", max_length=64, blank=True,
         help_text="Nur nötig, wenn der Shop mehrere Verkaufskanäle hat: Dort werden neue Artikel sichtbar geschaltet.")
     letzter_artikelabgleich = models.DateTimeField(null=True, blank=True, editable=False)
+    katalog_takt = models.PositiveIntegerField(
+        "Katalogartikel automatisch senden", default=0, choices=[(0, "nur per Knopf"), (10, "alle 10 Minuten"), (60, "stündlich"), (1440, "täglich")],
+        help_text="Katalogartikel aus den Preislisten (Katalogregeln unten): neue anlegen, Bestand und Preis nachziehen, entfallene abschalten.")
+    letzter_katalogabgleich = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "Shop"
@@ -139,3 +143,106 @@ class SyncProtokoll(models.Model):
         verbose_name_plural = "Shop-Protokoll"
         ordering = ["-zeitpunkt"]
         indexes = [models.Index(fields=["shop", "-zeitpunkt"], name="syncprotokoll_shop_zeit")]
+
+
+def _zeilen(text: str) -> list:
+    """Eintrag je Zeile (oder durch ; getrennt), ohne Leerzeichen am Rand und ohne leere."""
+    return [t.strip() for t in re.split(r"[;\n]", text or "") if t.strip()]
+
+
+class KatalogRegel(Zeitstempel):
+    """Welche Preislistenartikel (Typ P) als Katalogartikel im Shop angeboten werden. Ein eigener Artikel entsteht erst,
+    wenn die Ware eingeht (Fachregel Typ P); bis dahin steht im Shop nur das Angebot aus der Preisliste."""
+
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="katalogregeln")
+    name = models.CharField("Name", max_length=100, help_text="z. B. „Peripherie Mäuse“")
+    aktiv = models.BooleanField("aktiv", default=True)
+    lieferant = models.ForeignKey("stammdaten.Lieferant", on_delete=models.PROTECT, related_name="katalogregeln")
+    lieferanten_kategorien = models.TextField(
+        "Kategorien des Lieferanten", blank=True,
+        help_text="Eine je Zeile; trifft, wenn die Kategorie in der Preisliste den Text enthält (z. B. „Maus“). Leer = alle.")
+    hersteller = models.TextField("Hersteller", blank=True, help_text="Eine je Zeile, genauer Name wie in der Preisliste. Leer = alle.")
+    ausschluss = models.TextField("Ausschluss-Stichwörter", blank=True,
+                                  help_text="Eine je Zeile; Artikel, deren Bezeichnung das Wort enthält, kommen nicht in den Shop (z. B. „8GB“, „B-Ware“).")
+    mindestbestand = models.PositiveIntegerField("Mindestbestand beim Lieferanten", default=5)
+    ek_min = models.DecimalField("EK ab (netto)", max_digits=12, decimal_places=2, null=True, blank=True)
+    ek_max = models.DecimalField("EK bis (netto)", max_digits=12, decimal_places=2, null=True, blank=True)
+    aufschlag = models.DecimalField("Aufschlag %", max_digits=6, decimal_places=2, help_text="auf den EK aus der Preisliste")
+    mindest_rohertrag = models.DecimalField(
+        "Mindest-Rohertrag € (netto)", max_digits=8, decimal_places=2, null=True, blank=True,
+        help_text="Leer = wie unter Globale Aufschläge. Die ,99-Rundung folgt ebenfalls den Globalen Aufschlägen.")
+    kategorie = models.ForeignKey("stammdaten.Kategorie", on_delete=models.PROTECT, related_name="katalogregeln",
+                                  verbose_name="Kategorie im Shop", help_text="Muss online sein.")
+    lieferzeit_id = models.CharField("Lieferzeit-ID im Shop", max_length=64, blank=True,
+                                     help_text="Shopware: Einstellungen → Lieferzeiten, ID aus der Adresse (z. B. für „2–4 Werktage“). Leer = Standard des Shops.")
+    nur_mit_bild = models.BooleanField("nur mit Bild", default=True, help_text="Ohne Bild aus Icecat nicht in den Shop stellen.")
+
+    class Meta:
+        verbose_name = "Katalogregel"
+        verbose_name_plural = "Katalogregeln"
+        ordering = ["shop", "name"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.ek_min is not None and self.ek_max is not None and self.ek_min > self.ek_max:
+            raise ValidationError({"ek_max": "„EK bis“ muss mindestens „EK ab“ sein."})
+        if self.aufschlag is not None and self.aufschlag < 0:
+            raise ValidationError({"aufschlag": "Der Aufschlag darf nicht negativ sein."})
+
+    @property
+    def kategorien_liste(self) -> list:
+        return _zeilen(self.lieferanten_kategorien)
+
+    @property
+    def hersteller_liste(self) -> list:
+        return _zeilen(self.hersteller)
+
+    @property
+    def ausschluss_liste(self) -> list:
+        return _zeilen(self.ausschluss)
+
+
+class KatalogArtikel(models.Model):
+    """Ein Katalogartikel im Shop: Produktnummer = Herstellernummer, dahinter der Preislistenartikel mit dem günstigsten EK."""
+
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="katalogartikel")
+    nummer = models.CharField("Produktnummer im Shop", max_length=100)
+    preislistenartikel = models.ForeignKey("stammdaten.Preislistenartikel", on_delete=models.SET_NULL, null=True, blank=True,
+                                           related_name="katalogartikel")
+    regel = models.ForeignKey(KatalogRegel, on_delete=models.SET_NULL, null=True, blank=True, related_name="katalogartikel")
+    produkt_id = models.CharField(max_length=64)
+    gemeldeter_bestand = models.IntegerField(null=True, blank=True)
+    gemeldeter_preis = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    im_shop_aktiv = models.BooleanField(default=True)
+    angelegt_am = models.DateTimeField(default=timezone.now)
+    gesendet_am = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Katalogartikel"
+        verbose_name_plural = "Katalogartikel"
+        ordering = ["shop", "nummer"]
+        constraints = [models.UniqueConstraint(fields=["shop", "nummer"], name="katalogartikel_eindeutig")]
+
+    def __str__(self):
+        return self.nummer
+
+
+class Produktdaten(models.Model):
+    """Bilder und Texte aus Icecat je Hersteller + Herstellernummer, damit nicht bei jedem Lauf neu gefragt wird."""
+
+    schluessel = models.CharField(max_length=260, unique=True, help_text="hersteller|herstellernummer in Kleinbuchstaben")
+    gefunden = models.BooleanField(default=False)
+    titel = models.CharField(max_length=255, blank=True)
+    beschreibung = models.TextField(blank=True, help_text="HTML, bereinigt")
+    bilder = models.JSONField(default=list, blank=True, help_text="Bildadressen, das erste ist das Hauptbild")
+    meldung = models.CharField(max_length=300, blank=True)
+    abgerufen_am = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "Produktdaten (Icecat)"
+        verbose_name_plural = "Produktdaten (Icecat)"
+
+    def __str__(self):
+        return self.schluessel
