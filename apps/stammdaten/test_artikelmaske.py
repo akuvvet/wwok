@@ -197,6 +197,12 @@ class ArtikelMaskeTest(TestCase):
             self.assertContains(r, 'data-minkante="800"')
             self.assertContains(r, "image/gif")
 
+    def test_maske_nimmt_80_prozent_des_fensters(self):
+        from django.template.loader import get_template
+        quelle = get_template("base.html").template.source
+        self.assertIn("width:min(96vw, max(940px, 80vw))", quelle)
+        self.assertIn("height:min(92vh, max(640px, 80vh))", quelle)
+
     def test_bild_loeschen_entfernt_auch_die_dateien(self):
         import os
         import tempfile

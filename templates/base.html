@@ -80,7 +80,7 @@
   .scroll { max-height:var(--scrollhoehe, 62vh); overflow:auto; border:1px solid var(--rand); border-radius:6px; }
   .scroll thead th { position:sticky; top:0; background:var(--karte); z-index:1; box-shadow:0 1px 0 var(--rand); }
   [hidden] { display:none !important; }
-  dialog.modal { border:1px solid var(--rand); border-radius:10px; padding:0; width:min(940px,96vw); height:min(640px,92vh); overflow:hidden; margin:auto; background:var(--karte); color:var(--text); }
+  dialog.modal { border:1px solid var(--rand); border-radius:10px; padding:0; width:min(96vw, max(940px, 80vw)); height:min(92vh, max(640px, 80vh));  /* 80 % des Fensters, kleine Bildschirme fast voll */ overflow:hidden; margin:auto; background:var(--karte); color:var(--text); }
   dialog.modal::backdrop { background:rgba(0,0,0,.5); }
   .modal-form { display:flex; flex-direction:column; height:100%; }
   .modal-kopf, .modal-form .tabs, .modal-fuss { flex:none; }
