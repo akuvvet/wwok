@@ -97,7 +97,9 @@ def uebersicht(request):
               .values("artikel").annotate(s=Sum("menge"))}
     reparatur = {s["artikel"]: s["s"] for s in Reparaturbewegung.objects.filter(mandant=request.mandant)
                  .values("artikel").annotate(s=Sum("menge"))}
-    basis = Artikel.objects.filter(nicht_aktiv=nicht_aktiv)
+    # Leistungen (Typ L) haben keinen Bestand und gehören nicht in diese Liste (Wunsch des Nutzers 04.12.2026); gepflegt
+    # werden sie in der Verwaltung unter „Leistungsartikel“
+    basis = Artikel.objects.filter(nicht_aktiv=nicht_aktiv).exclude(typ="L")
     artikel = nach_kategorie(suche(q, basis, request.mandant) if q else basis, kategorie)
     if nur_bestand:
         artikel = artikel.filter(pk__in=[a for a, s in (*summen.items(), *reparatur.items()) if s])
