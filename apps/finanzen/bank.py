@@ -81,13 +81,18 @@ def lese_csv(inhalt: bytes) -> list:
     i = {n: spalte(n) for n in SPALTEN}
     if i["datum"] is None or i["betrag"] is None:
         raise ImportFehler("Spalten für Datum und Betrag nicht erkannt.")
+    # Verwendungszweck kann auf mehrere Spalten verteilt sein („Verwendungszweckzeile 1“, „Verwendungszweck 2“ …): alle
+    # zusammenfügen; der Buchungstext („SEPA-CT HABEN EINZELBUCHUNG“) gilt nur, wenn es keinen Verwendungszweck gibt
+    zweckspalten = [k for k, n in enumerate(kopf) if n.startswith("verwendungszweck")]
     umsaetze = []
     for z in leser:
         if not z or len(z) <= max(v for v in i.values() if v is not None) or not z[i["betrag"]].strip():
             continue
         wert = lambda n: z[i[n]].strip() if i[n] is not None else ""
+        zweck = " ".join(z[k].strip() for k in zweckspalten if k < len(z) and z[k].strip())
         umsaetze.append({"datum": tag(z[i["datum"]]), "betrag": zahl(z[i["betrag"]]), "name": wert("name"),
-                         "iban": wert("iban").replace(" ", ""), "zweck": wert("zweck")})
+                         "iban": wert("iban").replace(" ", ""), "zweck": zweck or wert("zweck"),
+                         "zweck_bisher": wert("zweck")})  # so hat wwok bis 0.61.11 gelesen (Dublettenerkennung)
     return umsaetze
 
 
@@ -210,6 +215,21 @@ def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None) -> dict:
         if Bankumsatz.objects.filter(mandant=mandant, pruefsumme=summe).exists():
             ergebnis["doppelt"] += 1
             continue
+        bisher = u.get("zweck_bisher")
+        if bisher is not None and bisher != u["zweck"]:
+            # schon mit altem Zweck (Buchungstext) eingelesen: nicht doppelt anlegen, offene Zeile bekommt den echten Zweck
+            alt = pruefsumme(mandant, {**u, "zweck": bisher})
+            if nr:
+                alt = hashlib.sha256(f"{alt}|{nr}".encode()).hexdigest()
+            vorhanden = Bankumsatz.objects.filter(mandant=mandant, pruefsumme=alt).first()
+            if vorhanden:
+                ergebnis["doppelt"] += 1
+                if vorhanden.status == Bankumsatz.OFFEN:
+                    vorhanden.zweck, vorhanden.pruefsumme = u["zweck"][:500], summe
+                    vorhanden.save(update_fields=["zweck", "pruefsumme"])
+                    ergebnis["ergaenzt"] = ergebnis.get("ergaenzt", 0) + 1
+                    neu.append(vorhanden)
+                continue
         umsatz = Bankumsatz.objects.create(mandant=mandant, buchungsdatum=u["datum"], betrag=u["betrag"],
                                            name=u["name"][:150], iban=u["iban"][:34], zweck=u["zweck"][:500],
                                            referenz=u.get("referenz", "")[:200],

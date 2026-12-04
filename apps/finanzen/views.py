@@ -502,7 +502,9 @@ def bank(request):
             try:
                 erg = bankmodul.importiere(request.mandant, datei.name, datei.read(), request.user)
                 messages.success(request, f"{erg['gelesen']} Umsätze gelesen: {erg['neu']} neu, {erg['doppelt']} schon vorhanden, "
-                                          f"{erg['automatisch']} automatisch zugeordnet.")
+                                          f"{erg['automatisch']} automatisch zugeordnet."
+                                          + (f" Bei {erg['ergaenzt']} offenen Umsätzen wurde der Verwendungszweck ergänzt."
+                                             if erg.get("ergaenzt") else ""))
             except bankmodul.ImportFehler as fehler:
                 messages.error(request, f"Import fehlgeschlagen: {fehler}")
         return redirect("finanzen:bank")
