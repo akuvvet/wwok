@@ -96,3 +96,31 @@ class MasseImportTest(TestCase):
         preislisten.importieren(profil(self.lf), CSV.encode())
         neu = neuer_artikel_aus_preisliste(Preislistenartikel.objects.get(bestellnummer="TD-1"))
         self.assertEqual((neu.gewicht_kg, neu.laenge_cm, neu.breite_cm, neu.hoehe_cm), (D("0.450"), D("12.00"), D("6.50"), D("4.00")))
+
+
+class StammfelderNachtragenTest(TestCase):
+    """Kategorie, Herstellernummer und EAN werden auch bei vorhandenen Zeilen aus der Datei übernommen (Katalogregeln brauchen die Kategorie)."""
+
+    def setUp(self):
+        self.lf = Lieferant.objects.create(nummer="L2", name1="Kosatec GmbH", kurzname="KOSATEC")
+
+    def test_spaete_kategoriespalte_wird_nachgetragen(self):
+        csv = "Best.-Nr.;Herst.-Nr.;EAN;Bezeichnung;EK;kat2\nK1;;;Trackball;52,04;Mäuse\nK2;910-001826;5099206000000;M510;76,93;Mäuse\n"
+        p = profil(self.lf, sp_gewicht="", sp_laenge="", sp_breite="", sp_hoehe="", sp_hersteller="", sp_ean="")
+        preislisten.importieren(p, csv.encode())
+        self.assertEqual(Preislistenartikel.objects.get(bestellnummer="K1").kategorie, "")
+        p.sp_kategorie, p.sp_ean = "kat2", "EAN"
+        p.save()
+        prot = preislisten.importieren(p, csv.replace("K1;;", "K1;K72337EU;").encode())
+        self.assertEqual(prot.geaendert, 2)
+        k1, k2 = Preislistenartikel.objects.get(bestellnummer="K1"), Preislistenartikel.objects.get(bestellnummer="K2")
+        self.assertEqual((k1.kategorie, k1.herstellernummer), ("Mäuse", "K72337EU"))
+        self.assertEqual((k2.kategorie, k2.ean), ("Mäuse", "5099206000000"))
+        self.assertEqual(preislisten.importieren(p, csv.replace("K1;;", "K1;K72337EU;").encode()).geaendert, 0)
+
+    def test_leere_angabe_ueberschreibt_nichts(self):
+        p = profil(self.lf, sp_gewicht="", sp_laenge="", sp_breite="", sp_hoehe="", sp_hersteller="", sp_kategorie="kat2")
+        preislisten.importieren(p, "Best.-Nr.;Herst.-Nr.;Bezeichnung;EK;kat2\nK1;HN1;Maus;5,00;Mäuse\n".encode())
+        preislisten.importieren(p, "Best.-Nr.;Herst.-Nr.;Bezeichnung;EK;kat2\nK1;;Maus;6,00;\n".encode())
+        e = Preislistenartikel.objects.get(bestellnummer="K1")
+        self.assertEqual((e.kategorie, e.herstellernummer, e.ek), ("Mäuse", "HN1", D("6.0000")))
