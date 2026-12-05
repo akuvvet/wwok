@@ -422,10 +422,11 @@ def _importieren(profil, zeilen: list, dateiname: str, benutzer, inhalt: bytes =
 
     # Bestehende Preislistenzeilen: Bestellnummer -> Zeilenwerte (kompakt, ohne volle Modellobjekte)
     vorhanden = {}
-    for pk, bn, ek, bestand, lz, artikel_id, bez, hersteller, *masse in Preislistenartikel.objects.filter(lieferant=lieferant).values_list(
-            "id", "bestellnummer", "ek", "bestand", "lieferzeit_tage", "artikel_id", "bezeichnung", "hersteller", *MASS_ATTRIBUTE):
+    for pk, bn, ek, bestand, lz, artikel_id, bez, hersteller, kat, hnr_alt, ean_alt, *masse in Preislistenartikel.objects.filter(
+            lieferant=lieferant).values_list("id", "bestellnummer", "ek", "bestand", "lieferzeit_tage", "artikel_id", "bezeichnung",
+                                             "hersteller", "kategorie", "herstellernummer", "ean", *MASS_ATTRIBUTE):
         vorhanden[bn] = {"id": pk, "ek": ek, "bestand": bestand, "lz": lz, "artikel_id": artikel_id, "bez": bez, "hersteller": hersteller,
-                         "masse": dict(zip(MASS_ATTRIBUTE, masse))}
+                         "kat": kat, "hnr": hnr_alt, "ean": ean_alt, "masse": dict(zip(MASS_ATTRIBUTE, masse))}
     nach_hnr, nach_ean = {}, {}
     for artikel_id, hnr, ean, art_hersteller in Artikel.objects.order_by("pk").values_list("id", "herstellernummer", "ean", "hersteller__name"):
         if hnr:
@@ -458,7 +459,7 @@ def _importieren(profil, zeilen: list, dateiname: str, benutzer, inhalt: bytes =
         if geaenderte:
             Preislistenartikel.objects.bulk_update(
                 list(geaenderte.values()), ["ek", "bestand", "lieferzeit_tage", "artikel", "bezeichnung", "hersteller",
-                                            "preisliste", "aktualisiert_am", *MASS_ATTRIBUTE], batch_size=1000)
+                                            "kategorie", "herstellernummer", "ean", "preisliste", "aktualisiert_am", *MASS_ATTRIBUTE], batch_size=1000)
             geaenderte.clear()
         if al_neu:
             ArtikelLieferant.objects.bulk_create(al_neu, batch_size=500)
@@ -480,6 +481,7 @@ def _importieren(profil, zeilen: list, dateiname: str, benutzer, inhalt: bytes =
             lieferzeit = int(zahl(z["lieferzeit"], profil.dezimaltrennzeichen)) if z.get("lieferzeit") else None
             hnr, ean = z.get("herstellernummer", "").strip()[:100], z.get("ean", "").strip()[:14]
             bezeichnung, hersteller = z.get("bezeichnung", "").strip()[:255], z.get("hersteller", "").strip()[:150]
+            kategorie = z.get("kategorie", "").strip()[:150]
             masse = {}  # nur die Maße, die die Datei für diese Zeile wirklich liefert (Einheiten werden normalisiert)
             for feld, (attribut, *_rest) in MASSFELDER.items():
                 wert = mass(z.get(feld, ""), feld, profil.dezimaltrennzeichen)
@@ -504,12 +506,13 @@ def _importieren(profil, zeilen: list, dateiname: str, benutzer, inhalt: bytes =
                     raise ValueError("Zeile ohne Bezeichnung kann nicht übernommen werden.")
                 eintrag = Preislistenartikel(
                     lieferant=lieferant, bestellnummer=bestellnr, herstellernummer=hnr, ean=ean, bezeichnung=bezeichnung,
-                    hersteller=hersteller, kategorie=z.get("kategorie", "").strip()[:150], ek=ek, bestand=bestand,
+                    hersteller=hersteller, kategorie=kategorie, ek=ek, bestand=bestand,
                     lieferzeit_tage=lieferzeit, artikel_id=artikel_id, preisliste=profil.name[:150],
                     aktualisiert_am=jetzt, **masse)
                 neue[bestellnr] = eintrag
                 vorhanden[bestellnr] = {"id": None, "ek": ek, "bestand": bestand, "lz": lieferzeit, "artikel_id": artikel_id,
-                                        "bez": bezeichnung, "hersteller": hersteller, "objekt": eintrag,
+                                        "bez": bezeichnung, "hersteller": hersteller, "kat": kategorie, "hnr": hnr, "ean": ean,
+                                        "objekt": eintrag,
                                         "masse": {a: masse.get(a) for a in MASS_ATTRIBUTE}}
                 protokoll.neu += 1
             else:
@@ -517,25 +520,29 @@ def _importieren(profil, zeilen: list, dateiname: str, benutzer, inhalt: bytes =
                 neu_lz = lieferzeit if lieferzeit is not None else alt["lz"]
                 neu_bez = bezeichnung or alt["bez"]
                 neu_artikel = artikel_id if artikel_id is not None else alt["artikel_id"]
+                # Kategorie, Herstellernummer und EAN aus der Datei ersetzen die bisherigen; fehlt eine Angabe, bleibt der alte Wert
+                neu_kat, neu_hnr, neu_ean = kategorie or alt["kat"], hnr or alt["hnr"], ean or alt["ean"]
                 neu_masse = {**alt["masse"], **masse}  # Maße aus der Datei ersetzen die bisherigen; fehlt eine Angabe, bleibt der alte Wert
                 aenderung = (alt["ek"] != ek or alt["bestand"] != neu_bestand or alt["lz"] != neu_lz or alt["bez"] != neu_bez
                              or alt["hersteller"] != (hersteller or alt["hersteller"]) or alt["artikel_id"] != neu_artikel
-                             or alt["masse"] != neu_masse)
+                             or alt["masse"] != neu_masse
+                             or (alt["kat"], alt["hnr"], alt["ean"]) != (neu_kat, neu_hnr, neu_ean))
                 if aenderung:
                     objekt = alt.get("objekt")
                     if objekt is not None:  # doppelte Zeile in derselben Datei: noch nicht geschriebenen Eintrag anpassen
                         objekt.ek, objekt.bestand, objekt.lieferzeit_tage, objekt.bezeichnung = ek, neu_bestand, neu_lz, neu_bez
                         objekt.artikel_id = neu_artikel
+                        objekt.kategorie, objekt.herstellernummer, objekt.ean = neu_kat, neu_hnr, neu_ean
                         for feld, wert in neu_masse.items():
                             setattr(objekt, feld, wert)
                     else:
                         geaenderte[bestellnr] = Preislistenartikel(
                             id=alt["id"], lieferant=lieferant, bestellnummer=bestellnr, ek=ek, bestand=neu_bestand,
                             lieferzeit_tage=neu_lz, artikel_id=neu_artikel, bezeichnung=neu_bez,
-                            hersteller=hersteller or alt["hersteller"], preisliste=profil.name[:150], aktualisiert_am=jetzt,
-                            **neu_masse)
+                            hersteller=hersteller or alt["hersteller"], kategorie=neu_kat, herstellernummer=neu_hnr, ean=neu_ean,
+                            preisliste=profil.name[:150], aktualisiert_am=jetzt, **neu_masse)
                     alt.update(ek=ek, bestand=neu_bestand, lz=neu_lz, bez=neu_bez, artikel_id=neu_artikel,
-                               hersteller=hersteller or alt["hersteller"], masse=neu_masse)
+                               hersteller=hersteller or alt["hersteller"], kat=neu_kat, hnr=neu_hnr, ean=neu_ean, masse=neu_masse)
                     protokoll.geaendert += 1
                 else:
                     protokoll.unveraendert += 1
