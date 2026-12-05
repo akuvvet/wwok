@@ -333,3 +333,13 @@ class KatalogSeiteTest(Basis):
         self.assertTrue(katalog.katalog_faellig(self.shop))
         self.shop.letzter_katalogabgleich = timezone.now()
         self.assertFalse(katalog.katalog_faellig(self.shop))
+
+    def test_regel_lieferant_und_kategorie_als_suchfeld(self):
+        # Wunsch des Nutzers 05.12.2026: Lieferant und Kategorie im Shop zum Tippen und Suchen
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        r = self.client.get(reverse("admin:shop_shop_change", args=[self.shop.pk]))
+        self.assertContains(r, 'data-suchauswahl="lieferant" id="id_katalogregeln-0-lieferant"')
+        self.assertContains(r, 'data-suchauswahl="kategorie" aria-describedby="id_katalogregeln-0-kategorie_helptext"')
+        self.assertContains(r, 'data-suche="API"')  # Kurzname des Lieferanten durchsuchbar
+        self.assertContains(r, "window.wwokSuchauswahl = function")
+        self.assertContains(r, "formset:added")  # auch bei „Weitere Katalogregel hinzufügen“

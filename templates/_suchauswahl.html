@@ -145,6 +145,7 @@ Oben stehen die zuletzt gewählten Einträge (je Browser, localStorage). Für Ar
       return aus + (offen ? '</mark>' : '');
     }
     (wurzel || document).querySelectorAll('select[data-suchauswahl]:not([data-sa-bereit])').forEach(function (sel) {
+      if (sel.name.indexOf('__prefix__') >= 0) return;  // Vorlage für neue Inline-Zeilen der Verwaltung: erst die Kopie wird umgebaut (formset:added)
       sel.setAttribute('data-sa-bereit', '1');
       var schluessel = 'wwok_zuletzt_' + (sel.dataset.suchauswahl || sel.name);
       var mehrfach = sel.multiple;  // Mehrfachauswahl (z. B. weitere Kategorien): Kästchen mit × statt eines Feldwerts
@@ -307,4 +308,5 @@ Oben stehen die zuletzt gewählten Einträge (je Browser, localStorage). Für Ar
     });
   };
   document.addEventListener('DOMContentLoaded', function () { wwokSuchauswahl(document); });
+  document.addEventListener('formset:added', function (e) { wwokSuchauswahl(e.target); });  // Verwaltung: „Weitere … hinzufügen“
 </script>
