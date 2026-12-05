@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
@@ -5,8 +6,34 @@ from django.utils.html import format_html
 from .models import KatalogArtikel, KatalogRegel, Produktdaten, Shop, ShopBestellung, SyncProtokoll
 
 
+class KatalogRegelForm(forms.ModelForm):
+    """Lieferant und Kategorie im Shop als Suchfeld (Wunsch des Nutzers 05.12.2026), wie die Kategorie in der Artikelmaske."""
+
+    class Meta:
+        model = KatalogRegel
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from apps.stammdaten.forms import SuchAuswahl, kategorie_suchauswahl
+        from apps.stammdaten.models import Lieferant
+        kategorie_suchauswahl(self)
+        feld = self.fields.get("lieferant")
+        if feld is not None:
+            huelle = feld.widget if hasattr(feld.widget, "widget") else None  # „+“/Bearbeiten-Symbole der Verwaltung bleiben
+            alt = huelle.widget if huelle else feld.widget
+            neu = SuchAuswahl(attrs=alt.attrs, schluessel="lieferant",
+                              suche={pk: kurz for pk, kurz in Lieferant.objects.exclude(kurzname="").values_list("pk", "kurzname")})
+            neu.choices, neu.is_required = alt.choices, alt.is_required
+            if huelle:
+                huelle.widget = neu
+            else:
+                feld.widget = neu
+
+
 class KatalogRegelInline(admin.StackedInline):
     model = KatalogRegel
+    form = KatalogRegelForm
     extra = 0
     fields = [("name", "aktiv"), "lieferant", "lieferanten_kategorien", "hersteller", "ausschluss", ("mindestbestand", "ek_min", "ek_max"),
               ("aufschlag", "mindest_rohertrag"), "kategorie", "lieferzeit_id", "nur_mit_bild"]
