@@ -37,8 +37,8 @@ class OhneQuelleTest(TestCase):
         Lagerbewegung.objects.create(mandant=self.m, artikel=self.lager, art=Bewegungsart.ANFANGSBESTAND, menge=D("1"))
 
     def a(self, nr, hnr, **kw):
-        return Artikel.objects.create(nummer=nr, typ="A", bezeichnung=f"Artikel {nr}", herstellernummer=hnr, steuersatz=self.st,
-                                      online=kw.pop("online", True), **kw)
+        return Artikel.objects.create(nummer=nr, typ=kw.pop("typ", "A"), bezeichnung=f"Artikel {nr}", herstellernummer=hnr,
+                                      steuersatz=self.st, online=kw.pop("online", True), **kw)
 
     def importlauf(self, **kw):
         return Preislistenimport.objects.create(profil=self.profil, **kw)
@@ -50,7 +50,7 @@ class OhneQuelleTest(TestCase):
         self.importlauf()
         aus = io.StringIO()
         call_command("artikel_ohne_lieferant", stdout=aus)
-        self.assertIn("2 Artikel würden abgeschaltet", aus.getvalue())
+        self.assertIn("2 Artikel und", aus.getvalue())
         self.weg.refresh_from_db()
         self.assertTrue(self.weg.online)
         call_command("artikel_ohne_lieferant", "--ausfuehren", stdout=io.StringIO())
@@ -106,3 +106,50 @@ class OhneQuelleTest(TestCase):
         from apps.stammdaten.forms import ARTIKEL_TABS
         online = next(f for k, _, f in ARTIKEL_TABS if k == "online")
         self.assertEqual(online[:2], ["online", "ohne_lieferantenupdate"])
+
+
+class GruppenTest(OhneQuelleTest):
+    """Gruppenartikel mit Komponente ohne Lieferant oder nicht aktiv gehen offline (Entscheidung des Nutzers 06.12.2026)."""
+
+    def setUp(self):
+        super().setUp()
+        from apps.stammdaten.models import GruppenKomponente
+        self.teil_weg = self.a("K1", "WEG-1", online=False)  # Komponente selbst nicht online, kein Lieferant
+        self.teil_inaktiv = self.a("K2", "", online=False, nicht_aktiv=True, ohne_lieferantenupdate=True)
+        self.pc_weg = self.a("G1", "", typ="G")
+        self.pc_inaktiv = self.a("G2", "", typ="G")
+        self.pc_gut = self.a("G3", "", typ="G")
+        GruppenKomponente.objects.create(gruppe=self.pc_weg, komponente=self.teil_weg)
+        GruppenKomponente.objects.create(gruppe=self.pc_weg, komponente=self.verknuepft)
+        GruppenKomponente.objects.create(gruppe=self.pc_inaktiv, komponente=self.teil_inaktiv)
+        GruppenKomponente.objects.create(gruppe=self.pc_gut, komponente=self.verknuepft)
+        GruppenKomponente.objects.create(gruppe=self.pc_gut, komponente=self.windows)
+
+    def test_kandidaten(self):
+        self.assertEqual([(g.nummer, [k.nummer for k in ks]) for g, ks in ohne_quelle.gruppen_kandidaten()],
+                         [("G1", ["K1"]), ("G2", ["K2"])])
+
+    def test_automatisch_gruppe_nur_offline(self):
+        self.importlauf()
+        meldung = ohne_quelle.automatisch()
+        self.assertIn("Gruppenartikel offline: G1 (wegen K1); G2 (wegen K2)", meldung)
+        g1 = Artikel.objects.get(nummer="G1")
+        self.assertEqual((g1.online, g1.nicht_aktiv), (False, False))
+        self.assertIsNotNone(g1.ohne_lieferant_offline_am)
+        self.assertTrue(Artikel.objects.get(nummer="G3").online)
+
+    def test_liste(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        self.importlauf()
+        ohne_quelle.automatisch()
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = self.m.pk
+        s.save()
+        r = self.client.get(reverse("stammdaten:ohne_lieferant"))
+        self.assertContains(r, "Von wwok offline genommen (4)")
+        self.assertContains(r, "Komponente tauschen:")
+        self.assertContains(r, "(nicht aktiv)")
+        self.assertContains(self.client.get(reverse("lager:uebersicht")), "Ohne Lieferant (4)")
+        self.assertContains(r, '<span class="hinweis-zahl">4</span>')  # Info-Symbol in der Kopfzeile

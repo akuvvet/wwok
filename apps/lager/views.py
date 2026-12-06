@@ -149,7 +149,8 @@ def uebersicht(request):
         "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter,
         "ansicht_parameter": export_parameter + (("&" if export_parameter else "") + "sort=" + sort if sort else ""), "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
         "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf,
-        "dubletten": dubletten_anzahl()})
+        "dubletten": dubletten_anzahl(),
+        "ohne_lieferant": Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False).count()})
 
 
 ONLINE_REIHENFOLGE = {"nein": 0, "verdeckt": 1, "ja": 2}
