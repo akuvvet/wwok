@@ -469,7 +469,7 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         return f"{ek:.2f} € ({quelle})".replace(".", ",") if ek is not None else "–"
     fieldsets = [
         ("Grunddaten", {"fields": [("nummer", "typ"), "bezeichnung", "bezeichnung_erweitert", "kategorie", "weitere_kategorien",
-                                   ("hersteller", "herstellernummer", "ean"), ("garantie_monate", "nicht_aktiv", "ohne_lieferantenupdate"), "esd_key"]}),
+                                   ("hersteller", "herstellernummer", "ean"), ("garantie_monate", "nicht_aktiv"), "esd_key"]}),
         ("Kennungen", {"fields": [("amazon_asin", "amazon_sku", "amazon_fnsku"), ("isbn", "upc", "ebay_id")]}),
         ("Maße", {"fields": [("laenge_cm", "breite_cm", "hoehe_cm", "gewicht_kg")]}),
         # wie die Artikelmaske: EK und Häkchen, dann VK1–VK3, dann Aufschlag VK1–VK3; „fix“ und Umrechnung per change_form.html
@@ -477,7 +477,7 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
                                ("aufschlag_vk1", "aufschlag_vk2", "aufschlag_vk3"),
                                ("uvp", "ek3", "preiseinheit"), ("sonder_ek", "sonder_ek_von", "sonder_ek_bis"), ("vk_min", "vk_max"),
                                ("grundpreis_faktor", "grundpreis_einheit")]}),
-        ("Online", {"fields": ["online", "shop_hinweis", "kurzbeschreibung", "keywords", "meta_titel",
+        ("Online", {"fields": [("online", "ohne_lieferantenupdate"), "shop_hinweis", "kurzbeschreibung", "keywords", "meta_titel",
                                "meta_description", "meta_keywords"]}),
     ]
 

@@ -101,3 +101,8 @@ class OhneQuelleTest(TestCase):
         feld = Artikel._meta.get_field("ohne_lieferantenupdate")
         self.assertEqual(feld.verbose_name, "ohne Lieferantenupdate")
         self.assertIn("nie automatisch offline", feld.help_text)
+
+    def test_haken_im_reiter_online_unter_online(self):
+        from apps.stammdaten.forms import ARTIKEL_TABS
+        online = next(f for k, _, f in ARTIKEL_TABS if k == "online")
+        self.assertEqual(online[:2], ["online", "ohne_lieferantenupdate"])
