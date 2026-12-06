@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from apps.einkauf import bestpreis, preislisten
+from apps.einkauf import bestpreis, ohne_quelle, preislisten
 from apps.einkauf.models import Preislistenprofil
 
 
@@ -34,3 +34,10 @@ class Command(BaseCommand):
         meldung = bestpreis.geplanter_lauf(preislisten_importiert=importiert)
         if meldung:
             self.stdout.write(f"Günstigster EK übernommen: {meldung}")
+        if importiert:  # Online-Artikel, die kein Lieferant mehr führt, aus dem Shop nehmen (Entscheidung 06.12.2026)
+            try:
+                meldung = ohne_quelle.automatisch()
+            except Exception as fehler:
+                meldung = f"Artikel ohne Lieferant: Fehler {fehler}"
+            if meldung:
+                self.stdout.write(meldung)

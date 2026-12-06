@@ -1,0 +1,98 @@
+"""Online-Artikel ohne Lieferantenquelle abschalten (Entscheidung des Nutzers 06.12.2026)."""
+import io
+from datetime import timedelta
+from decimal import Decimal as D
+from unittest import mock
+
+from django.core.management import call_command
+from django.test import TestCase
+from django.utils import timezone
+
+from apps.kern.models import AenderungsProtokoll, Mandant
+from apps.lager.models import Bewegungsart, Lagerbewegung
+from apps.stammdaten.models import Artikel, Lieferant, Preislistenartikel, Steuersatz
+
+from . import ohne_quelle
+from .models import Preislistenimport
+from .test_preislisten import profil
+
+
+class OhneQuelleTest(TestCase):
+    def setUp(self):
+        self.m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.lf = Lieferant.objects.create(nummer="L1", name1="Kosatec", kurzname="Kosatec")
+        self.profil = profil(self.lf)
+        self.st = Steuersatz.objects.get(nummer=1)
+        self.verknuepft = self.a("1", "H510M H V2")
+        self.gleiche_hnr = self.a("2", "B550 AORUS ELITE V2")
+        self.weg = self.a("3", "ALT-1")
+        self.ohne_hnr = self.a("4", "")
+        self.windows = self.a("5", "", ohne_hstnr=True)
+        self.lager = self.a("6", "ALT-2")
+        self.offline = self.a("7", "ALT-3", online=False)
+        Preislistenartikel.objects.create(lieferant=self.lf, bestellnummer="K1", herstellernummer="ANDERS", bezeichnung="x",
+                                          ek=D("1"), bestand=0, artikel=self.verknuepft)  # Bestand 0 genügt
+        Preislistenartikel.objects.create(lieferant=self.lf, bestellnummer="K2", herstellernummer="b550 aorus elite v2 ",
+                                          bezeichnung="x", ek=D("1"), bestand=0)
+        Lagerbewegung.objects.create(mandant=self.m, artikel=self.lager, art=Bewegungsart.ANFANGSBESTAND, menge=D("1"))
+
+    def a(self, nr, hnr, **kw):
+        return Artikel.objects.create(nummer=nr, typ="A", bezeichnung=f"Artikel {nr}", herstellernummer=hnr, steuersatz=self.st,
+                                      online=kw.pop("online", True), **kw)
+
+    def importlauf(self, **kw):
+        return Preislistenimport.objects.create(profil=self.profil, **kw)
+
+    def test_kandidaten(self):
+        self.assertEqual([a.nummer for a in ohne_quelle.kandidaten()], ["3", "4"])
+
+    def test_befehl_vorschau_und_ausfuehren(self):
+        self.importlauf()
+        aus = io.StringIO()
+        call_command("artikel_ohne_lieferant", stdout=aus)
+        self.assertIn("2 Artikel würden abgeschaltet", aus.getvalue())
+        self.weg.refresh_from_db()
+        self.assertTrue(self.weg.online)
+        call_command("artikel_ohne_lieferant", "--ausfuehren", stdout=io.StringIO())
+        self.weg.refresh_from_db()
+        self.assertEqual((self.weg.online, self.weg.nicht_aktiv), (False, True))
+        self.assertTrue(AenderungsProtokoll.objects.filter(tabelle="stammdaten.Artikel", datensatz_id=str(self.weg.pk)).exists())
+        for a in (self.verknuepft, self.gleiche_hnr, self.windows, self.lager):
+            a.refresh_from_db()
+            self.assertEqual((a.online, a.nicht_aktiv), (True, False), a.nummer)
+
+    def test_befehl_warnt_bei_alter_preisliste(self):
+        aus = io.StringIO()
+        call_command("artikel_ohne_lieferant", stdout=aus)
+        self.assertIn("ACHTUNG", aus.getvalue())
+
+    def test_automatisch(self):
+        self.importlauf()
+        meldung = ohne_quelle.automatisch()
+        self.assertIn("abgeschaltet: 3, 4", meldung)
+        self.assertFalse(Artikel.objects.get(nummer="3").online)
+
+    def test_automatisch_nicht_bei_alter_oder_unvollstaendiger_preisliste(self):
+        lauf = self.importlauf()
+        Preislistenimport.objects.filter(pk=lauf.pk).update(zeitpunkt=timezone.now() - timedelta(days=4))
+        self.assertIn("älter als 3 Tage", ohne_quelle.automatisch())
+        self.importlauf(status="zur_pruefung")
+        self.assertIn("nicht vollständig", ohne_quelle.automatisch())
+        self.importlauf(meldung="1 neu – ACHTUNG: 900 von bisher 1000 Artikeln stehen nicht mehr in der Liste")
+        self.assertIn("nicht vollständig", ohne_quelle.automatisch())
+        self.assertTrue(Artikel.objects.get(nummer="3").online)
+
+    def test_automatisch_hoechstens(self):
+        self.importlauf()
+        with mock.patch.object(ohne_quelle, "AUTO_HOECHSTENS", 1):
+            self.assertIn("nichts abgeschaltet", ohne_quelle.automatisch())
+        self.assertTrue(Artikel.objects.get(nummer="3").online)
+
+    def test_nach_preislistenabruf(self):
+        self.profil.quelle = "url"
+        self.profil.save()
+        with mock.patch("apps.einkauf.preislisten.abrufen", return_value=("liste.csv", b"")), \
+                mock.patch("apps.einkauf.preislisten.importieren", side_effect=lambda p, i, d: self.importlauf(meldung="ok")):
+            aus = io.StringIO()
+            call_command("preislisten_abrufen", "--alle", stdout=aus, stderr=io.StringIO())
+        self.assertIn("Artikel ohne Lieferant abgeschaltet: 3, 4", aus.getvalue())

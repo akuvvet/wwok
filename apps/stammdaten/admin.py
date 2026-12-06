@@ -469,7 +469,7 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         return f"{ek:.2f} € ({quelle})".replace(".", ",") if ek is not None else "–"
     fieldsets = [
         ("Grunddaten", {"fields": [("nummer", "typ"), "bezeichnung", "bezeichnung_erweitert", "kategorie", "weitere_kategorien",
-                                   ("hersteller", "herstellernummer", "ean"), ("garantie_monate", "nicht_aktiv"), "esd_key"]}),
+                                   ("hersteller", "herstellernummer", "ean"), ("garantie_monate", "nicht_aktiv", "ohne_hstnr"), "esd_key"]}),
         ("Kennungen", {"fields": [("amazon_asin", "amazon_sku", "amazon_fnsku"), ("isbn", "upc", "ebay_id")]}),
         ("Maße", {"fields": [("laenge_cm", "breite_cm", "hoehe_cm", "gewicht_kg")]}),
         # wie die Artikelmaske: EK und Häkchen, dann VK1–VK3, dann Aufschlag VK1–VK3; „fix“ und Umrechnung per change_form.html
