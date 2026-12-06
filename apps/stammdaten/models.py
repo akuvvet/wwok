@@ -930,6 +930,8 @@ def ek_ohne_import(artikel, quelle, in_preisliste=None) -> str:
     in_preisliste: schon bekannt, ob der Artikel einen Preislisten-EK hat (spart die Abfrage in Listen)."""
     if artikel.typ != Artikeltyp.A or not quelle:
         return ""
+    if artikel.ohne_lieferantenupdate:  # bewusst ohne Lieferantenpreise (z. B. Windows, Office): kein Warnrot (Wunsch 06.12.2026)
+        return ""
     if quelle in ("manuell", "Wareneingang"):
         return f"EK wird nicht über den Preisimport aktualisiert ({quelle})."
     if quelle in ("Preisimport", "Durchschnitts-EK"):

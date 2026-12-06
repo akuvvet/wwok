@@ -30,6 +30,21 @@ class EkRotTest(TestCase):
         self.assertEqual(ek_ohne_import(self.alt, "Preisimport"), "")  # der Zeitplan „Günstigster EK“ hält ihn aktuell
         self.assertEqual(ek_ohne_import(self.leistung, "Kosten der Leistung"), "")
 
+    def test_ohne_lieferantenupdate_nicht_rot(self):
+        # Wunsch des Nutzers 06.12.2026: bewusst ohne Lieferantenpreise (z. B. Windows) – kein Warnrot
+        for a in (self.manuell, self.alt):
+            a.ohne_lieferantenupdate = True
+            a.save()
+        self.assertEqual(ek_ohne_import(self.manuell, "manuell"), "")
+        self.assertEqual(ek_ohne_import(self.alt, "Preisimport"), "")
+        m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = m.pk
+        s.save()
+        liste = self.client.get(reverse("lager:uebersicht")).content.decode()
+        self.assertNotIn('class="gefahr-text">10,00', liste)
+
     def test_anzeige(self):
         m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
         self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
