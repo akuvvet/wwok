@@ -120,6 +120,11 @@ def ohne_lieferant_hinweis(request):
 
     from apps.stammdaten.models import Artikel
     seit = timezone.now() - timedelta(days=7)
-    anzahl = Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False).filter(
-        Q(ohne_lieferant_offline_am__gte=seit) | Q(typ="G")).count()
-    return {"ohne_lieferant_hinweis": anzahl}
+    qs = Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False).filter(
+        Q(ohne_lieferant_offline_am__gte=seit) | Q(typ="G"))
+    anzahl = qs.count()
+    if not anzahl:
+        return {}
+    # beim Aufklappen: die neuesten mit Grund (Wunsch des Nutzers 06.12.2026), Gruppenartikel zuerst – dort ist etwas zu tun
+    liste = list(qs.order_by("-typ", "-ohne_lieferant_offline_am").only("pk", "nummer", "bezeichnung", "typ", "ohne_lieferant_grund")[:8])
+    return {"ohne_lieferant_hinweis": anzahl, "ohne_lieferant_liste": liste}

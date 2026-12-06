@@ -79,16 +79,30 @@ def preislisten_aktuell(jetzt=None):
     return True, ""
 
 
+GRUND_KEIN_LIEFERANT = "Kein Lieferant führt den Artikel (Herstellernummer in keiner Preisliste)."
+
+
+def gruppen_grund(komponenten) -> str:
+    teile = [f"{k.nummer} {k.bezeichnung[:40]}" + (" (nicht aktiv)" if k.nicht_aktiv else " (kein Lieferant)") for k in komponenten]
+    return ("Komponente tauschen: " + "; ".join(teile))[:200]
+
+
 @transaction.atomic
-def abschalten(artikel) -> int:
-    """Nimmt „online“ weg und setzt „nicht aktiv“; einzeln gespeichert, damit das Änderungsprotokoll jeden Artikel festhält."""
-    jetzt = timezone.now()
+def abschalten(artikel, gruende=None) -> int:
+    """Nimmt „online“ weg und setzt „nicht aktiv“; einzeln gespeichert, damit das Änderungsprotokoll jeden Artikel festhält.
+    gruende: {Artikel-ID: Text} – steht in der Liste „Ohne Lieferant“ und im Info-Symbol der Kopfzeile."""
+    jetzt, gruende = timezone.now(), gruende or {}
     for a in artikel:  # der Merker lässt den Shopabgleich sie ohne die 50er-Grenze deaktivieren (Entscheidung 06.12.2026)
         a.online, a.ohne_lieferant_offline_am = False, jetzt
+        a.ohne_lieferant_grund = gruende.get(a.pk) or GRUND_KEIN_LIEFERANT
         if a.typ != "G":  # Gruppenartikel nur offline: nach dem Tausch der Komponente wieder online stellen
             a.nicht_aktiv = True
-        a.save(update_fields=["online", "nicht_aktiv", "ohne_lieferant_offline_am"])
+        a.save(update_fields=["online", "nicht_aktiv", "ohne_lieferant_offline_am", "ohne_lieferant_grund"])
     return len(artikel)
+
+
+def alles_abschalten(liste, gruppen) -> int:
+    return abschalten(liste + [g for g, _ in gruppen], {g.pk: gruppen_grund(ks) for g, ks in gruppen})
 
 
 def automatisch() -> str:
@@ -103,7 +117,7 @@ def automatisch() -> str:
     if len(liste) + len(gruppen) > AUTO_HOECHSTENS:
         return (f"Artikel ohne Lieferant: {len(liste) + len(gruppen)} Artikel betroffen, mehr als {AUTO_HOECHSTENS} – nichts abgeschaltet. "
                 "Bitte unter Artikel & Bestand → „Ohne Lieferant“ bzw. mit „manage.py artikel_ohne_lieferant“ prüfen.")
-    abschalten(liste + [g for g, _ in gruppen])
+    alles_abschalten(liste, gruppen)
     teile = []
     if liste:
         teile.append(f"Artikel ohne Lieferant abgeschaltet: {', '.join(a.nummer for a in liste)}")

@@ -17,7 +17,7 @@
     <tbody>{% for a, komponenten in zeilen %}<tr>
       <td><a href="{% url 'lager:artikel' a.pk %}">{{ a.nummer }} {{ a.bezeichnung }}</a></td>
       <td>{{ a.typ }}</td><td>{{ a.herstellernummer|default:"–" }}</td><td>{{ a.ohne_lieferant_offline_am|date:"d.m.Y H:i" }}</td>
-      <td>{% if a.typ == "G" %}{% if komponenten %}Komponente tauschen: {% for k in komponenten %}<a href="{% url 'lager:artikel' k.pk %}">{{ k.nummer }}</a>{% if k.nicht_aktiv %} (nicht aktiv){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}<strong>Komponenten wieder lieferbar</strong> – kann online gestellt werden{% endif %}{% else %}kein Lieferant führt den Artikel{% endif %}</td>
+      <td>{% if a.typ == "G" %}{% if komponenten %}Komponente tauschen: {% for k in komponenten %}<a href="{% url 'lager:artikel' k.pk %}">{{ k.nummer }}</a>{% if k.nicht_aktiv %} (nicht aktiv){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}<strong>Komponenten wieder lieferbar</strong> – kann online gestellt werden{% endif %}{% else %}{{ a.ohne_lieferant_grund|default:"Kein Lieferant führt den Artikel." }}{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
   {% else %}<p>Keine.</p>{% endif %}

@@ -153,3 +153,6 @@ class GruppenTest(OhneQuelleTest):
         self.assertContains(r, "(nicht aktiv)")
         self.assertContains(self.client.get(reverse("lager:uebersicht")), "Ohne Lieferant (4)")
         self.assertContains(r, '<span class="hinweis-zahl">4</span>')  # Info-Symbol in der Kopfzeile
+        self.assertContains(r, "Komponente tauschen: K1 Artikel K1 (kein Lieferant)")  # Grund beim Aufklappen
+        self.assertContains(r, "Komponente tauschen: K2 Artikel K2 (nicht aktiv)")
+        self.assertContains(r, "Kein Lieferant führt den Artikel (Herstellernummer in keiner Preisliste).")
