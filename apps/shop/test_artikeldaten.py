@@ -733,6 +733,27 @@ class OfflineTest(Basis):
         d = FakeClient(self.shop, produkte=produkte)
         self.assertEqual(services.abgleichen(self.shop, d, alle=True)["deaktiviert"], 51)
 
+    def test_ohne_lieferant_abgeschaltete_gehen_ohne_grenze_raus(self):
+        # Entscheidung des Nutzers 06.12.2026: von wwok wegen „kein Lieferant“ abgeschaltet -> keine 50er-Grenze
+        from apps.einkauf import ohne_quelle
+        Artikel.objects.bulk_create([Artikel(nummer=f"M{i}", bezeichnung="x", steuersatz=self.st, vk1=D("1"), online=True) for i in range(51)])
+        produkte = {f"M{i}": f"p{i}" for i in range(51)}
+        services.abgleichen(self.shop, FakeClient(self.shop, produkte=produkte))
+        ohne_quelle.abschalten(list(Artikel.objects.filter(nummer__startswith="M")))
+        c = FakeClient(self.shop, produkte=produkte)
+        self.assertEqual(services.abgleichen(self.shop, c)["deaktiviert"], 51)
+        self.assertFalse(SyncProtokoll.objects.filter(erfolgreich=False, meldung__contains="ungewöhnlich viel").exists())
+
+    def test_merker_entfaellt_wenn_wieder_online(self):
+        from apps.einkauf import ohne_quelle
+        ohne_quelle.abschalten([self.a])
+        self.a.refresh_from_db()
+        self.assertIsNotNone(self.a.ohne_lieferant_offline_am)
+        self.a.online, self.a.nicht_aktiv = True, False
+        self.a.save(update_fields=["online", "nicht_aktiv"])
+        self.a.refresh_from_db()
+        self.assertIsNone(self.a.ohne_lieferant_offline_am)
+
     def test_fremdes_produkt_mit_der_neuen_nummer_bleibt_unberuehrt(self):
         self.melden()
         self.a.nummer, self.a.online = "X9", False

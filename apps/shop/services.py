@@ -375,6 +375,8 @@ def nicht_mehr_online(shop, client, alle=False, nummer="") -> list:
         return []
     # Bewusst über Offline-Kategorien abgeschaltet (alle Kategorien des Artikels offline): kein Importfehler, die Schutzgrenze gilt dafür nicht
     wegen_ids = set(Artikel.objects.wegen_kategorie_offline().filter(pk__in=[z.artikel_id for z in zuordnungen]).values_list("pk", flat=True))
+    # ebenso von wwok selbst abgeschaltet, weil kein Lieferant den Artikel mehr führt (Entscheidung des Nutzers 06.12.2026)
+    wegen_ids |= {z.artikel_id for z in zuordnungen if z.artikel.ohne_lieferant_offline_am}
     wegen_kategorie = [z for z in zuordnungen if z.artikel_id in wegen_ids]
     sonstige = [z for z in zuordnungen if z not in wegen_kategorie]
     if len(sonstige) > MAX_DEAKTIVIEREN and not alle:  # z. B. Importfehler: nicht den ganzen Shop abschalten
