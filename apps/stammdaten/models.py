@@ -578,6 +578,10 @@ class Artikel(Zeitstempel):
                                      help_text="Basis, solange es keinen Import-EK aus einer Preisliste gibt.", **GELD)
     ek_herkunft = models.CharField("EK-Herkunft", max_length=12, choices=EkHerkunft.choices, blank=True, editable=False)
     ek_geaendert_am = models.DateTimeField("EK geändert am", null=True, blank=True, editable=False)
+    ohne_lieferant_offline_am = models.DateTimeField(
+        "wegen „kein Lieferant“ offline seit", null=True, blank=True, editable=False,
+        help_text="Von wwok gesetzt (apps/einkauf/ohne_quelle.py); der Shopabgleich deaktiviert solche Artikel ohne die 50er-Grenze. "
+                  "Wird der Artikel wieder online und aktiv, entfällt der Merker.")
 
     def nummer_vergeben(self):
         """Artikel mit derselben Nummer – über alle Typen (A, G, L), ohne Unterschied von Groß- und Kleinschreibung und ohne
@@ -607,6 +611,10 @@ class Artikel(Zeitstempel):
             self.leistungskategorie, self.kosten = None, None
         if self.typ != Artikeltyp.A:  # Gruppen rechnen aus den Komponenten, Leistungen haben Kosten
             self.ek_manuell = None
+        if self.ohne_lieferant_offline_am and self.online and not self.nicht_aktiv:  # wieder online: Merker „kein Lieferant“ entfällt
+            self.ohne_lieferant_offline_am = None
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"ohne_lieferant_offline_am"}
         super().save(*args, **kwargs)
 
     def ek_datum(self, quelle):

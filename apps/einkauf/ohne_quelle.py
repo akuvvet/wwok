@@ -50,9 +50,10 @@ def preislisten_aktuell(jetzt=None):
 @transaction.atomic
 def abschalten(artikel) -> int:
     """Nimmt „online“ weg und setzt „nicht aktiv“; einzeln gespeichert, damit das Änderungsprotokoll jeden Artikel festhält."""
-    for a in artikel:
-        a.online, a.nicht_aktiv = False, True
-        a.save(update_fields=["online", "nicht_aktiv"])
+    jetzt = timezone.now()
+    for a in artikel:  # der Merker lässt den Shopabgleich sie ohne die 50er-Grenze deaktivieren (Entscheidung 06.12.2026)
+        a.online, a.nicht_aktiv, a.ohne_lieferant_offline_am = False, True, jetzt
+        a.save(update_fields=["online", "nicht_aktiv", "ohne_lieferant_offline_am"])
     return len(artikel)
 
 
