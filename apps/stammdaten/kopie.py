@@ -17,7 +17,7 @@ ARTIKEL_FELDER = [
     "typ", "kategorie", "leistungskategorie", "hersteller", "bezeichnung", "bezeichnung_erweitert", "mengeneinheit", "steuersatz",
     "garantie_monate", "laenge_cm", "breite_cm", "hoehe_cm", "gewicht_kg", "sperrgut", "zolltarifnummer", "esd_key", "kosten", "kostenstelle",
     "ek_manuell", "vk1", "vk2", "vk3", "aufschlag_vk1", "aufschlag_vk2", "aufschlag_vk3",
-    "online", "kurzbeschreibung", "keywords", "meta_titel", "meta_description", "meta_keywords", "nicht_aktiv",
+    "online", "kurzbeschreibung", "keywords", "meta_titel", "meta_description", "meta_keywords", "nicht_aktiv", "ohne_hstnr",
 ]
 MANDANT_FELDER = ["ek2", "ek2_fix", "vk_fix1", "vk_fix2", "vk_fix3"]
 
