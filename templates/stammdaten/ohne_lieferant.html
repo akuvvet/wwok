@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titel %}Ohne Lieferant – wwok{% endblock %}
+{% block inhalt %}
+<div class="karte">
+  <h1>Ohne Lieferant</h1>
+  <p style="opacity:.8">Ein Artikel bleibt nur online, wenn mindestens ein Lieferant ihn in seiner Preisliste führt (auch mit Bestand 0).
+    Nach jedem Preislistenabruf nimmt wwok die übrigen offline und setzt sie „nicht aktiv“; Gruppenartikel gehen offline, wenn eine
+    Komponente kein Lieferant mehr führt oder sie nicht aktiv ist. Ausgenommen: Haken „ohne Lieferantenupdate“ (Reiter Online &amp; Texte)
+    und Artikel mit eigenem Lagerbestand. Wieder online stellen geht nur von Hand.</p>
+  <p><a class="knopf leise" href="{% url 'lager:uebersicht' %}">← Artikel &amp; Bestand</a></p>
+  {% if not aktuell.0 %}<p class="gefahr-text">Automatische Prüfung derzeit ausgesetzt: {{ aktuell.1 }}.</p>{% endif %}
+
+  <h2>Von wwok offline genommen ({{ zeilen|length }})</h2>
+  {% if zeilen %}
+  <div class="scroll"><table>
+    <thead><tr><th>Artikel</th><th>Typ</th><th>Herstellernummer</th><th>offline seit</th><th>Grund</th></tr></thead>
+    <tbody>{% for a, komponenten in zeilen %}<tr>
+      <td><a href="{% url 'lager:artikel' a.pk %}">{{ a.nummer }} {{ a.bezeichnung }}</a></td>
+      <td>{{ a.typ }}</td><td>{{ a.herstellernummer|default:"–" }}</td><td>{{ a.ohne_lieferant_offline_am|date:"d.m.Y H:i" }}</td>
+      <td>{% if a.typ == "G" %}{% if komponenten %}Komponente tauschen: {% for k in komponenten %}<a href="{% url 'lager:artikel' k.pk %}">{{ k.nummer }}</a>{% if k.nicht_aktiv %} (nicht aktiv){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}<strong>Komponenten wieder lieferbar</strong> – kann online gestellt werden{% endif %}{% else %}kein Lieferant führt den Artikel{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>Keine.</p>{% endif %}
+
+  <h2>Beim nächsten Lauf betroffen ({{ anzahl_kandidaten }})</h2>
+  {% if kandidaten or gruppen_kandidaten %}
+  <div class="scroll"><table>
+    <thead><tr><th>Artikel</th><th>Typ</th><th>Herstellernummer</th><th>Grund</th></tr></thead>
+    <tbody>{% for a in kandidaten %}<tr>
+      <td><a href="{% url 'lager:artikel' a.pk %}">{{ a.nummer }} {{ a.bezeichnung }}</a></td><td>A</td><td>{{ a.herstellernummer|default:"–" }}</td>
+      <td>kein Lieferant führt den Artikel</td></tr>{% endfor %}
+    {% for g, komponenten in gruppen_kandidaten %}<tr>
+      <td><a href="{% url 'lager:artikel' g.pk %}">{{ g.nummer }} {{ g.bezeichnung }}</a></td><td>G</td><td>–</td>
+      <td>Komponente: {% for k in komponenten %}<a href="{% url 'lager:artikel' k.pk %}">{{ k.nummer }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>Keine.</p>{% endif %}
+</div>
+{% endblock %}

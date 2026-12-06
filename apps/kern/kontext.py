@@ -105,3 +105,21 @@ def aktiver_mandant(request):
         return {}
     return {"aktiver_mandant": getattr(request, "mandant", None) or mandant_oder_none(request),
             "alle_mandanten": Mandant.objects.filter(aktiv=True)}
+
+
+def ohne_lieferant_hinweis(request):
+    """Info-Symbol in der Kopfzeile (Wunsch des Nutzers 06.12.2026): von wwok wegen „kein Lieferant“ offline genommene Artikel der
+    letzten 7 Tage und Gruppenartikel, deren Komponente noch zu tauschen ist. Zwei einfache Zählungen; nur für angemeldete Benutzer."""
+    benutzer = getattr(request, "user", None)
+    if benutzer is None or not benutzer.is_authenticated:
+        return {}
+    from datetime import timedelta
+
+    from django.db.models import Q
+    from django.utils import timezone
+
+    from apps.stammdaten.models import Artikel
+    seit = timezone.now() - timedelta(days=7)
+    anzahl = Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False).filter(
+        Q(ohne_lieferant_offline_am__gte=seit) | Q(typ="G")).count()
+    return {"ohne_lieferant_hinweis": anzahl}

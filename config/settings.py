@@ -85,6 +85,7 @@ TEMPLATES = [
                 "apps.kern.kontext.seitenpfad",
                 "apps.kern.kontext.aktiver_mandant",
                 "apps.kern.kontext.version",
+                "apps.kern.kontext.ohne_lieferant_hinweis",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
             ],

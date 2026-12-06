@@ -5,6 +5,7 @@ Regel: Ein eigener Artikel (Typ A) bleibt nur online, wenn mindestens ein Liefer
 Bestand 0. Gezählt wird die Verknüpfung der Preislistenzeile mit dem Artikel oder dieselbe Herstellernummer in einer Preisliste.
 Führt ihn keiner, wird „online“ entfernt und „nicht aktiv“ gesetzt; der Shopabgleich setzt das Produkt dann inaktiv.
 Ausnahmen: Haken „ohne Lieferantenupdate“ (z. B. Windows, Office, Server-Lizenzen) und Artikel mit eigenem Lagerbestand (die Ware ist da).
+Gruppenartikel (G) gehen offline (nicht „nicht aktiv“), wenn eine Komponente kein Lieferant mehr führt oder sie „nicht aktiv“ ist.
 Automatisch nur nach dem Preislistenabruf und nur, wenn alle aktiven Preislisten aktuell und vollständig übernommen sind;
 mehr als AUTO_HOECHSTENS auf einmal schaltet nur der Befehl `artikel_ohne_lieferant --ausfuehren` ab.
 """
@@ -18,17 +19,48 @@ AUTO_HOECHSTENS = 100
 HOECHSTALTER = timedelta(days=3)
 
 
-def kandidaten():
-    """Artikel, die abgeschaltet würden (ohne Prüfung der Preislisten-Aktualität)."""
+def _gelistet_und_bestand():
+    """(Herstellernummern in allen Preislisten klein geschrieben, IDs der Artikel mit eigenem Bestand in irgendeinem Mandanten)."""
     from apps.lager.models import Lagerbewegung
-    from apps.stammdaten.models import Artikel, Preislistenartikel
+    from apps.stammdaten.models import Preislistenartikel
     hnr_gelistet = {h.strip().lower() for h in Preislistenartikel.objects.exclude(herstellernummer="")
                     .values_list("herstellernummer", flat=True).iterator(chunk_size=5000)}
     mit_bestand = set(Lagerbewegung.objects.values("mandant", "artikel").annotate(s=Sum("menge")).filter(s__gt=0)
                       .values_list("artikel", flat=True))
-    qs = Artikel.objects.filter(typ="A", online=True, nicht_aktiv=False, ohne_lieferantenupdate=False) \
-        .exclude(preislisteneintraege__isnull=False).exclude(pk__in=mit_bestand).order_by("nummer")
+    return hnr_gelistet, mit_bestand
+
+
+def _ohne_quelle(qs, hnr_gelistet, mit_bestand):
+    """Artikel A aus qs, die kein Lieferant führt: ohne Haken „ohne Lieferantenupdate“, ohne eigenen Bestand, keine
+    verknüpfte Preislistenzeile und ihre Herstellernummer in keiner Preisliste."""
+    qs = qs.filter(typ="A", ohne_lieferantenupdate=False).exclude(preislisteneintraege__isnull=False).exclude(pk__in=mit_bestand)
     return [a for a in qs if (a.herstellernummer or "").strip().lower() not in hnr_gelistet]
+
+
+def kandidaten():
+    """Online-Artikel (A), die abgeschaltet würden (ohne Prüfung der Preislisten-Aktualität)."""
+    from apps.stammdaten.models import Artikel
+    hnr_gelistet, mit_bestand = _gelistet_und_bestand()
+    return _ohne_quelle(Artikel.objects.filter(online=True, nicht_aktiv=False).order_by("nummer"), hnr_gelistet, mit_bestand)
+
+
+def gruppen_kandidaten(schon_ohne=()):
+    """Online-Gruppenartikel (G) mit einer Komponente, die kein Lieferant mehr führt oder „nicht aktiv“ ist
+    (Entscheidung des Nutzers 06.12.2026): [(Gruppe, [Komponente, …])]. schon_ohne: Artikel, die gerade selbst abgeschaltet werden."""
+    from apps.stammdaten.models import Artikel, GruppenKomponente
+    gruppen = {g.pk: g for g in Artikel.objects.filter(typ="G", online=True, nicht_aktiv=False, ohne_lieferantenupdate=False)}
+    if not gruppen:
+        return []
+    verbindungen = list(GruppenKomponente.objects.filter(gruppe_id__in=gruppen).select_related("komponente"))
+    komponenten = {v.komponente_id: v.komponente for v in verbindungen}
+    hnr_gelistet, mit_bestand = _gelistet_und_bestand()
+    schlecht = {a.pk for a in _ohne_quelle(Artikel.objects.filter(pk__in=komponenten), hnr_gelistet, mit_bestand)}
+    schlecht |= {pk for pk, k in komponenten.items() if k.nicht_aktiv} | {a.pk for a in schon_ohne}
+    betroffen = {}
+    for v in verbindungen:
+        if v.komponente_id in schlecht:
+            betroffen.setdefault(v.gruppe_id, []).append(komponenten[v.komponente_id])
+    return [(gruppen[pk], betroffen[pk]) for pk in sorted(betroffen, key=lambda pk: gruppen[pk].nummer)]
 
 
 def preislisten_aktuell(jetzt=None):
@@ -52,7 +84,9 @@ def abschalten(artikel) -> int:
     """Nimmt „online“ weg und setzt „nicht aktiv“; einzeln gespeichert, damit das Änderungsprotokoll jeden Artikel festhält."""
     jetzt = timezone.now()
     for a in artikel:  # der Merker lässt den Shopabgleich sie ohne die 50er-Grenze deaktivieren (Entscheidung 06.12.2026)
-        a.online, a.nicht_aktiv, a.ohne_lieferant_offline_am = False, True, jetzt
+        a.online, a.ohne_lieferant_offline_am = False, jetzt
+        if a.typ != "G":  # Gruppenartikel nur offline: nach dem Tausch der Komponente wieder online stellen
+            a.nicht_aktiv = True
         a.save(update_fields=["online", "nicht_aktiv", "ohne_lieferant_offline_am"])
     return len(artikel)
 
@@ -63,10 +97,16 @@ def automatisch() -> str:
     if not ok:
         return f"Artikel ohne Lieferant: nicht geprüft ({grund})."
     liste = kandidaten()
-    if not liste:
+    gruppen = gruppen_kandidaten(liste)
+    if not liste and not gruppen:
         return ""
-    if len(liste) > AUTO_HOECHSTENS:
-        return (f"Artikel ohne Lieferant: {len(liste)} Artikel betroffen, mehr als {AUTO_HOECHSTENS} – nichts abgeschaltet. "
-                "Bitte mit „manage.py artikel_ohne_lieferant“ prüfen.")
-    abschalten(liste)
-    return f"Artikel ohne Lieferant abgeschaltet: {', '.join(a.nummer for a in liste)}"
+    if len(liste) + len(gruppen) > AUTO_HOECHSTENS:
+        return (f"Artikel ohne Lieferant: {len(liste) + len(gruppen)} Artikel betroffen, mehr als {AUTO_HOECHSTENS} – nichts abgeschaltet. "
+                "Bitte unter Artikel & Bestand → „Ohne Lieferant“ bzw. mit „manage.py artikel_ohne_lieferant“ prüfen.")
+    abschalten(liste + [g for g, _ in gruppen])
+    teile = []
+    if liste:
+        teile.append(f"Artikel ohne Lieferant abgeschaltet: {', '.join(a.nummer for a in liste)}")
+    if gruppen:
+        teile.append("Gruppenartikel offline: " + "; ".join(f"{g.nummer} (wegen {', '.join(k.nummer for k in ks)})" for g, ks in gruppen))
+    return " · ".join(teile)

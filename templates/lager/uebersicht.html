@@ -86,6 +86,7 @@
   <div data-ergebnis data-mandant="{{ request.mandant.pk }}">
   <p class="zeile" style="align-items:center">Lagerwert (EK × Bestand): <strong>{{ lagerwert|floatformat:"2g" }} €</strong> · {{ seite.paginator.count }} Artikel
     {% if dubletten %}<a class="knopf leise" href="{% url 'stammdaten:dubletten' %}" title="Artikel mit gleicher EAN bzw. Herstellernummer – der Preisimport versorgt nur einen davon">Dubletten ({{ dubletten }})</a>{% endif %}
+    <a class="knopf leise" href="{% url 'stammdaten:ohne_lieferant' %}" title="Von wwok offline genommen, weil kein Lieferant den Artikel (bzw. eine Komponente) führt, und was beim nächsten Preislistenabruf betroffen wäre">Ohne Lieferant{% if ohne_lieferant %} ({{ ohne_lieferant }}){% endif %}</a>
     <span class="zeile" style="margin-left:auto;justify-content:flex-end;gap:6px 18px">
     <span class="zeile" title="Die Tabelle, wie sie zu sehen ist: alle gefilterten Artikel (nicht nur diese Seite), in der gewählten Sortierung">Ansicht:
       <button type="button" class="leise" data-tabelle-kopieren="?{{ ansicht_parameter }}{% if ansicht_parameter %}&amp;{% endif %}ausgabe=ansicht_text">Tabelle kopieren</button>
