@@ -26,6 +26,6 @@ class Command(BaseCommand):
             self.stdout.write(f"{len(liste)} Artikel und {len(gruppen)} Gruppenartikel würden abgeschaltet (Vorschau). Ausnahmen mit "
                               "Haken „ohne Lieferantenupdate“ in der Artikelmaske; abschalten mit --ausfuehren.")
             return
-        ohne_quelle.abschalten(liste + [g for g, _ in gruppen])
+        ohne_quelle.alles_abschalten(liste, gruppen)
         self.stdout.write(f"{len(liste)} Artikel abgeschaltet (online entfernt, nicht aktiv gesetzt), "
                           f"{len(gruppen)} Gruppenartikel offline gesetzt.")

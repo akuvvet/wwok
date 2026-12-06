@@ -119,9 +119,15 @@
   .symbol { position:relative; display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; flex:none;
     border:1px solid var(--akzent); border-radius:6px; color:var(--akzent); text-decoration:none; }
   .symbol svg { width:16px; height:16px; fill:currentColor; }
-  .hinweis-symbol { color:var(--hinweis); border-color:var(--hinweis); }
+  .hinweis-symbol { background:#f6c453; border-color:#f6c453; color:#1b1f24; }  /* helles Gelb mit dunklem „i“: auf jedem Kopf gut sichtbar */
+  .hinweis-symbol svg { width:18px; height:18px; }
+  .hinweismenue .mehr { min-width:320px; max-width:420px; max-height:70vh; overflow-y:auto; }
+  @media (max-width:640px) { .hinweismenue .mehr { position:fixed; left:8px; right:8px; top:64px; min-width:0; max-width:none; } }
+  .hinweis-zeile { display:flex; flex-direction:column; gap:2px; padding:4px 6px; border-radius:6px; color:var(--text); }
+  .hinweis-zeile:hover { background:var(--grund); }
+  .hinweis-zeile small { opacity:.75; }
   .hinweis-zahl { position:absolute; top:-7px; right:-7px; min-width:16px; height:16px; padding:0 4px; box-sizing:border-box; border-radius:8px;
-    background:var(--hinweis); color:#fff; font-size:10px; line-height:16px; text-align:center; font-weight:600; }
+    background:var(--warn); color:#fff; font-size:10px; line-height:16px; text-align:center; font-weight:600; }
   button.symbol { padding:0; background:transparent; cursor:pointer; }
   .symbol.voll { background:var(--akzent); color:#fff; }
   .symbol.voll:hover, .symbol.voll:focus-visible { filter:brightness(1.12); }
@@ -292,7 +298,10 @@
       {% if not aktiver_mandant %}<a class="marke gesperrt" href="{% url 'verkauf:start' %}">Kein Mandant gewählt</a>{% endif %}
       <form class="kopfsuche" method="get" action="{% url 'verkauf:suche' %}" role="search"><input type="search" name="q" id="kopfsuche" placeholder="Suche: Beleg, Kunde … ( / )" aria-label="Suche nach Belegnummer, Kunde, Referenz oder Artikel" title="Beleg-Nr., Kunde, Referenz, Artikel – Taste / springt hierher" autocomplete="off"></form>
       <button type="button" class="palettenknopf" data-palette title="Schnellbedienung: von überall zu Kunde, Artikel, Beleg oder Funktion springen" aria-label="Schnellbedienung öffnen (Strg+K)"><span>Wohin?</span> <kbd>Strg K</kbd></button>
-      {% if ohne_lieferant_hinweis %}<a class="symbol links hinweis-symbol" data-tip="{{ ohne_lieferant_hinweis }} Artikel offline – kein Lieferant" aria-label="{{ ohne_lieferant_hinweis }} Artikel wegen „kein Lieferant“ offline genommen" href="{% url 'stammdaten:ohne_lieferant' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span class="hinweis-zahl">{{ ohne_lieferant_hinweis }}</span></a>{% endif %}
+      {% if ohne_lieferant_hinweis %}<details class="menue-mehr hinweismenue"><summary class="symbol hinweis-symbol" title="{{ ohne_lieferant_hinweis }} Artikel offline – kein Lieferant" aria-label="{{ ohne_lieferant_hinweis }} Artikel wegen „kein Lieferant“ offline genommen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span class="hinweis-zahl">{{ ohne_lieferant_hinweis }}</span></summary>
+        <div class="mehr"><strong>Offline – kein Lieferant ({{ ohne_lieferant_hinweis }})</strong>
+          {% for a in ohne_lieferant_liste %}<a class="hinweis-zeile" href="{% url 'lager:artikel' a.pk %}"><span>{{ a.nummer }} {{ a.bezeichnung|truncatechars:45 }}{% if a.typ == "G" %} <span class="fein">(Gruppe)</span>{% endif %}</span><small>{{ a.ohne_lieferant_grund|default:"Kein Lieferant führt den Artikel." }}</small></a>{% endfor %}
+          <a class="knopf leise" href="{% url 'stammdaten:ohne_lieferant' %}">Alle anzeigen</a></div></details>{% endif %}
       <a href="{% url 'password_change' %}" title="Passwort ändern">{{ user.get_username }}</a>
       {% if user.is_staff %}<a class="symbol links" data-tip="Verwaltung" aria-label="Verwaltung" href="/verwaltung/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></a>{% endif %}
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="leise" type="submit">Abmelden</button></form>

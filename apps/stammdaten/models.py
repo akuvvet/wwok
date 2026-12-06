@@ -582,6 +582,7 @@ class Artikel(Zeitstempel):
         "wegen „kein Lieferant“ offline seit", null=True, blank=True, editable=False,
         help_text="Von wwok gesetzt (apps/einkauf/ohne_quelle.py); der Shopabgleich deaktiviert solche Artikel ohne die 50er-Grenze. "
                   "Wird der Artikel wieder online und aktiv, entfällt der Merker.")
+    ohne_lieferant_grund = models.CharField("Grund für „offline“", max_length=200, blank=True, editable=False)
 
     def nummer_vergeben(self):
         """Artikel mit derselben Nummer – über alle Typen (A, G, L), ohne Unterschied von Groß- und Kleinschreibung und ohne
@@ -612,9 +613,9 @@ class Artikel(Zeitstempel):
         if self.typ != Artikeltyp.A:  # Gruppen rechnen aus den Komponenten, Leistungen haben Kosten
             self.ek_manuell = None
         if self.ohne_lieferant_offline_am and self.online and not self.nicht_aktiv:  # wieder online: Merker „kein Lieferant“ entfällt
-            self.ohne_lieferant_offline_am = None
+            self.ohne_lieferant_offline_am, self.ohne_lieferant_grund = None, ""
             if kwargs.get("update_fields") is not None:
-                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"ohne_lieferant_offline_am"}
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"ohne_lieferant_offline_am", "ohne_lieferant_grund"}
         super().save(*args, **kwargs)
 
     def ek_datum(self, quelle):
