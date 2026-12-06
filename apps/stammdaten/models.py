@@ -557,9 +557,9 @@ class Artikel(Zeitstempel):
     gewicht_kg = models.DecimalField("Gewicht (kg)", max_digits=9, decimal_places=3, null=True, blank=True)
     garantie_monate = models.PositiveSmallIntegerField("Garantie (Monate)", null=True, blank=True)
     nicht_aktiv = models.BooleanField("nicht aktiv", default=False)
-    ohne_hstnr = models.BooleanField(
-        "ohne HstNr", default=False,
-        help_text="Bleibt online, auch wenn kein Lieferant den Artikel in seiner Preisliste führt (z. B. Windows, Office, Server-Lizenzen).")
+    ohne_lieferantenupdate = models.BooleanField(
+        "ohne Lieferantenupdate", default=False,
+        help_text="Unabhängig von den Lieferanten: wwok nimmt den Artikel nie automatisch offline; online und offline nur von Hand (z. B. Windows, Office, Server-Lizenzen).")
     mengeneinheit = models.CharField("Mengeneinheit", max_length=20, default="Stück")
     eol_datum = models.DateField("EOL-Datum (Auslauf)", null=True, blank=True)
     nachfolger = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="vorgaenger",
