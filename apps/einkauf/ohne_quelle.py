@@ -4,7 +4,7 @@ Anlass: Über den Shop wurden Artikel verkauft, die kein Lieferant mehr führt (
 Regel: Ein eigener Artikel (Typ A) bleibt nur online, wenn mindestens ein Lieferant ihn in seiner Preisliste führt – auch mit
 Bestand 0. Gezählt wird die Verknüpfung der Preislistenzeile mit dem Artikel oder dieselbe Herstellernummer in einer Preisliste.
 Führt ihn keiner, wird „online“ entfernt und „nicht aktiv“ gesetzt; der Shopabgleich setzt das Produkt dann inaktiv.
-Ausnahmen: Haken „ohne HstNr“ (z. B. Windows, Office, Server-Lizenzen) und Artikel mit eigenem Lagerbestand (die Ware ist da).
+Ausnahmen: Haken „ohne Lieferantenupdate“ (z. B. Windows, Office, Server-Lizenzen) und Artikel mit eigenem Lagerbestand (die Ware ist da).
 Automatisch nur nach dem Preislistenabruf und nur, wenn alle aktiven Preislisten aktuell und vollständig übernommen sind;
 mehr als AUTO_HOECHSTENS auf einmal schaltet nur der Befehl `artikel_ohne_lieferant --ausfuehren` ab.
 """
@@ -26,7 +26,7 @@ def kandidaten():
                     .values_list("herstellernummer", flat=True).iterator(chunk_size=5000)}
     mit_bestand = set(Lagerbewegung.objects.values("mandant", "artikel").annotate(s=Sum("menge")).filter(s__gt=0)
                       .values_list("artikel", flat=True))
-    qs = Artikel.objects.filter(typ="A", online=True, nicht_aktiv=False, ohne_hstnr=False) \
+    qs = Artikel.objects.filter(typ="A", online=True, nicht_aktiv=False, ohne_lieferantenupdate=False) \
         .exclude(preislisteneintraege__isnull=False).exclude(pk__in=mit_bestand).order_by("nummer")
     return [a for a in qs if (a.herstellernummer or "").strip().lower() not in hnr_gelistet]
 

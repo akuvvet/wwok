@@ -27,7 +27,7 @@ class OhneQuelleTest(TestCase):
         self.gleiche_hnr = self.a("2", "B550 AORUS ELITE V2")
         self.weg = self.a("3", "ALT-1")
         self.ohne_hnr = self.a("4", "")
-        self.windows = self.a("5", "", ohne_hstnr=True)
+        self.windows = self.a("5", "", ohne_lieferantenupdate=True)
         self.lager = self.a("6", "ALT-2")
         self.offline = self.a("7", "ALT-3", online=False)
         Preislistenartikel.objects.create(lieferant=self.lf, bestellnummer="K1", herstellernummer="ANDERS", bezeichnung="x",
@@ -96,3 +96,8 @@ class OhneQuelleTest(TestCase):
             aus = io.StringIO()
             call_command("preislisten_abrufen", "--alle", stdout=aus, stderr=io.StringIO())
         self.assertIn("Artikel ohne Lieferant abgeschaltet: 3, 4", aus.getvalue())
+
+    def test_haken_heisst_ohne_lieferantenupdate(self):
+        feld = Artikel._meta.get_field("ohne_lieferantenupdate")
+        self.assertEqual(feld.verbose_name, "ohne Lieferantenupdate")
+        self.assertIn("nie automatisch offline", feld.help_text)
