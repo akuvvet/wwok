@@ -587,7 +587,14 @@ class Beleg(Zeitstempel):
         if self.rechnungen.exists():  # nur bei Lieferscheinen möglich; Angebote/Bestellungen dürfen nach dem Übernehmen gelöscht werden
             return "Der Beleg wird in einer Rechnung abgerechnet – bitte zuerst diese entfernen."
         if self.mails.exists():
-            return "Der Beleg wurde per E-Mail versendet; der Versandnachweis muss erhalten bleiben."
+            if self.art != Belegart.ANGEBOT:
+                return "Der Beleg wurde per E-Mail versendet; der Versandnachweis muss erhalten bleiben."
+            # Entscheidung des Nutzers 07.12.2026: ein versendetes Angebot ist nach einem Monat löschbar, wenn daraus nichts entstanden ist
+            if self.folgebelege.exists():
+                return "Das Angebot wurde per E-Mail versendet und daraus ist ein Beleg entstanden – es muss erhalten bleiben."
+            ab = angebot_loeschbar_ab(self.belegdatum)
+            if ab > timezone.localdate():
+                return f"Das Angebot wurde per E-Mail versendet – löschbar ab {ab:%d.%m.%Y} (einen Monat nach dem Belegdatum)."
         if self.zahlungen.exists():
             return "Zum Beleg gibt es Zahlungen (Anzahlung) – bitte zuerst stornieren."
         if self.lagerbewegungen.exists():
@@ -884,8 +891,12 @@ class Beleg(Zeitstempel):
         (self.kaeufer_name, self.kaeufer_strasse, self.kaeufer_plz, self.kaeufer_ort, self.kaeufer_land) = werte
 
     def delete(self, *args, **kwargs):
-        """Ein Folgebeleg aus einer Bestellung (Rechnungsentwurf, Proforma) gibt die übernommene Menge an die Bestellung zurück."""
+        """Ein Folgebeleg aus einer Bestellung (Rechnungsentwurf, Proforma) gibt die übernommene Menge an die Bestellung zurück.
+        Beim Angebot bleibt der Versandnachweis erhalten: Er verliert nur die Verknüpfung und nennt das gelöschte Angebot im Bezug."""
         with transaction.atomic():
+            if self.pk and self.art == Belegart.ANGEBOT:
+                MailVersand.objects.filter(beleg=self).update(  # update() umgeht die Sperre von save(): Inhalt und Zeitpunkt bleiben
+                    beleg=None, bezug=f"Angebot {self.nummer or self.pk} (gelöscht am {timezone.localdate():%d.%m.%Y})"[:100])
             if self.pk and (not self.abgeschlossen or self.art == Belegart.PROFORMA):  # Gelieferte/abgerechnete Belege geben nichts zurück
                 from .uebernahme import beleg_zurueckbuchen
                 beleg_zurueckbuchen(self, ziel_anpassen=False)  # die Positionen werden ohnehin mitgelöscht
@@ -1858,6 +1869,12 @@ class Mailvorlage(Zeitstempel):
 
     def __str__(self):
         return f"{self.mandant} – {self.get_art_display()}"
+
+
+def angebot_loeschbar_ab(belegdatum):
+    """Ein Monat nach dem Belegdatum (31.01. → 28./29.02.)."""
+    jahr, monat = (belegdatum.year + 1, 1) if belegdatum.month == 12 else (belegdatum.year, belegdatum.month + 1)
+    return belegdatum.replace(year=jahr, month=monat, day=min(belegdatum.day, calendar.monthrange(jahr, monat)[1]))
 
 
 class MailVersand(models.Model):
