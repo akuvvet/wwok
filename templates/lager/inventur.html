@@ -7,8 +7,8 @@
   <form method="get" class="zeile" data-livefilter>
     <div><label for="q">Artikel suchen (Nummer, Bezeichnung, EAN, Hersteller; mehrere Wörter)</label>
       <input id="q" name="q" value="{{ q }}" size="34" autofocus></div>
-    <div><label for="f-kategorie">Kategorie</label><select id="f-kategorie" name="kategorie"><option value="">alle</option>
-      {% for k in kategorien %}<option value="{{ k.pk }}" {% if kategorie == k.pk|stringformat:"s" %}selected{% endif %}>{{ k.einrueckung }}{{ k.name }}</option>{% endfor %}</select></div>
+    <div><label for="f-kategorie">Kategorie</label><select id="f-kategorie" name="kategorie" data-suchauswahl="kategorie"><option value="">alle</option>
+      {% for k in kategorien %}<option value="{{ k.pk }}" {% if kategorie == k.pk|stringformat:"s" %}selected{% endif %}>{{ k.pfad }}{% if k.nummer %} ({{ k.nummer }}){% endif %}</option>{% endfor %}</select></div>
     <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="nicht_aktiv" value="1" {% if nicht_aktiv %}checked{% endif %}> Nicht aktiv</label>
     <noscript><button type="submit" class="leise">Filtern</button></noscript>
   </form>

@@ -11,7 +11,7 @@ from apps.kern.seiten import BlaetternAdminMixin
 
 from . import kopie, leistung_import
 from . import models as m
-from .forms import VkVorschlagForm
+from .forms import KategorieForm, VkVorschlagForm
 
 
 class KundeMandantInline(admin.TabularInline):
@@ -603,6 +603,7 @@ class OnlineStatusFilter(admin.SimpleListFilter):
 
 @admin.register(m.Kategorie)
 class KategorieAdmin(StammImportMixin, admin.ModelAdmin):
+    form = KategorieForm
     import_art = "kategorie"
     import_titel = "Kategorien importieren"
     import_hinweis = (
@@ -662,6 +663,7 @@ class KategorieAdmin(StammImportMixin, admin.ModelAdmin):
     def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
         context["betroffen_artikel"] = self.betroffene_artikel(obj) if obj and obj.pk and obj.online else 0
         context["kategorie_war_online"] = bool(obj and obj.pk and obj.online)
+        context["nummer_vorschlaege"] = m.Kategorie.nummer_vorschlaege()
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     def save_model(self, request, obj, form, change):

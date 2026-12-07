@@ -96,7 +96,7 @@ class InventurFilterTest(TestCase):
         self.assertContains(r, 'data-livefilter')
         self.assertContains(r, 'name="q" value="hdmi"')
         self.assertContains(r, "data-ergebnis")
-        self.assertContains(r, "– Mäuse</option>")
+        self.assertContains(r, " › Mäuse</option>")  # Pfad statt Einrückung (07.12.2026)
         self.assertContains(r, 'name="gezaehlt_%d"' % self.kabel.pk)
         self.assertNotContains(r, 'name="gezaehlt_%d"' % self.maus.pk)
 

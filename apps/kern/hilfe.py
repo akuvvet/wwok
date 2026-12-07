@@ -463,6 +463,13 @@ HILFE = (
         _weg("Viele Artikel auf einmal", "Verwaltung → Stammdaten → Artikel → Importieren → Artikeldatei und Bilder als ZIP wählen → Importieren",
              "Im ZIP ordnet der Dateiname zu: „23995-1.jpg“ ist Bild 1 (Hauptbild) von Artikel 23995.")],
        "lager:uebersicht", "Artikel → Artikel & Bestand"),
+    _h("kategorie_anlegen", "Wie lege ich eine Kategorie oder Unterkategorie an?",
+       "kategorie anlegen, neue kategorie, unterkategorie, oberkategorie, kategorienummer, kategorie nummer, warengruppe anlegen, kategorie hinzufügen",
+       [_weg("In der Verwaltung", "Verwaltung → Stammdaten → Kategorien → Kategorie hinzufügen → Name → Übergeordnet: Name oder Nummer tippen und wählen → Nummer prüfen (wird vorgeschlagen) → Speichern",
+             "Schema der Nummer: Nummer der Oberkategorie + fortlaufende Endung, z. B. 103 → 103101, 103102 …; darunter einstellig (103101 → 1031011). "
+             "Vorgeschlagen wird die nächste freie Nummer, sie bleibt änderbar. Neue Kategorien sind offline, bis „online“ gesetzt ist.")],
+       "admin:stammdaten_kategorie_add", "Verwaltung → Kategorien → hinzufügen",
+       "In allen Kategorie-Auswahlen steht die Nummer in Klammern hinter dem Pfad; gesucht werden kann nach Name oder Nummer."),
     _h("artikel_dubletten", "Wie finde ich doppelt angelegte Artikel (Dubletten)?",
        "dublette, dubletten, doppelter artikel, doppelt angelegt, gleiche ean, gleiche herstellernummer, artikel zweimal, keine preise vom lieferanten",
        [_weg("Liste", "Artikel → Artikel & Bestand → Dubletten (Anzahl) → überzählige Artikel prüfen",

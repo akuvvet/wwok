@@ -134,6 +134,56 @@ class Kategorie(Zeitstempel):
     def __str__(self):
         return f"{self.eltern} › {self.name}" if self.eltern_id else self.name
 
+    def mit_nummer(self) -> str:
+        """Pfad mit Nummer in Klammern, z. B. „PC-Systeme › Intel-PC (103102)“ – für alle Auswahllisten (Wunsch des Nutzers 07.12.2026)."""
+        return f"{self} ({self.nummer})" if self.nummer else str(self)
+
+    @staticmethod
+    def nummer_vorschlaege() -> dict:
+        """Nächste freie Nummer je Oberkategorie (Schlüssel: pk als Text, "" = oberste Ebene), nach dem Schema aus Mention:
+        Nummer der Oberkategorie + fortlaufende Endung (103 → 103101, 103102 …; 103101 → 1031011 …). Die Länge der Endung
+        richtet sich nach den vorhandenen Unterkategorien; ohne Unterkategorien: oberste Ebene und zweite Ebene dreistellig ab 101,
+        darunter einstellig ab 1. Nur ein Vorschlag – die Nummer bleibt frei änderbar."""
+        from collections import Counter, defaultdict
+        alle = list(Kategorie.objects.values_list("pk", "nummer", "eltern_id"))
+        nummer = {pk: (n or "").strip() for pk, n, _ in alle}
+        eltern = {pk: e for pk, _, e in alle}
+        vergeben = {n for n in nummer.values() if n}
+        kinder = defaultdict(list)
+        for pk, _, e in alle:
+            kinder[e].append(pk)
+
+        def tiefe(pk):
+            t, gesehen = 0, set()
+            while eltern.get(pk) is not None and pk not in gesehen:
+                gesehen.add(pk)
+                pk, t = eltern[pk], t + 1
+            return t
+
+        def vorschlag(eltern_pk):
+            praefix = nummer.get(eltern_pk, "") if eltern_pk is not None else ""
+            if eltern_pk is not None and not praefix.isdigit():
+                return ""  # Oberkategorie ohne (numerische) Nummer: kein Schema ableitbar
+            endungen = [nummer[k][len(praefix):] for k in kinder.get(eltern_pk, [])
+                        if nummer[k].startswith(praefix) and len(nummer[k]) > len(praefix) and nummer[k][len(praefix):].isdigit()]
+            if endungen:
+                laenge = Counter(len(e) for e in endungen).most_common(1)[0][0]
+                wert = max(int(e) for e in endungen if len(e) == laenge) + 1
+            else:
+                laenge = 3 if eltern_pk is None or tiefe(eltern_pk) == 0 else 1
+                wert = 101 if laenge == 3 else 1
+            while len(str(wert)) <= laenge:
+                kandidat = praefix + str(wert).zfill(laenge)
+                if kandidat not in vergeben:
+                    return kandidat
+                wert += 1
+            return ""  # Endungen dieser Länge ausgeschöpft
+
+        ergebnis = {"": vorschlag(None)}
+        for pk, _, _ in alle:
+            ergebnis[str(pk)] = vorschlag(pk)
+        return ergebnis
+
     @staticmethod
     def offline_ids() -> set:
         """IDs aller Kategorien, die nicht wirksam online sind (selbst offline oder ein übergeordnetes offline)."""
