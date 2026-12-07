@@ -75,3 +75,60 @@ class PreiseAufAufschlagTest(TestCase):
         self.lauf("--ausfuehren", "--nur-preisliste")
         self.assertIsNone(self.frisch(self.tinte).vk1)
         self.assertEqual(self.frisch(self.maus).vk1, D("30"))  # EK nur manuell: bleibt fest
+
+
+class AusnahmenUndEigeneAufschlaegeTest(TestCase):
+    """Entscheidung des Nutzers 07.12.2026: Microsoft Windows, Office, Server behalten ihren festen Preis; sonst gelten die Regeln."""
+
+    def setUp(self):
+        st = Steuersatz.objects.get(nummer=1)
+        PreisVorgabe.objects.all().delete()
+        PreisVorgabe.objects.create(aufschlag_vk1=D("20"), aufschlag_vk2=D("20"), aufschlag_vk3=D("20"))
+        self.office = Artikel.objects.create(nummer="S1", bezeichnung="MS Office Home & Business 2019", steuersatz=st,
+                                             ek_manuell=D("10"), vk1=D("49"), vk2=D("49"), vk3=D("49"))
+        # Software ohne festen VK, Preis kommt aus eigenem Aufschlag: wird mit heutigem Preis fest
+        self.server = Artikel.objects.create(nummer="S2", bezeichnung="MS Windows Server 2022 Standard", steuersatz=st,
+                                             ek_manuell=D("100"), aufschlag_vk1=D("166"), aufschlag_vk2=D("166"), aufschlag_vk3=D("166"))
+        self.kabel = Artikel.objects.create(nummer="K1", bezeichnung="Patchkabel", steuersatz=st, ek_manuell=D("50"),
+                                            vk1=D("80"), aufschlag_vk1=D("-20"))
+        self.netzteil = Artikel.objects.create(nummer="N1", bezeichnung="Netzteil 600W", steuersatz=st, ek_manuell=D("50"),
+                                               aufschlag_vk1=D("66.67"), aufschlag_vk2=D("66.67"), aufschlag_vk3=D("66.67"))
+        self.liste = os.path.join(tempfile.mkdtemp(), "liste.csv")
+
+    def lauf(self, *argumente):
+        aus = StringIO()
+        call_command("preise_auf_aufschlag", "--liste", self.liste, "--ohne", "Windows", "--ohne", "Office", "--ohne", "Server",
+                     *argumente, stdout=aus)
+        return aus.getvalue()
+
+    def frisch(self, a):
+        return Artikel.objects.get(pk=a.pk)
+
+    def test_vorschau_aendert_nichts(self):
+        text = self.lauf("--eigene-aufschlaege-loeschen")
+        self.assertIn("Ausnahmen (--ohne): 2 Artikel, davon Preis neu fest eingetragen: 1", text)
+        self.assertIn("eigener Aufschlag gelöscht: 2 Artikel", text)
+        self.assertIsNone(self.frisch(self.server).vk1)
+        self.assertEqual(self.frisch(self.netzteil).aufschlag_vk1, D("66.67"))
+        inhalt = open(self.liste, encoding="utf-8-sig").read()
+        self.assertIn("Ausnahme: fester Preis", inhalt)
+        self.assertIn("N1;;Netzteil 600W;50,00;50,00;", inhalt)
+        self.assertIn("eigener Aufschlag gelöscht", inhalt)
+
+    def test_ausfuehren(self):
+        self.lauf("--ausfuehren", "--eigene-aufschlaege-loeschen")
+        office, server = self.frisch(self.office), self.frisch(self.server)
+        self.assertEqual((office.vk1, office.vk2, office.vk3), (D("49"), D("49"), D("49")))  # fester Preis bleibt
+        self.assertEqual(server.vk1, D("266.00"))  # 100 + 166 %, jetzt fest
+        self.assertEqual(server.aufschlag_vk1, D("166"))  # Ausnahme: eigener Aufschlag bleibt
+        kabel, netzteil = self.frisch(self.kabel), self.frisch(self.netzteil)
+        self.assertEqual((kabel.vk1, kabel.aufschlag_vk1), (None, None))  # folgt jetzt global 20 %
+        from apps.stammdaten.preise import stufenpreis
+        self.assertEqual(stufenpreis(kabel, 1), D("60.00"))
+        self.assertIsNone(netzteil.aufschlag_vk1)
+        self.assertEqual(stufenpreis(netzteil, 1), D("60.00"))
+
+    def test_ohne_loeschen_bleibt_eigener_aufschlag(self):
+        self.lauf("--ausfuehren")
+        self.assertEqual(self.frisch(self.netzteil).aufschlag_vk1, D("66.67"))
+        self.assertIsNone(self.frisch(self.kabel).vk1)
