@@ -14,6 +14,12 @@ Oben stehen die zuletzt gewählten Einträge (je Browser, localStorage). Für Ar
     background:var(--karte, var(--body-bg, #fff)); color:var(--text, var(--body-fg, #222));
     border:1px solid var(--rand, var(--border-color, #ccc)); border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.18); }
   .suchauswahl > ul[hidden] { display:none; }
+  /* Verwaltung: Django-Admin schneidet Formularzeilen ab (overflow:hidden) – die Klappliste muss vorne und groß darüber liegen
+     (für alle Verwaltungsseiten, Wunsch des Nutzers 07.12.2026; vorher nur in der Shop-Maske) */
+  .form-row:has(.suchauswahl), fieldset:has(.suchauswahl), .inline-related:has(.suchauswahl), .tabular:has(.suchauswahl) { overflow:visible; }
+  .form-row:has(.suchauswahl:focus-within), .inline-related:has(.suchauswahl:focus-within) { position:relative; z-index:20; }
+  .form-row .suchauswahl { min-width:min(560px, 92vw); }
+  .form-row .suchauswahl > ul { min-width:min(760px, 94vw); max-height:min(480px, 60vh); }
   .suchauswahl li { padding:5px 10px; cursor:pointer; white-space:normal; overflow-wrap:anywhere; line-height:1.3; }  /* langer Pfad bricht um statt „…“ */
   .suchauswahl li[aria-selected=true] { background:var(--akzent, var(--selected-row, #dbeafe)); color:var(--akzent-text, inherit); }
   .suchauswahl li.sa-titel { cursor:default; font-size:11px; text-transform:uppercase; letter-spacing:.5px; opacity:.6; padding-top:6px; }
