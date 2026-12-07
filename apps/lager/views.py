@@ -56,7 +56,7 @@ def kategorien_baum():
     kinder = {}
     for k in alle:
         kinder.setdefault(k.eltern_id, []).append(k)
-    ergebnis, gesehen = [], set()
+    ergebnis, gesehen, pfade = [], set(), {}
 
     def anhaengen(eltern_id, tiefe):
         for k in kinder.get(eltern_id, []):
@@ -64,6 +64,9 @@ def kategorien_baum():
                 continue
             gesehen.add(k.pk)
             k.einrueckung = "  " * (tiefe - 1) + "– " if tiefe else ""
+            # Pfad wie str(k), ohne Abfrage je Ebene: steht mit Nummer im Suchfeld des Filters (Wunsch des Nutzers 07.12.2026)
+            k.pfad = f"{pfade[eltern_id]} › {k.name}" if eltern_id in pfade else k.name
+            pfade[k.pk] = k.pfad
             ergebnis.append(k)
             anhaengen(k.pk, tiefe + 1)
 

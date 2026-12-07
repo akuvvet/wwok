@@ -172,18 +172,45 @@ class SuchAuswahlMehrfach(SuchAuswahl):
     value_omitted_from_data = forms.SelectMultiple.value_omitted_from_data
 
 
-def kategorie_suchauswahl(form):
-    """Kategoriefeld als Suchauswahl: Pfad und Nummer durchsuchbar, Offline-Kategorien markiert."""
+def kategorie_mit_nummer(feld, name="kategorie"):
+    """Kategorie-Auswahl beschriften: Pfad mit Nummer in Klammern (Wunsch des Nutzers 07.12.2026), Pfad ohne Einzelabfragen."""
     from .models import Kategorie
-    feld = form.fields.get("kategorie")
+    if hasattr(feld, "queryset"):
+        feld.queryset = Kategorie.objects.select_related("eltern__eltern__eltern__eltern").order_by("name")
+        feld.label_from_instance = lambda k: k.mit_nummer()
+
+
+def kategorie_suchauswahl(form, name="kategorie"):
+    """Kategoriefeld als Suchauswahl: Pfad und Nummer durchsuchbar und sichtbar, Offline-Kategorien markiert."""
+    from .models import Kategorie
+    feld = form.fields.get(name)
     if feld is None:
         return
+    kategorie_mit_nummer(feld)
     huelle = feld.widget if hasattr(feld.widget, "widget") else None  # Verwaltung: Wrapper mit „+“/Bearbeiten-Symbolen bleibt
     alt = huelle.widget if huelle else feld.widget
     neu = SuchAuswahl(attrs=alt.attrs, schluessel="kategorie",
                       suche=dict(Kategorie.objects.exclude(nummer=None).values_list("pk", "nummer")),
                       offline=Kategorie.offline_ids())
-    neu.choices, neu.is_required = alt.choices, alt.is_required
+    neu.choices, neu.is_required = feld.choices, alt.is_required
+    if huelle:
+        huelle.widget = neu
+    else:
+        feld.widget = neu
+
+
+def leistungskategorie_suchauswahl(form):
+    """Leistungskategorie (Typ L) wie die Artikelkategorie: Name mit Nummer in Klammern, als Suchfeld."""
+    from .models import Leistungskategorie
+    feld = form.fields.get("leistungskategorie")
+    if feld is None or not hasattr(feld, "queryset"):
+        return
+    feld.queryset = Leistungskategorie.objects.order_by("name")
+    feld.label_from_instance = lambda k: f"{k.name} ({k.nummer})" if k.nummer else k.name
+    huelle = feld.widget if hasattr(feld.widget, "widget") else None
+    alt = huelle.widget if huelle else feld.widget
+    neu = SuchAuswahl(attrs=alt.attrs, schluessel="leistungskategorie")
+    neu.choices, neu.is_required = feld.choices, alt.is_required
     if huelle:
         huelle.widget = neu
     else:
@@ -230,6 +257,7 @@ class VkVorschlagForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         kategorie_suchauswahl(self)
+        leistungskategorie_suchauswahl(self)
         nachfolger_suchauswahl(self)
         if "preiseinheit" in self.fields:  # leer = 1 (ältere Aufrufe, Verwaltung und Importe schicken das Feld nicht mit)
             self.fields["preiseinheit"].required = False
@@ -384,7 +412,7 @@ class ArtikelForm(VkVorschlagForm):
         datum_felder(self)
         if "weitere_kategorien" in self.fields:  # Suchfeld mit Kästchen je gewählter Kategorie; die Hauptkategorie bleibt das Feld darüber
             feld = self.fields["weitere_kategorien"]
-            feld.queryset = Kategorie.objects.order_by("name")
+            kategorie_mit_nummer(feld)
             feld.widget = SuchAuswahlMehrfach(attrs={"size": 5}, schluessel="kategorie",
                                               suche=dict(Kategorie.objects.exclude(nummer=None).values_list("pk", "nummer")),
                                               offline=Kategorie.offline_ids())
@@ -421,3 +449,36 @@ class ArtikelMandantForm(forms.ModelForm):
         if mi is not None and ma is not None and ma < mi:
             self.add_error("maximalbestand", "Der Maximalbestand darf nicht unter dem Mindestbestand liegen.")
         return daten
+
+
+class KategorieForm(forms.ModelForm):
+    """Kategorie in der Verwaltung (Wunsch des Nutzers 07.12.2026): Oberkategorie als Suchfeld mit Nummer in Klammern;
+    die Nummer wird beim Wählen der Oberkategorie nach dem Schema vorgeschlagen (Kategorie.nummer_vorschlaege)."""
+
+    class Meta:
+        from .models import Kategorie as _K
+        model = _K
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .models import Kategorie
+        if "nummer" in self.fields:
+            self.fields["nummer"].help_text = ("Schema: Nummer der Oberkategorie + fortlaufende Endung, z. B. 103 → 103101, 103102 … "
+                                               "Beim Wählen der Oberkategorie wird die nächste freie Nummer vorgeschlagen.")
+        feld = self.fields.get("eltern")
+        if feld is None:
+            return
+        kategorie_mit_nummer(feld)
+        if self.instance.pk:  # sich selbst und die eigenen Unterkategorien nicht als Oberkategorie anbieten
+            feld.queryset = feld.queryset.exclude(pk__in=self.instance.mit_unterkategorien())
+        huelle = feld.widget if hasattr(feld.widget, "widget") else None
+        alt = huelle.widget if huelle else feld.widget
+        neu = SuchAuswahl(attrs={**alt.attrs, "data-nummer-vorschlag": "1"}, schluessel="kategorie",
+                          suche=dict(Kategorie.objects.exclude(nummer=None).values_list("pk", "nummer")),
+                          offline=Kategorie.offline_ids())
+        neu.choices, neu.is_required = feld.choices, False
+        if huelle:
+            huelle.widget = neu
+        else:
+            feld.widget = neu

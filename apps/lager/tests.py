@@ -184,9 +184,9 @@ class UebersichtKategorieUndBetragTest(TestCase):
 
     def test_unterkategorie_im_filter_waehlbar_und_eingerueckt(self):
         r = self.client.get(reverse("lager:uebersicht"))
-        self.assertContains(r, "– Mäuse</option>")
+        self.assertContains(r, " › Mäuse</option>")  # Pfad statt Einrückung (07.12.2026)
         html = r.content.decode()
-        self.assertLess(html.index(">Hardware</option>"), html.index("– Mäuse</option>"))  # Unterkategorie unter der Hauptkategorie
+        self.assertLess(html.index(">Hardware</option>"), html.index(" › Mäuse</option>"))  # Unterkategorie unter der Hauptkategorie
         r = self.client.get(reverse("lager:uebersicht"), {"kategorie": self.unter.pk})
         self.assertEqual([z["artikel"].nummer for z in r.context["zeilen"]], ["A1"])
         self.assertContains(r, "selected")

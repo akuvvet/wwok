@@ -232,9 +232,17 @@ Oben stehen die zuletzt gewählten Einträge (je Browser, localStorage). Für Ar
         } else {
           treffer = eintraege.filter(function (e) { return frei(e) && woerter.every(function (w) { return e.suche.indexOf(w) >= 0; }); });
           var erstes = woerter[0];  // „8“ → „8 – Vorkasse“ vor „3 – Zahlbar innerhalb 8 Tagen“: Anfang des Textes zuerst
-          function rang(e) { var t = norm(e.text); return t.indexOf(erstes + ' ') === 0 ? 0 : t.indexOf(erstes) === 0 ? 1 : 2; }
-          treffer = treffer.map(function (e, i) { return [rang(e), i, e]; })
-            .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+          // Nummer (data-suche) zuerst: „103“ → „PC-Systeme (103)“, dann 103101, 103102 … (kürzere Nummern vor längeren, 07.12.2026)
+          function nummer(e) { return norm(e.option.dataset.suche || ''); }
+          function rang(e) {
+            var n = nummer(e), t = norm(e.text);
+            if (n && n === erstes) return -2;
+            if (n && n.indexOf(erstes) === 0) return -1;
+            return t.indexOf(erstes + ' ') === 0 ? 0 : t.indexOf(erstes) === 0 ? 1 : 2;
+          }
+          treffer = treffer.map(function (e, i) { var r = rang(e); return [r, r === -1 ? nummer(e) : '', i, e]; })
+            .sort(function (a, b) { return a[0] - b[0] || a[1].length - b[1].length || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) || a[2] - b[2]; })
+            .map(function (x) { return x[3]; });
           treffer.slice(0, MAX).forEach(function (e, i) { html += zeile(e, woerter, i); });
           if (!treffer.length) html = '<li class="sa-leer" role="presentation">Keine Treffer</li>';
         }

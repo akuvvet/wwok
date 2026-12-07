@@ -34,3 +34,28 @@ document.addEventListener("DOMContentLoaded", function () {
 </script>
 {% endif %}
 {% endblock %}
+{% block admin_change_form_document_ready %}{{ block.super }}
+{% comment %}Oberkategorie als Suchfeld mit Nummer (Wunsch des Nutzers 07.12.2026); die Nummer wird beim Wählen der
+Oberkategorie vorgeschlagen, solange das Feld leer ist oder noch den letzten Vorschlag enthält.{% endcomment %}
+{% include "_suchauswahl.html" %}
+{{ nummer_vorschlaege|json_script:"nummer-vorschlaege" }}
+<script>
+  (function () {
+    var vorschlaege = JSON.parse(document.getElementById('nummer-vorschlaege').textContent);
+    var eltern = document.getElementById('id_eltern'), nummer = document.getElementById('id_nummer');
+    if (!eltern || !nummer) return;
+    var hinweis = document.createElement('div'); hinweis.className = 'help'; hinweis.setAttribute('aria-live', 'polite');
+    nummer.insertAdjacentElement('afterend', hinweis);
+    var letzter = null;
+    function vorschlagen(setzen) {
+      var v = vorschlaege[eltern.value || ''] || '';
+      hinweis.textContent = v ? 'Vorschlag: ' + v + (nummer.value && nummer.value !== v ? ' (eingetragen ist ' + nummer.value + ')' : '') : '';
+      if (setzen && v && (!nummer.value || nummer.value === letzter)) { nummer.value = v; hinweis.textContent = 'Vorschlag: ' + v; }
+      letzter = v;
+    }
+    eltern.addEventListener('change', function () { vorschlagen(true); });
+    nummer.addEventListener('input', function () { if (hinweis.textContent) vorschlagen(false); });
+    if (!nummer.value) vorschlagen(true);  // vorhandene Kategorie mit Nummer: erst beim Wechsel der Oberkategorie
+  })();
+</script>
+{% endblock %}
