@@ -7,8 +7,83 @@
   .form-row:has(.suchauswahl:focus-within) { position:relative; z-index:20; }
   body .suchauswahl { min-width:min(560px, 92vw); }
   body .suchauswahl > ul { min-width:min(760px, 94vw); max-height:min(480px, 60vh); }
+  /* Katalogregeln einzeln auf-/zuklappbar (07.12.2026): zugeklappt nur die Kopfzeile mit Kurzinfo */
+  #katalogregeln-group .inline-related > h3 { cursor:pointer; user-select:none; }
+  #katalogregeln-group .inline-related > h3 .kr-pfeil { display:inline-block; width:1em; transition:transform .15s; }
+  #katalogregeln-group .inline-related.kr-offen > h3 .kr-pfeil { transform:rotate(90deg); }
+  #katalogregeln-group .inline-related > h3 .kr-info { font-weight:normal; opacity:.8; margin-left:8px; }
+  #katalogregeln-group .inline-related.kr-zu > fieldset { display:none; }
+  #katalogregeln-group .kr-knoepfe { display:flex; gap:8px; margin:6px 0 10px; }
 </style>
 {% endblock %}
 {% block admin_change_form_document_ready %}{{ block.super }}
 {% include "_suchauswahl.html" %}
+<script>
+(function () {
+  var gruppe = document.getElementById('katalogregeln-group');
+  if (!gruppe) return;
+  function text(regel, feld) {
+    var el = regel.querySelector('[name$="-' + feld + '"]');
+    if (!el) return '';
+    if (el.tagName === 'SELECT') { var o = el.options[el.selectedIndex]; return o && o.value ? o.text.trim() : ''; }
+    return (el.value || '').trim();
+  }
+  function info(regel) {
+    var aktiv = regel.querySelector('[name$="-aktiv"]'), teile = [];
+    if (aktiv && !aktiv.checked) teile.push('inaktiv');
+    var lief = text(regel, 'lieferant'), kat = text(regel, 'kategorie'), mb = text(regel, 'mindestbestand');
+    if (lief) teile.push(lief);
+    if (kat) teile.push('→ ' + kat);
+    if (mb) teile.push('Bestand ≥ ' + mb);
+    return teile.join(' · ');
+  }
+  function setzen(regel, offen) {
+    regel.classList.toggle('kr-offen', offen);
+    regel.classList.toggle('kr-zu', !offen);
+    var h3 = regel.querySelector(':scope > h3');
+    if (h3) h3.setAttribute('aria-expanded', offen ? 'true' : 'false');
+  }
+  function einrichten(regel) {
+    if (regel.classList.contains('empty-form') || regel.dataset.krFertig) return;
+    regel.dataset.krFertig = '1';
+    var h3 = regel.querySelector(':scope > h3');
+    if (!h3) return;
+    var pfeil = document.createElement('span'); pfeil.className = 'kr-pfeil'; pfeil.textContent = '▸';
+    h3.insertBefore(pfeil, h3.firstChild);
+    var kurz = document.createElement('span'); kurz.className = 'kr-info';
+    var label = h3.querySelector('.inline_label');
+    if (label) label.after(kurz); else h3.appendChild(kurz);
+    function auffrischen() { kurz.textContent = info(regel); }
+    auffrischen();
+    regel.addEventListener('change', auffrischen);
+    h3.setAttribute('role', 'button'); h3.tabIndex = 0;
+    h3.title = 'Klicken zum Auf- oder Zuklappen';
+    function umschalten(e) {
+      if (e.target.closest('.delete, input, label, a')) return;  // „Löschen“ bleibt anklickbar
+      e.preventDefault();
+      setzen(regel, !regel.classList.contains('kr-offen'));
+    }
+    h3.addEventListener('click', umschalten);
+    h3.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') umschalten(e); });
+    // Neue Regeln und Regeln mit Fehlermeldung bleiben offen, gespeicherte starten zugeklappt
+    var offen = !regel.classList.contains('has_original') || !!regel.querySelector('.errorlist, .errors');
+    setzen(regel, offen);
+  }
+  gruppe.querySelectorAll('.inline-related').forEach(einrichten);
+  var knoepfe = document.createElement('div'); knoepfe.className = 'kr-knoepfe';
+  [['Alle aufklappen', true], ['Alle zuklappen', false]].forEach(function (k) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'button'; b.textContent = k[0];
+    b.addEventListener('click', function () {
+      gruppe.querySelectorAll('.inline-related:not(.empty-form)').forEach(function (r) { setzen(r, k[1]); });
+    });
+    knoepfe.appendChild(b);
+  });
+  var titel = gruppe.querySelector('h2');
+  if (titel) titel.after(knoepfe); else gruppe.insertBefore(knoepfe, gruppe.firstChild);
+  document.addEventListener('formset:added', function (e) {
+    var regel = e.target && e.target.closest ? e.target.closest('.inline-related') : null;
+    if (regel && gruppe.contains(regel)) einrichten(regel);
+  });
+})();
+</script>
 {% endblock %}

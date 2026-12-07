@@ -343,3 +343,12 @@ class KatalogSeiteTest(Basis):
         self.assertContains(r, 'data-suche="API"')  # Kurzname des Lieferanten durchsuchbar
         self.assertContains(r, "window.wwokSuchauswahl = function")
         self.assertContains(r, "formset:added")  # auch bei „Weitere Katalogregel hinzufügen“
+
+    def test_regeln_aufklappbar(self):
+        # Wunsch des Nutzers 07.12.2026: Katalogregeln einzeln auf-/zuklappen, damit nicht viel gescrollt werden muss
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        r = self.client.get(reverse("admin:shop_shop_change", args=[self.shop.pk]))
+        self.assertContains(r, "getElementById('katalogregeln-group')")
+        self.assertContains(r, "Alle zuklappen")
+        self.assertContains(r, ".inline-related.kr-zu > fieldset { display:none; }")
+        self.assertContains(r, 'id="katalogregeln-group"')  # Gruppe, an der das Skript hängt
