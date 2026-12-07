@@ -798,3 +798,51 @@ class KundensucheTest(TestCase):
         Position.objects.create(beleg=ls, bezeichnung="X", einzelpreis=Decimal("1"))  # nur Belege mit Position erscheinen
         r = self.client.get(reverse("verkauf:kunde", args=[self.a.pk]))
         self.assertContains(r, 'href="%s" data-tip="Bestellung AB-7"' % reverse("verkauf:beleg", args=[ab.pk]))
+
+
+class VersendetesAngebotLoeschenTest(TestCase):
+    """Entscheidung des Nutzers 07.12.2026: ein per E-Mail versendetes Angebot ist nach einem Monat löschbar,
+    wenn daraus kein Beleg entstanden ist; der Versandnachweis bleibt erhalten."""
+
+    def setUp(self):
+        from datetime import date, timedelta
+        from django.utils import timezone
+        from .models import MailVersand
+        self.m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.k = Kunde.objects.create(nummer="1", name1="K")
+        heute = timezone.localdate()
+        self.alt = Beleg.objects.create(mandant=self.m, art=Belegart.ANGEBOT, kunde=self.k, nummer="AN-ALT",
+                                        belegdatum=heute - timedelta(days=40))
+        self.neu = Beleg.objects.create(mandant=self.m, art=Belegart.ANGEBOT, kunde=self.k, nummer="AN-NEU", belegdatum=heute)
+        for b in (self.alt, self.neu):
+            Position.objects.create(beleg=b, bezeichnung="X", menge=1, einzelpreis=Decimal("1"))
+            MailVersand.objects.create(beleg=b, mandant=self.m, an="k@example.com", betreff="Angebot", text="t", erfolgreich=True)
+        self.date = date
+
+    def test_frisch_versendet_gesperrt_mit_datum(self):
+        grund = self.neu.loeschhindernis()
+        self.assertIn("löschbar ab", grund)
+
+    def test_nach_einem_monat_loeschbar_nachweis_bleibt(self):
+        from .models import MailVersand
+        self.assertIsNone(self.alt.loeschhindernis())
+        self.alt.delete()
+        mail = MailVersand.objects.get(an="k@example.com", beleg__isnull=True)
+        self.assertIn("Angebot AN-ALT (gelöscht am", mail.bezug)
+        self.assertEqual(mail.betreff, "Angebot")
+
+    def test_mit_folgebeleg_bleibt_gesperrt(self):
+        self.alt.kopieren_als(Belegart.AUFTRAG)
+        self.assertIn("Beleg entstanden", self.alt.loeschhindernis())
+
+    def test_andere_belegart_versendet_bleibt_gesperrt(self):
+        from .models import MailVersand
+        auftrag = Beleg.objects.create(mandant=self.m, art=Belegart.AUFTRAG, kunde=self.k, nummer="AB-1",
+                                       belegdatum=self.date(2020, 1, 1))
+        MailVersand.objects.create(beleg=auftrag, mandant=self.m, an="k@example.com", betreff="AB", text="t")
+        self.assertIn("Versandnachweis", auftrag.loeschhindernis())
+
+    def test_monatsende(self):
+        from .models import angebot_loeschbar_ab
+        self.assertEqual(angebot_loeschbar_ab(self.date(2027, 1, 31)), self.date(2027, 2, 28))
+        self.assertEqual(angebot_loeschbar_ab(self.date(2026, 12, 4)), self.date(2027, 1, 4))
