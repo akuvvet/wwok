@@ -1,5 +1,14 @@
 {% extends "admin/change_form.html" %}
 {% comment %}Katalogregeln: Lieferant und Kategorie im Shop als Suchfeld (templates/_suchauswahl.html).{% endcomment %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  /* Django-Admin schneidet Formularzeilen ab (overflow:hidden) – die Klappliste muss darüber hinausragen (07.12.2026) */
+  .form-row:has(.suchauswahl), fieldset:has(.suchauswahl), .inline-related:has(.suchauswahl) { overflow:visible; }
+  .form-row:has(.suchauswahl:focus-within) { position:relative; z-index:20; }
+  body .suchauswahl { min-width:min(560px, 92vw); }
+  body .suchauswahl > ul { min-width:min(760px, 94vw); max-height:min(480px, 60vh); }
+</style>
+{% endblock %}
 {% block admin_change_form_document_ready %}{{ block.super }}
 {% include "_suchauswahl.html" %}
 {% endblock %}
