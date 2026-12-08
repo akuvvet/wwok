@@ -203,8 +203,9 @@ def aufteilen(betrag, belege) -> tuple:
 
 
 @transaction.atomic
-def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None) -> dict:
-    """Liest eine Bankdatei ein; Dubletten werden übersprungen, Eingänge automatisch zugeordnet."""
+def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None, ab=None) -> dict:
+    """Liest eine Bankdatei ein; Dubletten werden übersprungen, Eingänge automatisch zugeordnet.
+    ab: nur Umsätze ab diesem Buchungsdatum (automatischer Upload); ältere stehen im Ergebnis als „zu_alt“."""
     try:
         umsaetze = lese_camt(inhalt) if dateiname.lower().endswith(".xml") else lese_csv(inhalt)
     except (ValueError, LookupError, csv.Error) as fehler:  # z. B. fremde Zeichenkodierung im XML, überlanges CSV-Feld
@@ -215,6 +216,11 @@ def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None) -> dict:
         if u["iban"].replace(" ", "").upper() in eigene:
             u["iban"] = ""  # Spalte mit dem eigenen Konto (StarMoney): nicht als IBAN des Zahlers speichern
     ergebnis = {"gelesen": len(umsaetze), "neu": 0, "doppelt": 0, "automatisch": 0}
+    if ab is not None:
+        alle = len(umsaetze)
+        umsaetze = [u for u in umsaetze if u["datum"] >= ab]
+        if alle - len(umsaetze):
+            ergebnis["zu_alt"] = alle - len(umsaetze)
     neu = []
     gleiche = {}
     for u in umsaetze:
