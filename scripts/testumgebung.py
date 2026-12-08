@@ -31,6 +31,12 @@ def vorbereiten():
     benutzer.set_password(passwort)
     benutzer.save()
     (BASIS / ".lokal_testzugang").write_text(f"{BENUTZER}\n{passwort}\n", encoding="utf-8")
+    # Bank-Upload (scripts/bank_upload.ps1) lokal ausprobieren: ein Testschlüssel für alle Mandanten, bei jedem Start neu
+    from apps.kern.models import Mandant
+    schluessel = secrets.token_urlsafe(48)
+    for kurzname in Mandant.objects.values_list("kurzname", flat=True):
+        os.environ[f"BANK_UPLOAD_SCHLUESSEL_{kurzname.upper()}"] = schluessel
+    (BASIS / ".lokal_bankupload").write_text(schluessel + "\n", encoding="utf-8")
 
 
 if os.environ.get("RUN_MAIN") != "true":  # der Neustart nach Codeänderungen bereitet nicht erneut vor

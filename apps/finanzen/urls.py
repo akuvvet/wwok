@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import bank_upload, views
 
 app_name = "finanzen"
 
@@ -21,6 +21,7 @@ urlpatterns = [
     path("bank/", views.bank, name="bank"),
     path("bank/<int:umsatz_id>/", views.bank_zuordnen, name="bank_zuordnen"),
     path("bank/nachbuchen/", views.bank_nachbuchen, name="bank_nachbuchen"),
+    path("bank/upload/<str:kurzname>/", bank_upload.upload, name="bank_upload"),
     path("kassenbuch/", views.kassenbuch, name="kassenbuch"),
     path("lastschrift/", views.lastschrift, name="lastschrift"),
     path("lastschrift/export/", views.lastschrift_export, name="lastschrift_export"),

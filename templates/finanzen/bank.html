@@ -12,6 +12,9 @@
   </form>
   <p style="opacity:.8">Eingänge mit Rechnungsnummer (z. B. RE2026-00012) im Verwendungszweck werden sofort gebucht, auch als Teilzahlung; stehen mehrere Nummern drin,
      wird der Betrag der Reihe nach auf deren offene Beträge verteilt. Nur eine Überzahlung bleibt als Vorschlag zur Prüfung. Bereits importierte Umsätze werden übersprungen.</p>
+  <p style="opacity:.8">Automatischer Import vom Büro-PC (StarMoney-Exportordner):
+    {% if upload_aktiv %}eingerichtet · zuletzt neue Umsätze: {% if upload_zuletzt %}{{ upload_zuletzt|date:"d.m.Y H:i" }}{% else %}noch keiner{% endif %} · Adresse: <code>{{ upload_adresse }}</code>
+    {% else %}nicht eingerichtet (Anleitung in der Hilfe unter „Kontoauszug automatisch einlesen“).{% endif %}</p>
   <form method="post" action="{% url 'finanzen:bank_nachbuchen' %}" data-frage="Offene Eingänge mit Rechnungsnummer jetzt buchen (auch Teilzahlungen und Aufteilung auf mehrere Rechnungen)?">{% csrf_token %}
     <button type="submit" class="leise">Vorschläge nachbuchen</button></form>
 </div>
