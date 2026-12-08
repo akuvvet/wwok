@@ -26,8 +26,9 @@ SPALTEN = {
     "datum": ("buchungstag", "buchungsdatum", "datum", "buchung", "valuta"),
     "betrag": ("betrag", "umsatz", "betrag (eur)", "betrag in eur"),
     "name": ("name zahlungsbeteiligter", "beguenstigter/zahlungspflichtiger", "begünstigter/zahlungspflichtiger",
-             "auftraggeber/empfänger", "auftraggeber", "name", "zahlungspflichtiger"),
-    "iban": ("iban zahlungsbeteiligter", "iban", "kontonummer/iban", "iban auftraggeber"),
+             "auftraggeber/empfänger", "begünstigter/absender - name", "auftraggeber", "name", "zahlungspflichtiger"),
+    # die Gegenseite zuerst: in StarMoney heißt die Spalte mit dem eigenen Konto schlicht „IBAN“
+    "iban": ("iban zahlungsbeteiligter", "begünstigter/absender - iban", "iban auftraggeber", "iban", "kontonummer/iban"),
     "zweck": ("verwendungszweck", "buchungstext", "zweck", "verwendungszweck/buchungstext"),
 }
 
@@ -208,6 +209,10 @@ def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None) -> dict:
         umsaetze = lese_camt(inhalt) if dateiname.lower().endswith(".xml") else lese_csv(inhalt)
     except (ValueError, LookupError, csv.Error) as fehler:  # z. B. fremde Zeichenkodierung im XML, überlanges CSV-Feld
         raise ImportFehler(f"Datei nicht lesbar: {fehler}")
+    eigene = (mandant.iban or "").replace(" ", "").upper()
+    for u in umsaetze:
+        if eigene and u["iban"].replace(" ", "").upper() == eigene:
+            u["iban"] = ""  # Spalte mit dem eigenen Konto (StarMoney): nicht als IBAN des Zahlers speichern
     ergebnis = {"gelesen": len(umsaetze), "neu": 0, "doppelt": 0, "automatisch": 0}
     neu = []
     gleiche = {}
