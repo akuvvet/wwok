@@ -120,7 +120,8 @@ def ohne_lieferant_hinweis(request):
 
     from apps.stammdaten.models import Artikel
     seit = timezone.now() - timedelta(days=7)
-    qs = Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False).filter(
+    from apps.einkauf.ohne_quelle import meldenswert
+    qs = meldenswert(Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False)).filter(
         Q(ohne_lieferant_offline_am__gte=seit) | Q(typ="G"))
     anzahl = qs.count()
     if not anzahl:
