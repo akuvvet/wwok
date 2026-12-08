@@ -209,9 +209,10 @@ def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None) -> dict:
         umsaetze = lese_camt(inhalt) if dateiname.lower().endswith(".xml") else lese_csv(inhalt)
     except (ValueError, LookupError, csv.Error) as fehler:  # z. B. fremde Zeichenkodierung im XML, überlanges CSV-Feld
         raise ImportFehler(f"Datei nicht lesbar: {fehler}")
-    eigene = (mandant.iban or "").replace(" ", "").upper()
+    # eigene Konten: die IBAN am Mandanten und alle Konten unter Verwaltung → Mandanten → Konten (mehrere Bankkonten je Firma)
+    eigene = {(i or "").replace(" ", "").upper() for i in (mandant.iban, *mandant.zahlungskonten.values_list("iban", flat=True))} - {""}
     for u in umsaetze:
-        if eigene and u["iban"].replace(" ", "").upper() == eigene:
+        if u["iban"].replace(" ", "").upper() in eigene:
             u["iban"] = ""  # Spalte mit dem eigenen Konto (StarMoney): nicht als IBAN des Zahlers speichern
     ergebnis = {"gelesen": len(umsaetze), "neu": 0, "doppelt": 0, "automatisch": 0}
     neu = []

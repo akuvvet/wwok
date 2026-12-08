@@ -143,3 +143,14 @@ class BankUploadTest(TestCase):
         kopf = "IBAN;Betrag;Buchungstag;Begünstigter/Absender - Name;Begünstigter/Absender - IBAN;Verwendungszweckzeile 1\n"
         self.senden((kopf + "DE02120300000000202051;10,00;07.12.2026;Kunde GmbH;DE89370400440532013000;Danke\n").encode("cp1252"))
         self.assertEqual(Bankumsatz.objects.get().iban, "DE89370400440532013000")
+
+    def test_jedes_bankkonto_des_mandanten_gilt_als_eigenes_konto(self):
+        from apps.kern.models import Zahlungskonto
+        Mandant.objects.filter(pk=self.okay.pk).update(iban="DE02120300000000202051")
+        Zahlungskonto.objects.create(mandant=self.okay, art="bank", bezeichnung="Postbank", iban="DE89370400440532013000")
+        Zahlungskonto.objects.create(mandant=self.zone, art="bank", bezeichnung="ZONE-Konto", iban="DE75512108001245126199")
+        kopf = "IBAN;Betrag;Buchungstag;Begünstigter/Absender - Name;Verwendungszweckzeile 1\n"
+        zeilen = ("DE89 3704 0044 0532 0130 00;10,00;07.12.2026;Kunde A;zweites eigenes Konto\n"
+                  "DE75512108001245126199;20,00;07.12.2026;Kunde B;Konto des anderen Mandanten\n")
+        self.senden((kopf + zeilen).encode("cp1252"))
+        self.assertEqual(dict(Bankumsatz.objects.values_list("name", "iban")), {"Kunde A": "", "Kunde B": "DE75512108001245126199"})
