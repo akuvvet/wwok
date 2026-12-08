@@ -16,7 +16,8 @@ from . import services
 from .models import Bankumsatz, Lastschrift, Zahlart
 
 LASTSCHRIFT_TAGE = 5  # so weit darf die Gutschrift der Bank vom Einzugsdatum abweichen, wenn die Referenz im Auszug fehlt
-RUECKGEBUEHR_MAX = Decimal("20")  # Rücklastschrift: die Bank belastet oft Betrag + Gebühr in einer Summe
+BETRAG_MAX = Decimal(10) ** 10  # mehr Stellen fasst Bankumsatz.betrag nicht
+RUECKGEBUEHR_MAX =Decimal("20")  # Rücklastschrift: die Bank belastet oft Betrag + Gebühr in einer Summe
 
 RECHNUNGSNR = re.compile(r"(RE|PF)\s?(\d{4})\s?-?\s?(\d{5,})", re.IGNORECASE)  # Rechnung oder Proforma (Vorkasse)
 
@@ -45,7 +46,7 @@ def zahl(text) -> Decimal:
         wert = Decimal(t)
     except InvalidOperation:
         raise ImportFehler(f"Betrag nicht lesbar: {text}")
-    if not wert.is_finite():
+    if not wert.is_finite() or abs(wert) >= BETRAG_MAX:
         raise ImportFehler(f"Betrag nicht lesbar: {text}")
     return wert
 
@@ -203,7 +204,10 @@ def aufteilen(betrag, belege) -> tuple:
 @transaction.atomic
 def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None) -> dict:
     """Liest eine Bankdatei ein; Dubletten werden übersprungen, Eingänge automatisch zugeordnet."""
-    umsaetze = lese_camt(inhalt) if dateiname.lower().endswith(".xml") else lese_csv(inhalt)
+    try:
+        umsaetze = lese_camt(inhalt) if dateiname.lower().endswith(".xml") else lese_csv(inhalt)
+    except (ValueError, LookupError, csv.Error) as fehler:  # z. B. fremde Zeichenkodierung im XML, überlanges CSV-Feld
+        raise ImportFehler(f"Datei nicht lesbar: {fehler}")
     ergebnis = {"gelesen": len(umsaetze), "neu": 0, "doppelt": 0, "automatisch": 0}
     neu = []
     gleiche = {}

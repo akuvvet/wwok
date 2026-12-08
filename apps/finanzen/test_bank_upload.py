@@ -1,0 +1,129 @@
+"""Automatischer Bankauszug-Upload vom Büro-PC: Schlüssel je Mandant, Mandantentrennung, Import wie von Hand."""
+import os
+from decimal import Decimal
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from apps.kern.models import Mandant
+from apps.stammdaten.models import Kunde, Zahlungsbedingung
+from apps.verkauf.models import Beleg, Belegart, Position
+
+from . import bank_upload, services
+from .models import Bankumsatz
+
+KOPF = "Buchungstag;Name;IBAN;Verwendungszweck;Betrag\n"
+OKAY, ZONE = "o" * 40, "z" * 40
+CAMT = (b'<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Ntry>'
+        b'<Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-12-01</Dt></BookgDt>'
+        b'<NtryDtls><TxDtls><RmtInf><Ustrd>Danke</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>')
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+@mock.patch.dict(os.environ, {"BANK_UPLOAD_SCHLUESSEL_OKAY": OKAY, "BANK_UPLOAD_SCHLUESSEL_ZONE": ZONE})
+class BankUploadTest(TestCase):
+    def setUp(self):
+        self.okay = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.zone = Mandant.objects.create(kurzname="ZONE", firmenname="ZONE Handel")
+
+    def senden(self, inhalt, mandant="OKAY", schluessel=OKAY, **extra):
+        kopf = {"HTTP_AUTHORIZATION": f"Bearer {schluessel}"} if schluessel is not None else {}
+        return self.client.post(reverse("finanzen:bank_upload", args=[mandant]), data=inhalt,
+                                content_type="application/octet-stream", **kopf, **extra)
+
+    def csv(self, zweck="Danke", betrag="50,00"):
+        return (KOPF + f"01.12.2026;Kunde GmbH;DE02;{zweck};{betrag}\n").encode("cp1252")
+
+    def test_csv_wird_eingelesen_ohne_anmeldung_und_ohne_csrf(self):
+        from django.test import Client
+        fremd = Client(enforce_csrf_checks=True)
+        antwort = fremd.post(reverse("finanzen:bank_upload", args=["OKAY"]), data=self.csv(),
+                             content_type="application/octet-stream", HTTP_AUTHORIZATION=f"Bearer {OKAY}")
+        self.assertEqual(antwort.status_code, 200)
+        self.assertEqual(antwort.json(), {"gelesen": 1, "neu": 1, "doppelt": 0, "automatisch": 0})
+        u = Bankumsatz.objects.get()
+        self.assertEqual((u.mandant, u.betrag, u.importiert_von), (self.okay, Decimal("50.00"), None))
+
+    def test_dieselbe_datei_zweimal_legt_nichts_doppelt_an(self):
+        self.senden(self.csv())
+        antwort = self.senden(self.csv())
+        self.assertEqual((antwort.json()["neu"], antwort.json()["doppelt"]), (0, 1))
+        self.assertEqual(Bankumsatz.objects.count(), 1)
+
+    def test_camt_wird_am_inhalt_erkannt(self):
+        antwort = self.senden(CAMT)
+        self.assertEqual(antwort.status_code, 200)
+        self.assertEqual(Bankumsatz.objects.get().zweck, "Danke")
+
+    def test_rechnungsnummer_wird_gebucht_wie_beim_import_von_hand(self):
+        kunde = Kunde.objects.create(nummer="1", name1="Kunde GmbH")
+        zb = Zahlungsbedingung.objects.create(bezeichnung="10 Tage x", tage_netto=10)
+        rechnung = Beleg.objects.create(mandant=self.okay, art=Belegart.RECHNUNG, kunde=kunde, zahlungsbedingung=zb)
+        Position.objects.create(beleg=rechnung, bezeichnung="Dienst", einzelpreis=Decimal("100"))
+        rechnung.abschliessen()
+        rechnung.refresh_from_db()
+        antwort = self.senden(self.csv(rechnung.nummer, "119,00"))
+        self.assertEqual(antwort.json()["automatisch"], 1)
+        self.assertEqual(services.offen(rechnung), Decimal("0.00"))
+
+    def test_falscher_fehlender_und_fremder_schluessel_werden_abgelehnt(self):
+        for schluessel in ("x" * 40, "", None, ZONE):  # ZONE: Schlüssel des anderen Mandanten gilt nicht für OKAY
+            antwort = self.senden(self.csv(), schluessel=schluessel)
+            self.assertEqual(antwort.status_code, 403, schluessel)
+        self.assertEqual(self.senden(self.csv(), mandant="GIBTSNICHT").status_code, 403)
+        self.assertFalse(Bankumsatz.objects.exists())
+
+    def test_jeder_schluessel_bucht_nur_in_seinen_mandanten(self):
+        self.senden(self.csv(), mandant="zone", schluessel=ZONE)  # Kurzname ohne Rücksicht auf Groß-/Kleinschreibung
+        self.assertEqual(Bankumsatz.objects.get().mandant, self.zone)
+
+    def test_ohne_oder_mit_zu_kurzem_schluessel_in_der_env_ist_die_schnittstelle_aus(self):
+        with mock.patch.dict(os.environ, {"BANK_UPLOAD_SCHLUESSEL_OKAY": "kurz"}):
+            self.assertEqual(self.senden(self.csv(), schluessel="kurz").status_code, 403)
+            self.assertFalse(bank_upload.eingerichtet(self.okay))
+        with mock.patch.dict(os.environ, {"BANK_UPLOAD_SCHLUESSEL_OKAY": ""}):
+            self.assertEqual(self.senden(self.csv(), schluessel="").status_code, 403)
+        self.assertFalse(Bankumsatz.objects.exists())
+
+    def test_inaktiver_mandant_wird_abgelehnt(self):
+        Mandant.objects.filter(pk=self.okay.pk).update(aktiv=False)
+        self.assertEqual(self.senden(self.csv()).status_code, 403)
+
+    def test_unlesbare_und_leere_datei_melden_422_und_legen_nichts_an(self):
+        antwort = self.senden(b"das ist kein Kontoauszug")
+        self.assertEqual(antwort.status_code, 422)
+        self.assertIn("Kopfzeile", antwort.json()["fehler"])
+        self.assertEqual(self.senden(b"  \n").status_code, 422)
+        halb = (KOPF + "01.12.2026;A;DE02;gut;10,00\n01.12.2026;B;DE02;kaputt;zehn\n").encode()
+        self.assertEqual(self.senden(halb).status_code, 422)
+        self.assertFalse(Bankumsatz.objects.exists())  # alles oder nichts
+
+    def test_zu_grosse_datei_wird_abgelehnt(self):
+        self.assertEqual(self.senden(b"x" * (bank_upload.GROESSE_MAX + 1)).status_code, 413)
+
+    def test_nur_post(self):
+        self.assertEqual(self.client.get(reverse("finanzen:bank_upload", args=["OKAY"])).status_code, 405)
+
+    def test_bankseite_zeigt_stand_des_automatischen_imports(self):
+        self.client.force_login(get_user_model().objects.create_superuser("t", "t@example.test", "x" * 14))
+        s = self.client.session
+        s["mandant_id"] = self.okay.pk
+        s.save()
+        seite = self.client.get(reverse("finanzen:bank"))
+        self.assertContains(seite, "zuletzt neue Umsätze: noch keiner")
+        self.assertContains(seite, "/finanzen/bank/upload/OKAY/")
+        self.assertNotContains(seite, OKAY)  # der Schlüssel erscheint nie in der Oberfläche
+        self.senden(self.csv())
+        self.assertNotContains(self.client.get(reverse("finanzen:bank")), "noch keiner")
+        with mock.patch.dict(os.environ, {"BANK_UPLOAD_SCHLUESSEL_OKAY": ""}):
+            self.assertContains(self.client.get(reverse("finanzen:bank")), "nicht eingerichtet")
+
+    def test_fremde_kodierung_ueberlanges_feld_und_riesenbetrag_melden_422_statt_absturz(self):
+        fremd = b'<?xml version="1.0" encoding="shift_jis"?><Document><Ntry/></Document>'
+        lang = (KOPF + "01.12.2026;A;DE02;" + "x" * 140000 + ";10,00\n").encode()
+        riesig = (KOPF + "01.12.2026;A;DE02;zu viel;99999999999,00\n").encode()
+        for inhalt in (fremd, lang, riesig):
+            self.assertEqual(self.senden(inhalt).status_code, 422, inhalt[:40])
+        self.assertFalse(Bankumsatz.objects.exists())

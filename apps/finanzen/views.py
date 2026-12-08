@@ -518,8 +518,13 @@ def bank(request):
     for u in seite:
         u.gutschrift_vorschlag = {g.pk for g, _ in bankmodul.gutschrift_treffer(u, gutschriften)} if u.status == "offen" else set()
         u.gutschrift_auswahl = [g for g in gutschriften if g.restguthaben >= u.betrag] if u.status == "offen" and u.betrag > 0 else []
+    from . import bank_upload
+    upload_aktiv = bank_upload.eingerichtet(request.mandant)
+    automatisch = Bankumsatz.objects.filter(mandant=request.mandant, importiert_von__isnull=True).order_by("-importiert_am").first() if upload_aktiv else None
     return render(request, "finanzen/bank.html", {
-        "umsaetze": seite, "seite": seite, "parameter": parameter, "status": status})
+        "umsaetze": seite, "seite": seite, "parameter": parameter, "status": status,
+        "upload_aktiv": upload_aktiv, "upload_zuletzt": automatisch.importiert_am if automatisch else None,
+        "upload_adresse": request.build_absolute_uri(reverse("finanzen:bank_upload", args=[request.mandant.kurzname]))})
 
 
 @mit_mandant

@@ -12,6 +12,7 @@ venv/
 # Django
 lokal.sqlite3
 .lokal_testzugang
+.lokal_bankupload
 staticfiles/
 medien/
 privat/
