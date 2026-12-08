@@ -2,7 +2,7 @@
 # Die Datei enthaelt bewusst keine Umlaute: Windows PowerShell 5.1 liest Skripte ohne BOM nicht als UTF-8.
 #
 #   bank_upload.ps1 -Einrichten   fragt Adresse, Mandant, Exportordner und Schluessel ab (je Mandant einmal aufrufen)
-#   bank_upload.ps1 -Aufgabe      legt die Windows-Aufgabe an, die alle 5 Minuten hochlaedt
+#   bank_upload.ps1 -Aufgabe      legt die Windows-Aufgabe an, die taeglich um 09:00 und 15:00 hochlaedt (ohne Fenster)
 #   bank_upload.ps1               laedt jetzt hoch
 #
 # Einstellungen und Protokoll liegen in %APPDATA%\wwok. Der Schluessel wird mit dem Windows-Benutzerkonto verschluesselt
@@ -64,10 +64,21 @@ if ($Einrichten) {
 }
 
 if ($Aufgabe) {
-    $aktion = New-ScheduledTaskAction -Execute (Join-Path $PSHOME "powershell.exe") -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
-    $ausloeser = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
-    Register-ScheduledTask -TaskName $nameAufgabe -Action $aktion -Trigger $ausloeser -Force | Out-Null
-    Write-Host "Aufgabe '$nameAufgabe' angelegt: laeuft alle 5 Minuten, solange dieser Benutzer angemeldet ist."
+    # Wunsch des Nutzers 08.12.2026: nur 09:00 und 15:00, sonst von Hand; ohne aufblitzendes Fenster
+    # (-WindowStyle Hidden zeigt die Konsole trotzdem kurz; conhost --headless gibt es ab Windows 10 22H2 / Windows 11)
+    $ps = Join-Path $PSHOME "powershell.exe"
+    $argumente = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+    $conhost = Join-Path $env:SystemRoot "System32\conhost.exe"
+    if (Test-Path $conhost) {
+        $aktion = New-ScheduledTaskAction -Execute $conhost -Argument "--headless `"$ps`" $argumente"
+    } else {
+        $aktion = New-ScheduledTaskAction -Execute $ps -Argument $argumente
+    }
+    $ausloeser = @((New-ScheduledTaskTrigger -Daily -At "09:00"), (New-ScheduledTaskTrigger -Daily -At "15:00"))
+    $einstellungen = New-ScheduledTaskSettingsSet -StartWhenAvailable  # PC war aus: beim naechsten Start nachholen
+    Register-ScheduledTask -TaskName $nameAufgabe -Action $aktion -Trigger $ausloeser -Settings $einstellungen -Force | Out-Null
+    Write-Host "Aufgabe '$nameAufgabe' angelegt: laeuft taeglich um 09:00 und 15:00, solange dieser Benutzer angemeldet ist."
+    Write-Host "Von Hand: Start-ScheduledTask -TaskName '$nameAufgabe'  (oder Aufgabenplanung -> Ausfuehren)"
     exit 0
 }
 
