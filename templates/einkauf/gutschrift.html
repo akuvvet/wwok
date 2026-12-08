@@ -7,7 +7,7 @@
   <div class="raster">
     <div>Datum<br>{{ g.datum|date:"d.m.Y" }}</div>
     <div>Netto / USt<br>{{ g.netto|floatformat:"2g" }} / {{ g.steuer|floatformat:"2g" }} €</div>
-    <div>Brutto<br><strong>{{ g.brutto|floatformat:"2g" }} €</strong></div>
+    <div>Brutto<br><strong>{{ g.brutto|floatformat:"2g" }} €</strong>{% if g.fremdwaehrung %}<br><small>{{ g.betrag_fremd|floatformat:"2g" }} {{ g.waehrung }} · Kurs 1 € = {{ g.kurs|floatformat:4 }} {{ g.waehrung }}</small>{% endif %}</div>
     <div>verrechnet<br>{{ verrechnet|floatformat:"2g" }} €</div>
     <div>Zahlung erhalten<br>{{ eingegangen|floatformat:"2g" }} €</div>
     <div>Restguthaben<br><strong>{{ rest|floatformat:"2g" }} €</strong></div>

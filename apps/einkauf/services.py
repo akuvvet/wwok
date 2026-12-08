@@ -1144,10 +1144,26 @@ def freie_wareneingaenge(mandant, lieferant, rechnung=None):
             .select_related("bestellung").prefetch_related("positionen").order_by("-datum", "-id"))
 
 
+def fremdwaehrung_pruefen(waehrung, betrag_fremd):
+    """Währung und Betrag in Fremdwährung (Wunsch des Nutzers 08.12.2026): bei EUR kein Fremdbetrag, sonst Pflicht und > 0."""
+    from apps.stammdaten.models import Waehrung
+    waehrung = (waehrung or Waehrung.EUR).strip().upper()
+    if waehrung not in Waehrung.values:
+        raise ValueError(f"Unbekannte Währung {waehrung}.")
+    if waehrung == Waehrung.EUR:
+        return waehrung, None
+    if betrag_fremd is None or not betrag_fremd.is_finite() or betrag_fremd <= 0:
+        raise ValueError(f"Bitte den Betrag der Rechnung in {waehrung} angeben (Brutto = gezahlter Euro-Betrag).")
+    if betrag_fremd >= Decimal("10000000000"):
+        raise ValueError("Der Betrag in Fremdwährung ist zu groß.")
+    return waehrung, betrag_fremd.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def rechnung_erfassen(mandant, lieferant, rechnungsnummer, datum, netto, brutto, steuer=None, quelle="manuell",
-                      wareneingaenge=()) -> Lieferantenrechnung:
+                      wareneingaenge=(), waehrung="EUR", betrag_fremd=None) -> Lieferantenrechnung:
     if netto is None or brutto is None or netto <= 0 or brutto <= 0:
         raise ValueError("Netto und Brutto müssen größer als 0 sein (Gutschriften des Lieferanten bitte nicht als Rechnung erfassen).")
+    waehrung, betrag_fremd = fremdwaehrung_pruefen(waehrung, betrag_fremd)
     if Lieferantenrechnung.objects.filter(mandant=mandant, lieferant=lieferant, rechnungsnummer=rechnungsnummer).exists():
         raise ValueError(f"Die Rechnung {rechnungsnummer} von {lieferant.name1} ist bereits erfasst.")
     zb = lieferant.zahlungsbedingung
@@ -1156,7 +1172,8 @@ def rechnung_erfassen(mandant, lieferant, rechnungsnummer, datum, netto, brutto,
     r = Lieferantenrechnung.objects.create(
         mandant=mandant, lieferant=lieferant, rechnungsnummer=rechnungsnummer, datum=datum, faellig=faellig,
         netto=netto, brutto=brutto, steuer=steuer if steuer is not None else brutto - netto,
-        skonto_prozent=zb.skonto_prozent if skonto_bis else Decimal("0"), skonto_bis=skonto_bis, quelle=quelle)
+        skonto_prozent=zb.skonto_prozent if skonto_bis else Decimal("0"), skonto_bis=skonto_bis, quelle=quelle,
+        waehrung=waehrung, betrag_fremd=betrag_fremd)
     if wareneingaenge:
         r.wareneingaenge.set(wareneingaenge)
     return r
@@ -1324,12 +1341,13 @@ def ruecksendung_versendet(r, benutzer=None) -> Ruecksendung:
 
 
 @transaction.atomic
-def ruecksendung_gutschrift(r, nummer, datum, netto, steuer, brutto, notiz="", benutzer=None) -> Ruecksendung:
+def ruecksendung_gutschrift(r, nummer, datum, netto, steuer, brutto, notiz="", benutzer=None, waehrung="EUR", betrag_fremd=None) -> Ruecksendung:
     """Gutschrift des Lieferanten erhalten: Belegdaten (Gutschrift-Nr., Datum, Netto, USt, Brutto) werden als
     Lieferanten-Gutschrift erfasst (Entscheidung Nutzer 19.11.2026), `gutschrift_betrag` bleibt das Netto. Auch nach einer
     Rücksendung zum Austausch möglich, wenn der Lieferant keinen Ersatz liefert."""
     r = _ruecksendung_offen(r)
-    g = gutschrift_erfassen(r.mandant, r.lieferant, nummer, datum, netto, steuer, brutto, notiz, ruecksendung=r, benutzer=benutzer)
+    g = gutschrift_erfassen(r.mandant, r.lieferant, nummer, datum, netto, steuer, brutto, notiz, ruecksendung=r, benutzer=benutzer,
+                            waehrung=waehrung, betrag_fremd=betrag_fremd)
     r.status, r.gutschrift_betrag, r.erledigt_am = RuecksendungStatus.GUTSCHRIFT, g.netto, timezone.localdate()
     r.versendet_am = r.versendet_am or r.erledigt_am
     r.historie_eintrag(f"Gutschrift {g.nummer} erhalten: {g.netto} € netto, {g.brutto} € brutto (erwartet {r.summe_netto} € netto)", benutzer)
@@ -1354,7 +1372,8 @@ def _geld_pruefen(wert, name, minimum_null=False):
     return wert.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def gutschrift_erfassen(mandant, lieferant, nummer, datum, netto, steuer, brutto, notiz="", ruecksendung=None, benutzer=None) -> Lieferantengutschrift:
+def gutschrift_erfassen(mandant, lieferant, nummer, datum, netto, steuer, brutto, notiz="", ruecksendung=None, benutzer=None,
+                        waehrung="EUR", betrag_fremd=None) -> Lieferantengutschrift:
     """Gutschrift des Lieferanten anlegen: Nummer und Datum Pflicht (Datum nicht in der Zukunft), Nummer je Mandant und
     Lieferant eindeutig, Netto plus USt = Brutto auf 1 Cent."""
     nummer = " ".join((nummer or "").split())
@@ -1374,9 +1393,13 @@ def gutschrift_erfassen(mandant, lieferant, nummer, datum, netto, steuer, brutto
         raise ValueError("Die Rücksendung gehört nicht zu diesem Mandanten und Lieferanten.")
     if Lieferantengutschrift.objects.filter(mandant=mandant, lieferant=lieferant, nummer__iexact=nummer).exists():
         raise ValueError(f"Die Gutschrift {nummer} von {lieferant.name1} ist bereits erfasst.")
+    waehrung, betrag_fremd = fremdwaehrung_pruefen(waehrung, betrag_fremd)
     g = Lieferantengutschrift(mandant=mandant, lieferant=lieferant, ruecksendung=ruecksendung, nummer=nummer, datum=datum,
-                              netto=netto, steuer=steuer, brutto=brutto, notiz=(notiz or "").strip()[:200], benutzer=benutzer)
-    g.historie_eintrag(f"erfasst: netto {netto} €, USt {steuer} €, brutto {brutto} €" + (f" (zu {ruecksendung.nummer})" if ruecksendung else ""), benutzer)
+                              netto=netto, steuer=steuer, brutto=brutto, notiz=(notiz or "").strip()[:200], benutzer=benutzer,
+                              waehrung=waehrung, betrag_fremd=betrag_fremd)
+    g.historie_eintrag(f"erfasst: netto {netto} €, USt {steuer} €, brutto {brutto} €"
+                       + (f" ({betrag_fremd} {waehrung}, Kurs {g.kurs})" if betrag_fremd else "")
+                       + (f" (zu {ruecksendung.nummer})" if ruecksendung else ""), benutzer)
     try:
         with transaction.atomic():
             g.save()

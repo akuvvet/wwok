@@ -463,8 +463,25 @@ class Ansprechpartner(Zeitstempel):
 # Lieferanten
 # ---------------------------------------------------------------------------
 
+class Waehrung(models.TextChoices):
+    """Währung einer Lieferantenrechnung (Wunsch des Nutzers 08.12.2026). Gebucht wird immer in Euro, der Betrag in der
+    Fremdwährung steht zur Info daneben; der Kurs ergibt sich aus beiden Beträgen."""
+    EUR = "EUR", "EUR – Euro"
+    USD = "USD", "USD – US-Dollar"
+    GBP = "GBP", "GBP – Pfund"
+    CHF = "CHF", "CHF – Franken"
+    CNY = "CNY", "CNY – Yuan"
+
+
 class Lieferant(Partner):
     nummer = models.CharField("Lieferantennummer", max_length=20, unique=True)
+    steuerart = models.PositiveSmallIntegerField(
+        "Steuerart", choices=Steuerart.choices, default=Steuerart.INLAND,
+        help_text="EG-Ausland und Drittland: Rechnungen und Gutschriften ohne USt (Netto = Brutto).")
+    waehrung = models.CharField(
+        "Währung", max_length=3, choices=Waehrung.choices, default=Waehrung.EUR,
+        help_text="Vorgabe beim Erfassen von Rechnungen. Bei Fremdwährung den Betrag der Rechnung und den gezahlten Euro-Betrag eingeben, "
+                  "der Kurs wird daraus berechnet.")
     kurzname = models.CharField("Kurzname", max_length=30, blank=True,
                                 help_text="Steht in Suchlisten neben den Preislistenartikeln, z. B. API, Kosatec, Ingram.")
     mindestbestellwert = models.DecimalField("Mindestbestellwert netto", null=True, blank=True, **GELD)
@@ -476,6 +493,11 @@ class Lieferant(Partner):
         verbose_name = "Lieferant"
         verbose_name_plural = "Lieferanten"
         ordering = ["nummer"]
+
+    @property
+    def ust_satz(self) -> Decimal:
+        """Steuersatz für Rechnungen und Gutschriften des Lieferanten: 19 % im Inland, sonst 0 %."""
+        return Decimal("19") if self.steuerart == Steuerart.INLAND else Decimal("0")
 
     @property
     def kurz(self) -> str:

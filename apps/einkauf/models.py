@@ -10,7 +10,7 @@ from django.db import models
 from django.utils import timezone
 
 from apps.kern.models import Mandant, Zeitstempel
-from apps.stammdaten.models import Artikel, Lieferant
+from apps.stammdaten.models import Artikel, Lieferant, Waehrung
 
 EK = {"max_digits": 12, "decimal_places": 4}
 GELD = {"max_digits": 12, "decimal_places": 2}
@@ -210,13 +210,35 @@ class WareneingangPosition(models.Model):
         return (self.menge * self.ek).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+class Fremdwaehrung(models.Model):
+    """Rechnung oder Gutschrift in Fremdwährung (Wunsch des Nutzers 08.12.2026): gebucht wird in Euro (Brutto = gezahlter
+    Euro-Betrag), der Betrag der Rechnung in der Fremdwährung steht daneben, der Kurs ergibt sich aus beiden."""
+
+    waehrung = models.CharField("Währung", max_length=3, choices=Waehrung.choices, default=Waehrung.EUR)
+    betrag_fremd = models.DecimalField("Betrag in Fremdwährung", **GELD, null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+    @property
+    def fremdwaehrung(self) -> bool:
+        return self.waehrung != Waehrung.EUR and bool(self.betrag_fremd)
+
+    @property
+    def kurs(self):
+        """Fremdwährung je 1 € (z. B. 1,0850 USD), aus Betrag in Fremdwährung und Brutto in Euro."""
+        if not self.fremdwaehrung or not self.brutto:
+            return None
+        return (self.betrag_fremd / self.brutto).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
 class RechnungStatus(models.TextChoices):
     OFFEN = "offen", "offen"
     EXPORTIERT = "exportiert", "zur Zahlung exportiert"
     BEZAHLT = "bezahlt", "bezahlt"
 
 
-class Lieferantenrechnung(Zeitstempel):
+class Lieferantenrechnung(Fremdwaehrung, Zeitstempel):
     mandant = models.ForeignKey(Mandant, on_delete=models.PROTECT, related_name="lieferantenrechnungen")
     lieferant = models.ForeignKey(Lieferant, on_delete=models.PROTECT, related_name="rechnungen")
     rechnungsnummer = models.CharField("Rechnungsnummer des Lieferanten", max_length=60)
@@ -727,7 +749,7 @@ class RuecksendungPosition(models.Model):
         return self.menge * self.ek
 
 
-class Lieferantengutschrift(Zeitstempel):
+class Lieferantengutschrift(Fremdwaehrung, Zeitstempel):
     """Gutschrift eines Lieferanten (Entscheidung Nutzer 19.11.2026), meist aus einer WE-Rücksendung. Sie wird gegen offene
     Lieferantenrechnungen verrechnet (auch teilweise) oder als Zahlung des Lieferanten gebucht; was bleibt, ist Restguthaben."""
 

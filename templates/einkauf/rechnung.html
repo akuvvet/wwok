@@ -6,7 +6,7 @@
   <h1><a href="{% url 'einkauf:lieferant' r.lieferant_id %}">{{ r.lieferant.name1 }}</a> – Rechnung {{ r.rechnungsnummer }}</h1>
   <div class="raster">
     <div>Datum<br>{{ r.datum|date:"d.m.Y" }}</div><div>fällig<br>{{ r.faellig|date:"d.m.Y" }}</div>
-    <div>Netto / Steuer<br>{{ r.netto|floatformat:"2g" }} / {{ r.steuer|floatformat:"2g" }} €</div><div>Brutto<br><strong>{{ r.brutto|floatformat:"2g" }} €</strong></div>
+    <div>Netto / Steuer<br>{{ r.netto|floatformat:"2g" }} / {{ r.steuer|floatformat:"2g" }} €</div><div>Brutto<br><strong>{{ r.brutto|floatformat:"2g" }} €</strong>{% if r.fremdwaehrung %}<br><small>{{ r.betrag_fremd|floatformat:"2g" }} {{ r.waehrung }} · Kurs 1 € = {{ r.kurs|floatformat:4 }} {{ r.waehrung }}</small>{% endif %}</div>
     <div>zu zahlen<br><strong>{{ zahlbetrag }} €</strong>{% if verrechnet %}<br><small>nach Verrechnung von {{ verrechnet|floatformat:"2g" }} € mit Gutschriften</small>{% endif %}{% if teilgezahlt %}<br><small>nach Teilzahlungen von {{ teilgezahlt|floatformat:"2g" }} €</small>{% endif %}{% if r.skonto_bis %}<br><small>Skonto {{ r.skonto_prozent }} % bis {{ r.skonto_bis|date:"d.m.Y" }}</small>{% endif %}</div>
     <div>Status<br>{% status_symbol "lieferantenrechnung" r.status r.get_status_display mit_text=True faellig=r.faellig skonto_bis=r.skonto_bis %}{% if r.bezahlt_am %}<br>{{ r.bezahlt_am|date:"d.m.Y" }}{% if r.durch_verrechnung_bezahlt %}, durch Verrechnung{% else %}, {{ r.bezahlter_betrag|floatformat:"2g" }} €{% endif %}{% endif %}</div>
   </div>
@@ -24,7 +24,7 @@
       <div><label>Bestätigen – Begründung (Pflicht)</label><input name="grund" size="40" required placeholder="z. B. Teillieferung nachgereicht, Preis abgestimmt"></div>
       <button type="submit">Abweichung bestätigen</button>
     </form>
-    <form method="post" action="{% url 'einkauf:rechnung_korrigieren' r.pk %}" class="zeile" data-rechnen data-ust-gruppe id="korrektur">{% csrf_token %}
+    <form method="post" action="{% url 'einkauf:rechnung_korrigieren' r.pk %}" class="zeile" data-rechnen data-ust-gruppe data-ust-satz="{{ r.lieferant.ust_satz }}" id="korrektur">{% csrf_token %}
       <div><label>Netto</label><input name="netto" value="{{ r.netto|floatformat:2 }}" size="9" inputmode="decimal" data-wert="netto" data-ust="netto"></div>
       <div><label>Steuer</label><input name="steuer" value="{{ r.steuer }}" size="9" inputmode="decimal" data-wert="steuer" data-ust="steuer"></div>
       <div><label>Brutto</label><input name="brutto" value="{{ r.brutto }}" size="9" inputmode="decimal" data-wert="brutto" data-ust="brutto"></div>

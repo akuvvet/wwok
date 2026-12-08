@@ -1,0 +1,38 @@
+{% load waehrung %}{% waehrungen as wliste %}{% comment %}Währung einer Lieferantenrechnung/-gutschrift (Wunsch des Nutzers 08.12.2026): Betrag lt. Rechnung in der
+Fremdwährung und Brutto = gezahlter Euro-Betrag eingeben, der Kurs erscheint live. Steht in einem Formular mit data-ust-gruppe.{% endcomment %}
+<div><label>Währung</label><select name="waehrung" data-waehrung>{% for code, text in wliste %}<option value="{{ code }}" title="{{ text }}"{% if code == waehrung %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></div>
+<div data-fremd{% if not waehrung or waehrung == 'EUR' %} hidden{% endif %}><label>Betrag lt. Rechnung (<span data-waehrung-code>{{ waehrung }}</span>)</label>
+  <input name="betrag_fremd" size="10" inputmode="decimal" value="{{ betrag_fremd|default:'' }}" data-betrag-fremd></div>
+<div data-fremd{% if not waehrung or waehrung == 'EUR' %} hidden{% endif %} style="align-self:center"><span data-kurs class="fein" aria-live="polite"></span></div>
+<script>
+  (function () {
+    var form = document.currentScript.closest('form');
+    function start() {
+      var sel = form.querySelector('select[data-waehrung]'), fremd = form.querySelector('[data-betrag-fremd]'),
+          brutto = form.querySelector('[data-ust=brutto]'), kurs = form.querySelector('[data-kurs]');
+      var label = brutto && brutto.parentNode.querySelector('label');
+      if (label && !label.dataset.text) label.dataset.text = label.textContent;
+      var zahl = function (t) { return (t || '').trim() ? window.wwokZahl(t) : NaN; };
+      function rechnen() {
+        var eur = sel.value === 'EUR', f = zahl(fremd.value), b = brutto ? zahl(brutto.value) : NaN;
+        kurs.textContent = eur ? '' : (f > 0 && b > 0)
+          ? 'Kurs: 1 € = ' + (f / b).toLocaleString('de-DE', {minimumFractionDigits: 4, maximumFractionDigits: 4}) + ' ' + sel.value
+          : 'Kurs: Betrag lt. Rechnung und gezahlte € eingeben';
+      }
+      function zeigen() {
+        var eur = sel.value === 'EUR';
+        form.querySelectorAll('[data-fremd]').forEach(function (el) { el.hidden = eur; });
+        form.querySelectorAll('[data-waehrung-code]').forEach(function (el) { el.textContent = sel.value; });
+        fremd.required = !eur;
+        if (label) label.textContent = eur ? label.dataset.text : 'Brutto in € (gezahlt)';
+        rechnen();
+      }
+      sel.addEventListener('change', zeigen);
+      fremd.addEventListener('input', rechnen);
+      if (brutto) brutto.addEventListener('input', rechnen);
+      form.wwokWaehrung = function (code) { if (code && sel.value !== code) { sel.value = code; zeigen(); } };
+      zeigen();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+</script>
