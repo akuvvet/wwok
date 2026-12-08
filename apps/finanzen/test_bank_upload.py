@@ -1,5 +1,6 @@
 """Automatischer Bankauszug-Upload vom Büro-PC: Schlüssel je Mandant, Mandantentrennung, Import wie von Hand."""
 import os
+from datetime import date
 from decimal import Decimal
 from unittest import mock
 
@@ -23,6 +24,7 @@ CAMT = (b'<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:c
 
 @override_settings(SECURE_SSL_REDIRECT=False)
 @mock.patch.dict(os.environ, {"BANK_UPLOAD_SCHLUESSEL_OKAY": OKAY, "BANK_UPLOAD_SCHLUESSEL_ZONE": ZONE})
+@mock.patch.object(bank_upload, "heute", new=lambda: date(2026, 12, 8))  # die Testdateien buchen am 01.12.2026
 class BankUploadTest(TestCase):
     def setUp(self):
         self.okay = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
@@ -102,6 +104,16 @@ class BankUploadTest(TestCase):
 
     def test_zu_grosse_datei_wird_abgelehnt(self):
         self.assertEqual(self.senden(b"x" * (bank_upload.GROESSE_MAX + 1)).status_code, 413)
+
+    def test_grosse_datei_ueber_2_5_mb_wird_angenommen_nur_letzte_90_tage(self):
+        # Entscheidung des Nutzers 08.12.2026: ganzer Verlauf seit 2008 (6,4 MB) – angenommen, übernommen nur die letzten 90 Tage
+        alt = "".join(f"15.03.2010;Altkunde {i};DE02;Zweck {i} {'x' * 200};{i},00\n" for i in range(1, 12001))
+        inhalt = (KOPF + alt + "01.12.2026;Kunde GmbH;DE02;Neu;50,00\n10.09.2026;Kunde GmbH;DE02;Grenze;20,00\n").encode("cp1252")
+        self.assertGreater(len(inhalt), 2.5 * 1024 * 1024)  # über DATA_UPLOAD_MAX_MEMORY_SIZE
+        antwort = self.senden(inhalt)
+        self.assertEqual(antwort.status_code, 200)
+        self.assertEqual(antwort.json(), {"gelesen": 12002, "neu": 2, "doppelt": 0, "automatisch": 0, "zu_alt": 12000})
+        self.assertEqual(sorted(Bankumsatz.objects.values_list("zweck", flat=True)), ["Grenze", "Neu"])
 
     def test_nur_post(self):
         self.assertEqual(self.client.get(reverse("finanzen:bank_upload", args=["OKAY"])).status_code, 405)

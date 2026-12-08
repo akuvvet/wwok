@@ -114,9 +114,13 @@ foreach ($konto in @($konfig.konten)) {
             if ($status -eq 200) {
                 Write-Protokoll "$($konto.mandant): $($datei.Name) eingelesen: $meldung"
                 Move-Erledigt $datei "erledigt"
-            } elseif ($status -eq 422 -or $status -eq 413) {
-                # wwok kann die Datei nicht lesen oder sie ist zu gross: ein neuer Versuch hilft nicht
-                Write-Protokoll "$($konto.mandant): $($datei.Name) nicht lesbar (Status $status, Ordner 'fehler'). Spalten in der Banksoftware pruefen."
+            } elseif ($status -eq 413) {
+                # zu gross: ein neuer Versuch hilft nicht
+                Write-Protokoll "$($konto.mandant): $($datei.Name) zu gross (Status 413, Ordner 'fehler'). Export in der Banksoftware auf einen kuerzeren Zeitraum stellen."
+                Move-Erledigt $datei "fehler"
+            } elseif ($status -eq 422) {
+                # wwok kann die Datei nicht lesen: ein neuer Versuch hilft nicht
+                Write-Protokoll "$($konto.mandant): $($datei.Name) nicht lesbar (Status 422, Ordner 'fehler'). Spalten in der Banksoftware pruefen."
                 Move-Erledigt $datei "fehler"
             } elseif ($status -eq 403) {
                 Write-Protokoll "$($konto.mandant): Zugriff verweigert. Schluessel und Mandant pruefen; die Dateien bleiben liegen."

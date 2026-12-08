@@ -2,13 +2,17 @@
 
 Ohne Anmeldung, dafür mit eigenem Schlüssel je Mandant aus der .env (BANK_UPLOAD_SCHLUESSEL_<KURZNAME>). Ohne Schlüssel in
 der .env ist die Schnittstelle für diesen Mandanten aus. Die Datei kommt als Rohinhalt der Anfrage, eingelesen wird sie mit
-demselben Import wie beim Hochladen von Hand (Dubletten werden übersprungen).
+demselben Import wie beim Hochladen von Hand (Dubletten werden übersprungen). Übernommen werden nur Umsätze der letzten
+TAGE_ZURUECK Tage (Entscheidung des Nutzers 08.12.2026: StarMoney exportiert für ein neues Konto den ganzen Verlauf seit 2008);
+ältere zählt die Antwort als „zu_alt“. Der Upload von Hand übernimmt weiter alles.
 """
+from datetime import timedelta
 import hmac
 import logging
 import os
 
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -19,7 +23,12 @@ from . import bank
 protokoll = logging.getLogger("wwok.bankupload")
 
 SCHLUESSEL_MIN = 32  # kürzere Schlüssel gelten als nicht gesetzt
-GROESSE_MAX = 2 * 1024 * 1024
+GROESSE_MAX = 20 * 1024 * 1024  # ganzer Verlauf eines Kontos seit 2008: rund 6,5 MB (08.12.2026)
+TAGE_ZURUECK = 90
+
+
+def heute():
+    return timezone.localdate()
 
 
 def schluessel(mandant) -> str:
@@ -53,13 +62,16 @@ def upload(request, kurzname):
     except ValueError:
         laenge = 0
     if laenge > GROESSE_MAX:
-        return JsonResponse({"fehler": "Datei zu groß (höchstens 2 MB)."}, status=413)
-    inhalt = request.body
+        return JsonResponse({"fehler": f"Datei zu groß (höchstens {GROESSE_MAX // (1024 * 1024)} MB)."}, status=413)
+    # read() statt body: body ist auf DATA_UPLOAD_MAX_MEMORY_SIZE (2,5 MB) begrenzt; die Grenze hier ist GROESSE_MAX
+    inhalt = request.read(GROESSE_MAX + 1)
+    if len(inhalt) > GROESSE_MAX:
+        return JsonResponse({"fehler": f"Datei zu groß (höchstens {GROESSE_MAX // (1024 * 1024)} MB)."}, status=413)
     if not inhalt.strip():
         return JsonResponse({"fehler": "Die Datei ist leer."}, status=422)
     name = "auszug.xml" if inhalt.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<") else "auszug.csv"
     try:
-        ergebnis = bank.importiere(mandant, name, inhalt)
+        ergebnis = bank.importiere(mandant, name, inhalt, ab=heute() - timedelta(days=TAGE_ZURUECK))
     except bank.ImportFehler as fehler:
         protokoll.warning("Bank-Upload %s nicht lesbar: %s", mandant.kurzname, fehler)
         return JsonResponse({"fehler": str(fehler)}, status=422)
