@@ -127,3 +127,19 @@ class BankUploadTest(TestCase):
         for inhalt in (fremd, lang, riesig):
             self.assertEqual(self.senden(inhalt).status_code, 422, inhalt[:40])
         self.assertFalse(Bankumsatz.objects.exists())
+
+    def test_starmoney_spalten_name_wird_erkannt_eigene_iban_nicht_als_zahler_gespeichert(self):
+        Mandant.objects.filter(pk=self.okay.pk).update(iban="DE02 1203 0000 0000 2020 51")
+        kopf = ('"IBAN";"Betrag";"Buchungstag";"Begünstigter/Absender - Name";"Verwendungszweckzeile 1";'
+                '"Verwendungszweckzeile 2";"Verwendungszweckzeile 3";"Verwendungszweckzeile 4"\n')
+        zeile = '"DE02120300000000202051";"-12,50";"7.12.2026";"Kunde GmbH";"Rechnung";"Nr. 4711";"";""\n'
+        self.assertEqual(self.senden((kopf + zeile).encode("cp1252")).status_code, 200)
+        u = Bankumsatz.objects.get()
+        self.assertEqual((u.name, u.iban, u.zweck, u.betrag, u.buchungsdatum.isoformat()),
+                         ("Kunde GmbH", "", "Rechnung Nr. 4711", Decimal("-12.50"), "2026-12-07"))
+
+    def test_iban_der_gegenseite_hat_vorrang_und_bleibt_erhalten(self):
+        Mandant.objects.filter(pk=self.okay.pk).update(iban="DE02120300000000202051")
+        kopf = "IBAN;Betrag;Buchungstag;Begünstigter/Absender - Name;Begünstigter/Absender - IBAN;Verwendungszweckzeile 1\n"
+        self.senden((kopf + "DE02120300000000202051;10,00;07.12.2026;Kunde GmbH;DE89370400440532013000;Danke\n").encode("cp1252"))
+        self.assertEqual(Bankumsatz.objects.get().iban, "DE89370400440532013000")
