@@ -79,7 +79,22 @@ def preislisten_aktuell(jetzt=None):
     return True, ""
 
 
-GRUND_KEIN_LIEFERANT = "Kein Lieferant führt den Artikel (Herstellernummer in keiner Preisliste)."
+def meldenswert(qs):
+    """Von wwok abgeschaltete Artikel, die noch gemeldet werden (Liste „Ohne Lieferant“, Info-Symbol, Zähler). Ein „nicht aktiver“
+    A-Artikel ist erledigt, solange er in keinem aktiven Gruppenartikel steckt (Entscheidung des Nutzers 08.12.2026);
+    steckt er in einer Gruppe, bleibt er gemeldet, weil die Komponente zu tauschen ist."""
+    from django.db.models import Q
+
+    from apps.stammdaten.models import GruppenKomponente
+    in_gruppe = GruppenKomponente.objects.filter(gruppe__nicht_aktiv=False).values("komponente_id")
+    return qs.exclude(Q(typ="A", nicht_aktiv=True) & ~Q(pk__in=in_gruppe))
+
+
+def in_aktiver_gruppe(artikel) -> bool:
+    return bool(artikel.pk) and artikel.in_gruppen.filter(gruppe__nicht_aktiv=False).exists()
+
+
+GRUND_KEIN_LIEFERANT ="Kein Lieferant führt den Artikel (Herstellernummer in keiner Preisliste)."
 
 
 def gruppen_grund(komponenten) -> str:

@@ -148,11 +148,32 @@ class GruppenTest(OhneQuelleTest):
         s["mandant_id"] = self.m.pk
         s.save()
         r = self.client.get(reverse("stammdaten:ohne_lieferant"))
-        self.assertContains(r, "Von wwok offline genommen (4)")
+        # 3 und 4 sind „nicht aktiv“ und stecken in keinem Gruppenartikel: erledigt, nicht mehr gemeldet (Entscheidung 08.12.2026)
+        self.assertContains(r, "Von wwok offline genommen (2)")
         self.assertContains(r, "Komponente tauschen:")
         self.assertContains(r, "(nicht aktiv)")
-        self.assertContains(self.client.get(reverse("lager:uebersicht")), "Ohne Lieferant (4)")
-        self.assertContains(r, '<span class="hinweis-zahl">4</span>')  # Info-Symbol in der Kopfzeile
+        self.assertContains(self.client.get(reverse("lager:uebersicht")), "Ohne Lieferant (2)")
+        self.assertContains(r, '<span class="hinweis-zahl">2</span>')  # Info-Symbol in der Kopfzeile
         self.assertContains(r, "Komponente tauschen: K1 Artikel K1 (kein Lieferant)")  # Grund beim Aufklappen
         self.assertContains(r, "Komponente tauschen: K2 Artikel K2 (nicht aktiv)")
+        self.assertNotContains(r, "Kein Lieferant führt den Artikel (Herstellernummer in keiner Preisliste).")
+        self.assertNotContains(r, "Artikel 3</a>")
+
+    def test_nicht_aktiv_in_gruppe_bleibt_gemeldet(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.stammdaten.models import GruppenKomponente
+        self.importlauf()
+        ohne_quelle.automatisch()
+        GruppenKomponente.objects.create(gruppe=self.pc_gut, komponente=self.weg)  # 3 steckt in einem aktiven Gruppenartikel
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = self.m.pk
+        s.save()
+        r = self.client.get(reverse("stammdaten:ohne_lieferant"))
+        self.assertContains(r, "Von wwok offline genommen (3)")
         self.assertContains(r, "Kein Lieferant führt den Artikel (Herstellernummer in keiner Preisliste).")
+        self.pc_gut.nicht_aktiv = True  # Gruppe selbst erledigt: dann auch die Komponente
+        self.pc_gut.save()
+        self.assertEqual(ohne_quelle.meldenswert(Artikel.objects.filter(nummer__in=["3", "4"])).count(), 0)

@@ -11,7 +11,7 @@ from .models import Artikel
 
 @mit_mandant
 def ohne_lieferant_liste(request):
-    abgeschaltet = list(Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False)
+    abgeschaltet = list(ohne_quelle.meldenswert(Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False))
                         .order_by("typ", "nummer"))
     gruppen_ids = [a.pk for a in abgeschaltet if a.typ == "G"]
     grund = {}  # Gruppenartikel -> heute noch problematische Komponenten (leer: wieder online stellbar)

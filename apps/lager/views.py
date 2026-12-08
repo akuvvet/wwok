@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from apps.einkauf.ohne_quelle import meldenswert
 from apps.kern.models import Mandant
 from apps.kern.seiten import blaettern
 from apps.shop.models import Shop, ShopArtikel
@@ -153,7 +154,7 @@ def uebersicht(request):
         "ansicht_parameter": export_parameter + (("&" if export_parameter else "") + "sort=" + sort if sort else ""), "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
         "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf,
         "dubletten": dubletten_anzahl(),
-        "ohne_lieferant": Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False).count()})
+        "ohne_lieferant": meldenswert(Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False)).count()})
 
 
 ONLINE_REIHENFOLGE = {"nein": 0, "verdeckt": 1, "ja": 2}

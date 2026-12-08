@@ -45,6 +45,19 @@ class EkRotTest(TestCase):
         liste = self.client.get(reverse("lager:uebersicht")).content.decode()
         self.assertNotIn('class="gefahr-text">10,00', liste)
 
+    def test_nicht_aktiv_nicht_rot_ausser_in_gruppe(self):
+        # Entscheidung des Nutzers 08.12.2026: erledigter (nicht aktiver) Artikel wird nicht mehr gemeldet, außer er steckt in einer Gruppe
+        from .models import GruppenKomponente
+        self.alt.nicht_aktiv = True
+        self.alt.save()
+        self.assertEqual(ek_ohne_import(self.alt, "Preisimport"), "")
+        pc = Artikel.objects.create(nummer="G1", bezeichnung="PC", typ=Artikeltyp.G, steuersatz=self.alt.steuersatz)
+        GruppenKomponente.objects.create(gruppe=pc, komponente=self.alt)
+        self.assertIn("keiner Lieferanten-Preisliste", ek_ohne_import(self.alt, "Preisimport"))
+        pc.nicht_aktiv = True
+        pc.save()
+        self.assertEqual(ek_ohne_import(self.alt, "Preisimport"), "")
+
     def test_anzeige(self):
         m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
         self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))

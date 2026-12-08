@@ -1013,6 +1013,10 @@ def ek_ohne_import(artikel, quelle, in_preisliste=None) -> str:
         return ""
     if artikel.ohne_lieferantenupdate:  # bewusst ohne Lieferantenpreise (z. B. Windows, Office): kein Warnrot (Wunsch 06.12.2026)
         return ""
+    if artikel.nicht_aktiv:  # erledigter Artikel: kein Warnrot, außer er steckt noch in einem aktiven Gruppenartikel (Entscheidung 08.12.2026)
+        from apps.einkauf.ohne_quelle import in_aktiver_gruppe
+        if not in_aktiver_gruppe(artikel):
+            return ""
     if quelle in ("manuell", "Wareneingang"):
         return f"EK wird nicht über den Preisimport aktualisiert ({quelle})."
     if quelle in ("Preisimport", "Durchschnitts-EK"):
