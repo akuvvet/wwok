@@ -16,13 +16,25 @@
       var kurz = optionen.filter(function (o) { return (o.dataset.kurz || '').toLowerCase() === text || o.dataset.nummer === feld.value.trim(); });
       return kurz.length ? kurz : optionen.filter(function (o) { return o.value.toLowerCase().indexOf(text) >= 0; });
     }
+    // Steuerart und Währung des Lieferanten (Wunsch des Nutzers 08.12.2026): EG-Ausland/Drittland ohne USt, Währung vorbelegt
+    function lieferantVorgaben(o) {
+      var form = feld.closest('form'), satz = o && o.dataset.steuerart && o.dataset.steuerart !== '1' ? '0' : '19';
+      if (form.dataset.ustSatz !== satz) {
+        form.dataset.ustSatz = satz;
+        var b = form.querySelector('[data-ust=brutto]'), n = form.querySelector('[data-ust=netto]');
+        if (!window.wwokUst) {} else if (b && b.value.trim()) window.wwokUst(b); else if (n && n.value.trim()) window.wwokUst(n);
+      }
+      if (o && form.wwokWaehrung) form.wwokWaehrung(o.dataset.waehrung || 'EUR');
+      return satz === '0' ? ' · ohne USt (' + (o.dataset.steuerart === '2' ? 'EG-Ausland' : 'Drittland') + ')' : '';
+    }
     function pruefen() {
       var t = treffer();
       id.value = t.length === 1 ? t[0].dataset.pk : '';
       var meldung = !feld.value.trim() || t.length === 1 ? '' : t.length ? 'Mehrere Lieferanten passen – bitte genauer tippen oder aus der Liste wählen.'
         : 'Kein Lieferant passt zu „' + feld.value.trim() + '“.';
       feld.setCustomValidity(meldung);
-      info.textContent = t.length === 1 ? '→ ' + t[0].value : meldung;
+      var zusatz = lieferantVorgaben(t.length === 1 ? t[0] : null);
+      info.textContent = t.length === 1 ? '→ ' + t[0].value + zusatz : meldung;
       info.style.color = t.length === 1 ? '' : 'var(--warn)';
     }
     feld.addEventListener('input', pruefen);
@@ -104,12 +116,13 @@
     <div><label for="lieferantsuche">Lieferant (Name, Kurzname oder Nummer tippen)</label>
       <input id="lieferantsuche" name="lieferant_text" list="lieferantenliste" size="30" autocomplete="off" required value="{{ entwurf.lieferant_text }}">
       <input type="hidden" name="lieferant" id="lieferantid" value="{{ entwurf.lieferant }}">
-      <datalist id="lieferantenliste">{% for l in lieferanten %}<option value="{{ l.kurz }} – {{ l.name1 }} ({{ l.nummer }})" data-pk="{{ l.pk }}" data-kurz="{{ l.kurz }}" data-nummer="{{ l.nummer }}"></option>{% endfor %}</datalist>
+      <datalist id="lieferantenliste">{% for l in lieferanten %}<option value="{{ l.kurz }} – {{ l.name1 }} ({{ l.nummer }})" data-pk="{{ l.pk }}" data-kurz="{{ l.kurz }}" data-nummer="{{ l.nummer }}" data-steuerart="{{ l.steuerart }}" data-waehrung="{{ l.waehrung }}"></option>{% endfor %}</datalist>
       <small id="lieferant-info" class="fein" style="display:block;min-height:1.2em" aria-live="polite"></small></div>
     <div><label>Rechnungsnr.</label><input name="rechnungsnummer" size="14" required value="{{ entwurf.rechnungsnummer }}"></div>
     <div><label>Datum</label><input type="date" name="datum" value="{{ entwurf.datum|default:heute }}" required></div>
-    <div><label>Netto</label><input name="netto" id="re-netto" size="9" inputmode="decimal" value="{{ entwurf.netto }}" data-ust="netto" title="Netto eingeben → Brutto mit 19 %; oder Brutto eingeben → Netto"></div>
+    <div><label>Netto</label><input name="netto" id="re-netto" size="9" inputmode="decimal" value="{{ entwurf.netto }}" data-ust="netto" title="Netto eingeben → Brutto mit 19 % (Lieferant im Ausland: ohne USt); oder Brutto eingeben → Netto"></div>
     <div><label>Brutto</label><input name="brutto" size="9" inputmode="decimal" required value="{{ entwurf.brutto }}" data-ust="brutto"></div>
+    {% include "einkauf/_waehrung.html" with waehrung=entwurf.waehrung|default:"EUR" betrag_fremd=entwurf.betrag_fremd %}
     <input type="hidden" id="re-we-vorwahl" value="{{ entwurf.wareneingaenge|join:',' }}">
     <button type="submit">Erfassen</button>
     <div id="re-we" style="flex-basis:100%" data-url="{% url 'einkauf:rechnung_wareneingaenge' %}" hidden>
@@ -163,7 +176,7 @@
     <tr><td>{% if r.zahlsperre %}<span title="Zahlsperre: {{ r.zahlsperre_grund }}" aria-label="Zahlsperre">⛔</span>{% elif r.status != 'bezahlt' %}<input type="checkbox" name="auswahl" value="{{ r.pk }}" data-betrag="{{ zahlbetrag|stringformat:'s' }}"
           {% if r.ist_faellig %}data-faellig{% endif %} {% if r.skonto_laeuft %}data-skonto{% endif %} aria-label="{{ r.rechnungsnummer }} markieren">{% endif %}</td>
         <td><a href="{% url 'einkauf:lieferant' r.lieferant_id %}" title="{{ r.lieferant.nummer }} – {{ r.lieferant.name1 }}">{{ r.lieferant.kurz }}</a></td><td><a href="{% url 'einkauf:rechnung' r.pk %}">{{ r.rechnungsnummer }}</a></td>
-        <td>{{ r.datum|date:"d.m.Y" }}</td><td>{{ r.faellig|date:"d.m.Y" }}</td><td class="zahl">{{ r.brutto }}</td>
+        <td>{{ r.datum|date:"d.m.Y" }}</td><td>{{ r.faellig|date:"d.m.Y" }}</td><td class="zahl">{{ r.brutto }}{% if r.fremdwaehrung %}<br><small class="fein" title="Kurs 1 € = {{ r.kurs|floatformat:4 }} {{ r.waehrung }}">{{ r.betrag_fremd|floatformat:"2g" }} {{ r.waehrung }}</small>{% endif %}</td>
         <td class="zahl">{{ zahlbetrag }}{% if r.verrechnet %} <small>(nach Gutschrift)</small>{% elif zahlbetrag != r.brutto %} <small>(Skonto)</small>{% endif %}
           {% if r.zahlsperre %}<br><small style="color:var(--warn)">Zahlsperre: {{ r.zahlsperre_grund }}</small>
           {% elif r.status != 'bezahlt' %}<br><input name="betrag_{{ r.pk }}" size="7" inputmode="decimal" placeholder="Teilbetrag" data-teilbetrag

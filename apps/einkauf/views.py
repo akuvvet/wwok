@@ -1198,7 +1198,8 @@ def rechnung_neu(request):
     except ValueError as fehler:
         request.session[RECHNUNG_ENTWURF] = {
             "fehler": str(fehler), "mandant": request.mandant.pk,
-            **{f: request.POST.get(f, "")[:200] for f in ("lieferant", "lieferant_text", "rechnungsnummer", "datum", "netto", "brutto")},
+            **{f: request.POST.get(f, "")[:200] for f in ("lieferant", "lieferant_text", "rechnungsnummer", "datum", "netto", "brutto",
+                                                          "waehrung", "betrag_fremd")},
             "wareneingaenge": [i for i in request.POST.getlist("wareneingang") if i.isdigit()][:50]}
         messages.error(request, f"Rechnung nicht gespeichert: {fehler}")
         return redirect(zurueck + "#rechnung-erfassen")
@@ -1214,12 +1215,13 @@ def _rechnung_neu(request):
     netto, brutto = zahl(request.POST.get("netto")), zahl(request.POST.get("brutto"))
     if brutto is None or not request.POST.get("rechnungsnummer", "").strip():
         raise ValueError("Rechnungsnummer und Bruttobetrag sind Pflicht.")
-    if netto is None:
-        netto = (brutto / Decimal("1.19")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if netto is None:  # Lieferant im EG-Ausland oder Drittland: ohne USt, Netto = Brutto
+        netto = (brutto / (1 + lieferant.ust_satz / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     ids = {i for i in request.POST.getlist("wareneingang") if i.isdigit()}
     frei = list(services.freie_wareneingaenge(request.mandant, lieferant).filter(pk__in=ids)) if ids else []
     r = services.rechnung_erfassen(request.mandant, lieferant, request.POST["rechnungsnummer"].strip(),
-                                   tag(request.POST.get("datum")), netto, brutto, wareneingaenge=frei)
+                                   tag(request.POST.get("datum")), netto, brutto, wareneingaenge=frei,
+                                   waehrung=request.POST.get("waehrung") or "EUR", betrag_fremd=zahl(request.POST.get("betrag_fremd"), None))
     if len(frei) < len(ids):
         messages.warning(request, "Wareneingänge, die inzwischen zu einer anderen Rechnung gehören, wurden nicht verknüpft.")
     elif frei:
@@ -1785,7 +1787,8 @@ def ruecksendung_detail(request, ruecksendung_id):
                 datum = tag(request.POST.get("datum")) if request.POST.get("datum") else None  # Pflicht, kein stilles „heute“
                 r = services.ruecksendung_gutschrift(
                     r, request.POST.get("nummer"), datum, zahl(request.POST.get("netto"), None), zahl(request.POST.get("steuer"), None),
-                    zahl(request.POST.get("brutto"), None), request.POST.get("notiz", ""), request.user)
+                    zahl(request.POST.get("brutto"), None), request.POST.get("notiz", ""), request.user,
+                    waehrung=request.POST.get("waehrung") or "EUR", betrag_fremd=zahl(request.POST.get("betrag_fremd"), None))
                 messages.success(request, f"{r.nummer}: Gutschrift erhalten und erfasst – jetzt mit Rechnungen verrechnen oder die Zahlung buchen.")
                 return redirect("einkauf:gutschrift", gutschrift_id=r.lieferantengutschrift.pk)
             elif aktion == "ersatz":
@@ -1802,7 +1805,7 @@ def ruecksendung_detail(request, ruecksendung_id):
             messages.error(request, str(fehler))
         return redirect("einkauf:ruecksendung", ruecksendung_id=r.pk)
     netto = r.summe_netto
-    ust = (netto * Decimal("0.19")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)  # Vorschlag, änderbar
+    ust = (netto * r.lieferant.ust_satz / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)  # Vorschlag, änderbar; Ausland 0 %
     vorgabe = {name: request.POST.get(name) if request.method == "POST" else wert for name, wert in
                (("nummer", ""), ("datum", date.today().isoformat()), ("netto", f"{netto:.2f}"), ("steuer", f"{ust:.2f}"),
                 ("brutto", f"{netto + ust:.2f}"), ("notiz", ""))}
@@ -1844,7 +1847,8 @@ def gutschrift_neu(request):
     datum = tag(request.POST.get("datum")) if request.POST.get("datum") else None  # Pflicht, kein stilles „heute“
     g = services.gutschrift_erfassen(request.mandant, lieferant, request.POST.get("nummer"), datum,
                                      zahl(request.POST.get("netto"), None), zahl(request.POST.get("steuer"), None),
-                                     zahl(request.POST.get("brutto"), None), request.POST.get("notiz", ""), benutzer=request.user)
+                                     zahl(request.POST.get("brutto"), None), request.POST.get("notiz", ""), benutzer=request.user,
+                                     waehrung=request.POST.get("waehrung") or "EUR", betrag_fremd=zahl(request.POST.get("betrag_fremd"), None))
     messages.success(request, f"Gutschrift {g.nummer} von {lieferant.name1} erfasst – jetzt mit Rechnungen verrechnen oder die Zahlung buchen.")
     return redirect("einkauf:gutschrift", gutschrift_id=g.pk)
 

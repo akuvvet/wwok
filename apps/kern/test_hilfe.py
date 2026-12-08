@@ -63,6 +63,7 @@ class HilfeSucheTest(SimpleTestCase):
             # Ergänzt 04.12.2026 (Wunsch des Nutzers)
             ("Wie schreibt man eine Sammelbestellung?", "sammelbestellung"),
             ("Wie wird ein Beleg zu einem anderen Mandanten oder Kunden kopiert?", "beleg_kopieren_zu"),
+            ("Rechnung in US-Dollar erfassen", "lieferant_ausland"),
             ("Angebot zu anderem Kunden kopieren", "beleg_kopieren_zu"),
             ("Zahlungsavis", "zahlungsavis"),
             ("Wareneingang falsch gebucht", "wareneingang_zuruecknehmen"),

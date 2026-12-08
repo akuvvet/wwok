@@ -6,9 +6,21 @@
   (function () {
     var feld = document.getElementById('lieferantsuche'), id = document.getElementById('lieferantid');
     var liste = document.getElementById('lieferantenliste');
+    // Steuerart und Währung des Lieferanten (Wunsch des Nutzers 08.12.2026): EG-Ausland/Drittland ohne USt, Währung vorbelegt
+    function lieferantVorgaben(o) {
+      var form = feld.closest('form'), satz = o && o.dataset.steuerart && o.dataset.steuerart !== '1' ? '0' : '19';
+      if (form.dataset.ustSatz !== satz) {
+        form.dataset.ustSatz = satz;
+        var b = form.querySelector('[data-ust=brutto]'), n = form.querySelector('[data-ust=netto]');
+        if (!window.wwokUst) {} else if (b && b.value.trim()) window.wwokUst(b); else if (n && n.value.trim()) window.wwokUst(n);
+      }
+      if (o && form.wwokWaehrung) form.wwokWaehrung(o.dataset.waehrung || 'EUR');
+      return satz === '0' ? ' · ohne USt (' + (o.dataset.steuerart === '2' ? 'EG-Ausland' : 'Drittland') + ')' : '';
+    }
     function pruefen() {
       var treffer = Array.prototype.find.call(liste.options, function (o) { return o.value === feld.value; });
       id.value = treffer ? treffer.dataset.pk : '';
+      lieferantVorgaben(treffer || null);
       feld.setCustomValidity(treffer || !feld.value ? '' : 'Bitte einen Lieferanten aus der Liste wählen.');
     }
     feld.addEventListener('input', pruefen);
@@ -27,12 +39,13 @@
     <div><label for="lieferantsuche">Lieferant (Name, Kurzname oder Nummer tippen)</label>
       <input id="lieferantsuche" list="lieferantenliste" size="30" autocomplete="off" required>
       <input type="hidden" name="lieferant" id="lieferantid">
-      <datalist id="lieferantenliste">{% for l in lieferanten %}<option value="{{ l.kurz }} – {{ l.name1 }} ({{ l.nummer }})" data-pk="{{ l.pk }}"></option>{% endfor %}</datalist></div>
+      <datalist id="lieferantenliste">{% for l in lieferanten %}<option value="{{ l.kurz }} – {{ l.name1 }} ({{ l.nummer }})" data-pk="{{ l.pk }}" data-steuerart="{{ l.steuerart }}" data-waehrung="{{ l.waehrung }}"></option>{% endfor %}</datalist></div>
     <div><label for="g_nummer">Gutschrift-Nr. des Lieferanten</label><input id="g_nummer" name="nummer" size="14" maxlength="60" required></div>
     <div><label for="g_datum">Gutschriftdatum</label><input id="g_datum" type="date" name="datum" max="{{ heute }}" value="{{ heute }}" required></div>
     <div><label for="g_netto">Netto (€)</label><input id="g_netto" name="netto" size="9" inputmode="decimal" required data-wert="netto" data-ust="netto"></div>
     <div><label for="g_steuer">USt (€)</label><input id="g_steuer" name="steuer" size="9" inputmode="decimal" required data-wert="steuer" data-ust="steuer"></div>
     <div><label for="g_brutto">Brutto (€)</label><input id="g_brutto" name="brutto" size="9" inputmode="decimal" required data-ust="brutto"></div>
+    {% include "einkauf/_waehrung.html" with waehrung="EUR" %}
     <div><label for="g_notiz">Notiz</label><input id="g_notiz" name="notiz" size="24" maxlength="200"></div>
     <button type="submit">Gutschrift erfassen</button>
   </form>
@@ -48,7 +61,7 @@
       <td><a href="{% url 'einkauf:gutschrift' g.pk %}">{{ g.nummer }}</a></td>
       <td><a href="{% url 'einkauf:lieferant' g.lieferant_id %}">{{ g.lieferant.name1 }}</a></td>
       <td>{% if g.ruecksendung %}<a href="{% url 'einkauf:ruecksendung' g.ruecksendung_id %}">{{ g.ruecksendung.nummer }}</a>{% else %}–{% endif %}</td>
-      <td class="zahl">{{ g.brutto|floatformat:"2g" }} €</td>
+      <td class="zahl">{{ g.brutto|floatformat:"2g" }} €{% if g.fremdwaehrung %}<br><small class="fein" title="Kurs 1 € = {{ g.kurs|floatformat:4 }} {{ g.waehrung }}">{{ g.betrag_fremd|floatformat:"2g" }} {{ g.waehrung }}</small>{% endif %}</td>
       <td class="zahl">{{ g.verrechnet|floatformat:"2g" }} €</td>
       <td class="zahl">{{ g.eingegangen|floatformat:"2g" }} €</td>
       <td class="zahl"><strong>{{ g.restguthaben|floatformat:"2g" }} €</strong></td>

@@ -75,14 +75,14 @@ class LieferantForm(forms.ModelForm):
         ("grund", "Grunddaten", ["nummer", "kurzname", "anrede"] + PARTNER_ADRESSE),
         ("konditionen", "Konditionen & Hinweis", ["zahlungsbedingung", "standard_versandart", "mindestbestellwert", "versandkosten", "versandkostenfrei_ab",
                                                   "lieferzeit_tage", "gesperrt", "hinweis"]),
-        ("bank", "Steuer & Bank", PARTNER_BANK),
+        ("bank", "Steuer & Bank", ["steuerart", "waehrung"] + PARTNER_BANK),
     ]
 
     class Meta:
         model = Lieferant
         fields = (["nummer", "kurzname", "anrede"] + PARTNER_ADRESSE
                   + ["zahlungsbedingung", "standard_versandart", "mindestbestellwert", "versandkosten", "versandkostenfrei_ab", "lieferzeit_tage", "gesperrt", "hinweis"]
-                  + PARTNER_BANK)
+                  + ["steuerart", "waehrung"] + PARTNER_BANK)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -90,6 +90,14 @@ class LieferantForm(forms.ModelForm):
         nummern_auswahl(self, "anrede", "zahlungsbedingung", "standard_versandart")
         self.fields["land"].help_text = "Ländercode, z. B. DE"
         self.fields["email_weitere"].widget.attrs["rows"] = 2
+        self.fields["steuerart"].required = False  # leer = Standard 1 (mit USt)
+        self.fields["waehrung"].required = False  # leer = EUR
+
+    def clean_steuerart(self):
+        return self.cleaned_data.get("steuerart") or Steuerart.INLAND
+
+    def clean_waehrung(self):
+        return self.cleaned_data.get("waehrung") or "EUR"
 
 
 class KundeMandantForm(forms.ModelForm):
