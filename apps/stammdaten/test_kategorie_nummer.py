@@ -77,3 +77,20 @@ class KategorieAuswahlTest(TestCase):
                 html = self.client.get(reverse(url)).content.decode()
                 self.assertIn('name="kategorie" data-suchauswahl="kategorie"', html)
                 self.assertIn(">PC-Systeme › AMD-PC (103101)</option>", html)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class KategorieListeSortierungTest(TestCase):
+    """Wunsch des Nutzers 10.12.2026: Verwaltung → Kategorien erst nach Nummer, dann nach Name; ohne Nummer am Ende."""
+
+    def test_nummer_dann_name(self):
+        Kategorie.objects.create(name="Zubehör")  # ohne Nummer
+        Kategorie.objects.create(name="Aaa ohne Nummer")
+        b = Kategorie.objects.create(nummer="101", name="Bildschirme")
+        Kategorie.objects.create(nummer="102", name="Gehäuse")
+        Kategorie.objects.create(nummer="101102", name="TFT 43cm", eltern=b)
+        Kategorie.objects.create(nummer="101101", name="Display-Zubehör", eltern=b)
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        r = self.client.get(reverse("admin:stammdaten_kategorie_changelist"))
+        namen = [k.name for k in r.context["cl"].result_list]
+        self.assertEqual(namen, ["Bildschirme", "Display-Zubehör", "TFT 43cm", "Gehäuse", "Aaa ohne Nummer", "Zubehör"])
