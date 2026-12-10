@@ -161,6 +161,7 @@ ONLINE_REIHENFOLGE = {"nein": 0, "verdeckt": 1, "ja": 2}
 LISTE_SORTIERUNG = {
     "nummer": lambda z: z["artikel"].nummer, "bezeichnung": lambda z: z["artikel"].bezeichnung.lower(),
     "herst": lambda z: (z["artikel"].herstellernummer or "").strip().lower() or None,
+    "kategorie": lambda z: z["kategorie"].lower() or None,
     "online": lambda z: ONLINE_REIHENFOLGE[z["online"][0]], "vk": lambda z: z["vk"], "lager": lambda z: z["bestand"],
     "res": lambda z: z["reserviert"], "frei": lambda z: z["verfuegbar"], "rep": lambda z: z["reparatur"], "ek": lambda z: z["ek"],
     "update": lambda z: z["update"],
@@ -180,6 +181,8 @@ def _uebersicht_zeilen(mandant, artikel_liste, summen, reparatur):
     # dieselbe Regel wie Artikel.objects.shop_sichtbar(): verdeckt nur, wenn alle Kategorien (Haupt- und weitere) offline sind
     wegen_kategorie = set(Artikel.objects.wegen_kategorie_offline().filter(pk__in=[a.pk for a in artikel_liste]).values_list("pk", flat=True))
     shops = list(Shop.objects.filter(mandant=mandant, aktiv=True).values_list("pk", flat=True))
+    # Kategorie-Spalte (Wunsch des Nutzers 10.12.2026): Name der Kategorie, Pfad beim Überfahren – eine Abfrage für alle
+    kategorien = {k.pk: k for k in kategorien_baum()} if any(a.kategorie_id for a in artikel_liste) else {}
     im_shop = Counter(ShopArtikel.objects.filter(shop_id__in=shops, im_shop_aktiv=True, artikel__in=[a.pk for a in artikel_liste])
                       .values_list("artikel_id", flat=True))  # in wie vielen Shops des Mandanten schon gemeldet
     for a in artikel_liste:
@@ -196,7 +199,8 @@ def _uebersicht_zeilen(mandant, artikel_liste, summen, reparatur):
             online = ("verdeckt", "online gesetzt, aber noch nicht im Shop sichtbar: noch nicht mit dem Shop abgeglichen")
         else:
             online = ("ja", "online – im Shop sichtbar")
-        zeilen.append({"artikel": a, "online": online, "vk": stufenpreis(a, stufe, vorgabe, ek if a.typ == "A" else LADEN_EK), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
+        k = kategorien.get(a.kategorie_id)
+        zeilen.append({"artikel": a, "kategorie": k.name if k else "", "kategorie_pfad": k.pfad if k else "", "online": online, "vk": stufenpreis(a, stufe, vorgabe, ek if a.typ == "A" else LADEN_EK), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
                        "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in stand), "update": ek_stand(a, stand)})
     return zeilen
 
