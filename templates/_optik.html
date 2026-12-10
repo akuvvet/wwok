@@ -73,8 +73,17 @@ damit die Layoutfarbe des Mandanten weiter gewinnt. Nur Aussehen – keine Maße
   .symbol::after, .status-symbol[data-tip]::after { border-radius:6px; box-shadow:var(--schatten); }
   .marke { border-radius:999px; padding:2px 10px; font-weight:550; }
   .marke.ok { background:color-mix(in srgb, var(--ok) 10%, transparent); } .marke.gesperrt { background:color-mix(in srgb, var(--warn) 10%, transparent); }
-  .tab { border-radius:10px 10px 0 0; transition:background .12s; }
-  .tab:not(.aktiv):hover { background:var(--toenung); }
+  /* Reiter deutlich als Reiter erkennbar (Wunsch des Nutzers 10.12.2026): jeder mit Rahmen und leichtem Verlauf, der aktive in der Mandantenfarbe */
+  .tabs { gap:3px; }
+  .tab { border-radius:10px 10px 0 0; transition:background .12s; border:1px solid var(--rand); border-bottom:none;
+    background:linear-gradient(var(--karte), color-mix(in srgb, var(--rand) 45%, var(--karte))); font-weight:550; }
+  .tab:not(.aktiv):hover { background:linear-gradient(var(--karte), color-mix(in srgb, var(--akzent) 16%, var(--karte))); }
+  .tab.aktiv { background:linear-gradient(color-mix(in srgb, var(--akzent) 22%, var(--karte)), var(--karte));  /* Mandantenfarbe (OKAY/ZONE) */
+    border-color:color-mix(in srgb, var(--akzent) 55%, var(--rand)); box-shadow:inset 0 3px 0 var(--akzent); }
+  /* Symbolknöpfe in der Aktionsleiste heben sich ab: Fläche, kräftiger Rahmen, Schatten */
+  .aktionen .symbol:not(.voll):not(.gefahr) { background:var(--karte); border-color:var(--akzent); box-shadow:var(--schatten); }
+  .aktionen .symbol:not(.voll):not(.gefahr):hover, .aktionen .symbol:not(.voll):not(.gefahr):focus-visible { background:var(--akzent); color:#fff; }
+  .aktionen .symbol.voll { box-shadow:var(--schatten); }
   .erfassung, .zeilenblock { border-radius:10px; }
   .meldung, .warnung { border-radius:10px; }
 

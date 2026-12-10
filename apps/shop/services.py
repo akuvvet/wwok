@@ -528,10 +528,16 @@ def feste_id(shop, art: str, schluessel) -> str:
 
 
 def beschreibung(artikel) -> str:
-    """Shopware erwartet HTML; reiner Text bekommt Absätze."""
-    text = artikel.bezeichnung_erweitert or artikel.kurzbeschreibung
-    html = text if re.search(r"<[a-zA-Z]", text) else linebreaks(text, autoescape=True) if text else ""
-    return "\n\n".join(teil for teil in (html, bestandteile(artikel)) if teil)
+    """Shopware erwartet HTML; reiner Text bekommt Absätze. Kurzbeschreibung (z. B. aus dem SEO-Import) steht oben, darunter die
+    erweiterte Bezeichnung, wenn sie nicht schon in der Kurzbeschreibung steht (Wunsch des Nutzers 10.12.2026), dann die Bestandteile."""
+    def html(text):
+        text = (text or "").strip()
+        return text if re.search(r"<[a-zA-Z]", text) else linebreaks(text, autoescape=True) if text else ""
+
+    kurz, lang = (artikel.kurzbeschreibung or "").strip(), (artikel.bezeichnung_erweitert or "").strip()
+    if lang and kurz and " ".join(lang.split()).lower() in " ".join(kurz.split()).lower():
+        lang = ""  # steht schon in der Kurzbeschreibung
+    return "\n\n".join(teil for teil in (html(kurz), html(lang), bestandteile(artikel)) if teil)
 
 
 def bestandteile(artikel) -> str:

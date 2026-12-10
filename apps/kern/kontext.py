@@ -129,3 +129,39 @@ def ohne_lieferant_hinweis(request):
     # beim Aufklappen: die neuesten mit Grund (Wunsch des Nutzers 06.12.2026), Gruppenartikel zuerst – dort ist etwas zu tun
     liste = list(qs.order_by("-typ", "-ohne_lieferant_offline_am").only("pk", "nummer", "bezeichnung", "typ", "ohne_lieferant_grund")[:8])
     return {"ohne_lieferant_hinweis": anzahl, "ohne_lieferant_liste": liste}
+
+
+VK_UNTER_EK_CACHE = "wwok_vk_unter_ek"
+
+
+def vk_unter_ek_liste():
+    """Aktive Lagerartikel, deren fester VK unter dem gültigen EK liegt (Wunsch des Nutzers 10.12.2026): [(Artikel, Text)]."""
+    from django.db.models import Q
+
+    from apps.stammdaten.models import Artikel, ek_je_artikel, vk_unter_ek, vk_unter_ek_text
+    kandidaten = list(Artikel.objects.filter(typ="A", nicht_aktiv=False).filter(
+        Q(vk1__isnull=False) | Q(vk2__isnull=False) | Q(vk3__isnull=False)).order_by("nummer"))
+    eks = ek_je_artikel(kandidaten)
+    liste = []
+    for a in kandidaten:
+        ek = eks[a.pk][0]
+        stufen = vk_unter_ek(a, ek)
+        if stufen:
+            liste.append((a, vk_unter_ek_text(a, ek, stufen)))
+    return liste
+
+
+def vk_unter_ek_hinweis(request):
+    """Glocke in der Kopfzeile: Artikel mit festem VK unter dem EK. Für 5 Minuten zwischengespeichert, damit nicht jede Seite
+    alle festen Preise durchrechnet."""
+    benutzer = getattr(request, "user", None)
+    if benutzer is None or not benutzer.is_authenticated:
+        return {}
+    from django.core.cache import cache
+    daten = cache.get(VK_UNTER_EK_CACHE)
+    if daten is None:
+        daten = [(a.pk, a.nummer, a.bezeichnung, text) for a, text in vk_unter_ek_liste()]
+        cache.set(VK_UNTER_EK_CACHE, daten, 300)
+    if not daten:
+        return {}
+    return {"vk_unter_ek_hinweis": len(daten), "vk_unter_ek_liste": daten[:8]}

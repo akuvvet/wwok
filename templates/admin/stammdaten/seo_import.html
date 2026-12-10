@@ -1,0 +1,56 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Start</a> › <a href="{{ liste_url }}">{{ opts.verbose_name_plural|capfirst }}</a> › SEO-Import</div>
+{% endblock %}
+{% block content %}<div id="content-main">
+<style>
+  .seo-tabelle { width:100%; border-collapse:collapse; margin:8px 0 16px; }
+  .seo-tabelle th, .seo-tabelle td { vertical-align:top; padding:4px 8px; border-bottom:1px solid var(--hairline-color, #ddd); text-align:left; }
+  .seo-tabelle .alt { color:var(--body-quiet-color, #666); text-decoration:line-through; }
+  .seo-tabelle .wert { max-width:520px; overflow-wrap:anywhere; }
+  .seo-zahlen { font-size:15px; }
+</style>
+{% if fehler %}<ul class="errorlist">{% for f in fehler %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+
+{% if not plan %}
+<p>Übernimmt SEO-Texte in vorhandene Artikel, z. B. aus der Datei „SEO-Metadaten OKAY Computer …csv“. Die Datei kann unverändert hochgeladen werden.</p>
+<ul>
+  <li>Erkannte Spalten: <strong>Artikel</strong> (Nummer, Pflicht), <strong>Meta-Titel, Meta-Description, Meta-Keywords, Suchbegriffe, Kurzbeschreibung</strong>, wahlweise <strong>SEO-Produktname</strong> und <strong>Hinweis</strong>. Alle anderen Spalten (Kategorie, Herst.-Nr., SEO-URL …) werden nicht verwendet.</li>
+  <li>Geändert werden nur diese Texte an vorhandenen Artikeln und Gruppenartikeln. Leere Zellen lassen den alten Wert stehen. Unbekannte Nummern und Leistungen werden gemeldet und übersprungen.</li>
+  <li>Zuerst kommt eine Vorschau; gespeichert wird erst nach „Übernehmen“.</li>
+</ul>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+  <p><input type="file" name="datei" accept=".csv,.txt,.xlsx,.xls" required></p>
+  <p><label><input type="checkbox" name="bezeichnung" value="1"{% if bezeichnung %} checked{% endif %}> SEO-Produktname als neue <strong>Bezeichnung</strong> übernehmen (sonst bleibt die Bezeichnung, wie sie ist)</label></p>
+  <input type="submit" value="Vorschau" class="default">
+</form>
+
+{% else %}
+<p class="seo-zahlen">Datei <strong>{{ dateiname }}</strong>: <strong>{{ plan.aenderungen|length }}</strong> Artikel werden geändert, {{ plan.unveraendert }} bleiben unverändert{% if plan.fehler %}, <strong>{{ plan.fehler|length }}</strong> Zeile(n) werden übersprungen{% endif %}.<br>
+  Übernommene Felder: {{ plan.felder|join:", " }}.{% if not bezeichnung and plan.bezeichnung_moeglich %} Die Bezeichnung bleibt unverändert.{% endif %}</p>
+
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="daten" value="{{ daten }}">
+  <input type="hidden" name="dateiname" value="{{ dateiname }}">
+  {% if bezeichnung %}<input type="hidden" name="bezeichnung" value="1">{% endif %}
+  {% if plan.aenderungen %}<input type="submit" name="bestaetigen" value="{{ plan.aenderungen|length }} Artikel übernehmen" class="default">{% endif %}
+  <a href="{% url 'admin:stammdaten_artikel_seo_import' %}" class="button">Andere Datei</a>
+</form>
+
+{% if plan.hinweise %}<h2>Hinweise aus der Datei ({{ plan.hinweise|length }}) – bitte von Hand prüfen</h2>
+<ul>{% for h in plan.hinweise %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+
+{% if plan.fehler %}<h2>Übersprungen ({{ plan.fehler|length }})</h2>
+<ul class="errorlist">{% for f in plan.fehler %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+
+{% if plan.aenderungen %}<h2>Änderungen</h2>
+<table class="seo-tabelle">
+  <thead><tr><th>Artikel</th><th>Feld</th><th>bisher</th><th>neu</th></tr></thead>
+  <tbody>{% for e in plan.aenderungen %}{% for feld, alt, neu in e.liste %}<tr>
+    {% if forloop.first %}<td rowspan="{{ e.liste|length }}"><a href="{% url 'admin:stammdaten_artikel_change' e.artikel.pk %}" target="_blank">{{ e.artikel.nummer }}</a><br><small>{{ e.artikel.bezeichnung|truncatechars:50 }}</small></td>{% endif %}
+    <td>{{ feld }}</td><td class="wert alt">{{ alt|default:"–"|truncatechars:160 }}</td><td class="wert">{{ neu|truncatechars:300 }}</td>
+  </tr>{% endfor %}{% endfor %}</tbody>
+</table>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

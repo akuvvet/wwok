@@ -12,7 +12,7 @@ from apps.einkauf.ohne_quelle import meldenswert
 from apps.kern.models import Mandant
 from apps.kern.seiten import blaettern
 from apps.shop.models import Shop, ShopArtikel
-from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, ek_stand, keine_leistung,
+from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, ek_stand, keine_leistung, guenstigster_ek_hinweis, sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text,
                                     preisliste_stand,
                                     kennungen_filter)
 from apps.stammdaten.preise import gruppen_kalkulation
@@ -107,11 +107,15 @@ def uebersicht(request):
     artikel = nach_kategorie(suche(q, basis, request.mandant) if q else basis, kategorie)
     if nur_bestand:
         artikel = artikel.filter(pk__in=[a for a, s in (*summen.items(), *reparatur.items()) if s])
+    vk_unter = request.GET.get("vk_unter_ek") == "1"  # aus der Glocke: fester VK unter dem EK
+    if vk_unter:
+        from apps.kern.kontext import vk_unter_ek_liste
+        artikel = artikel.filter(pk__in=[a.pk for a, _ in vk_unter_ek_liste()])
     ausgabe = request.GET.get("ausgabe", "")
     if ausgabe in ("csv", "xlsx"):  # Exportieren: die ganze gefilterte Liste (Wunsch des Nutzers 02.12.2026)
         return _artikel_export(request, ausgabe, artikel, summen)
     from urllib.parse import urlencode
-    export_parameter = urlencode({k: request.GET[k] for k in ("q", "kategorie", "bestand", "nicht_aktiv") if request.GET.get(k)})
+    export_parameter = urlencode({k: request.GET[k] for k in ("q", "kategorie", "bestand", "nicht_aktiv", "vk_unter_ek") if request.GET.get(k)})
     # Sortierbare Spalten (Wunsch des Nutzers 03.12.2026): erster Klick aufsteigend, zweiter absteigend. Nummer und Bezeichnung
     # sortiert die Datenbank; die errechneten Spalten (VK, Bestände, EK, Update) werden für die ganze gefilterte Liste errechnet.
     sort = request.GET.get("sort", "")
@@ -151,7 +155,7 @@ def uebersicht(request):
             lagerwert += summen[pk] * ek
     return render(request, "lager/uebersicht.html", {
         "zeilen": zeilen, "q": q, "nur_bestand": nur_bestand, "export_parameter": export_parameter,
-        "ansicht_parameter": export_parameter + (("&" if export_parameter else "") + "sort=" + sort if sort else ""), "nicht_aktiv": nicht_aktiv, "lagerwert": lagerwert.quantize(Decimal("0.01")),
+        "ansicht_parameter": export_parameter + (("&" if export_parameter else "") + "sort=" + sort if sort else ""), "nicht_aktiv": nicht_aktiv, "vk_unter": vk_unter, "lagerwert": lagerwert.quantize(Decimal("0.01")),
         "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf,
         "dubletten": dubletten_anzahl(),
         "ohne_lieferant": meldenswert(Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False)).count()})
@@ -201,7 +205,8 @@ def _uebersicht_zeilen(mandant, artikel_liste, summen, reparatur):
             online = ("ja", "online – im Shop sichtbar")
         k = kategorien.get(a.kategorie_id)
         zeilen.append({"artikel": a, "kategorie": k.name if k else "", "kategorie_pfad": k.pfad if k else "", "online": online, "vk": stufenpreis(a, stufe, vorgabe, ek if a.typ == "A" else LADEN_EK), "bestand": b, "reserviert": r, "verfuegbar": max(b - r, Decimal("0")), "reparatur": reparatur.get(a.pk, Decimal("0")),
-                       "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in stand), "update": ek_stand(a, stand)})
+                       "ek": ek, "ek_quelle": quelle, "ek_rot": ek_ohne_import(a, quelle, a.pk in stand), "update": ek_stand(a, stand),
+                       "vk_rot": vk_unter_ek_text(a, ek, vk_unter_ek(a, ek))})
     return zeilen
 
 
@@ -276,6 +281,7 @@ def artikel_detail(request, artikel_id):
         "historie_max": artikel_historie.HISTORIE_MAX, "weitere_kategorien": artikel.weitere_kategorien.order_by("name"),
         "grundpreis_netto": artikel.grundpreis_text(stueck), "grundpreis_brutto": artikel.grundpreis_text(brutto),
         "ek": ek, "ek_quelle": ek_quelle, "ek_datum": artikel.ek_datum(ek_quelle), "ek_rot": ek_ohne_import(artikel, ek_quelle),
+        "sonder_ek": sonder_ek_hinweis(artikel), "ek_herkunft_text": guenstigster_ek_hinweis(artikel), "vk_rot": vk_unter_ek_text(artikel, ek, vk_unter_ek(artikel, ek)),
         "bestellt": offen_bestellt(request.mandant, artikel), "letzter_we": letzter_we,
         "lieferanten": artikel.lieferanten.select_related("lieferant").order_by("ek"),
         "gruppe_verfuegbar": gruppe, "kalkulation": gruppen_kalkulation(artikel) if artikel.typ == "G" else None,

@@ -362,6 +362,56 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         "Datei werden übersprungen.</li>"
         "<li>Bei einem Fehler in einer Zeile (auch ein fehlendes oder zu großes Bild) wird nichts importiert.</li></ul>")
     import_bilder = True
+    change_list_template = "admin/stammdaten/artikel/change_list.html"  # zusätzlich Knopf „SEO-Import“
+
+    def get_urls(self):
+        return [path("seo-import/", self.admin_site.admin_view(self.seo_import), name="stammdaten_artikel_seo_import"),
+                ] + super().get_urls()
+
+    def seo_import(self, request):
+        """SEO-Metadaten (Datei „SEO-Metadaten …“) mit Vorschau übernehmen (Wunsch des Nutzers 10.12.2026), siehe seo_import.py."""
+        import base64
+        import binascii
+
+        from . import seo_import
+        from .leistung_import import ImportFehler
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        liste_url = reverse("admin:stammdaten_artikel_changelist")
+        fehler, plan, daten, name = [], None, "", ""
+        bezeichnung = request.POST.get("bezeichnung") == "1"
+        if request.method == "POST":
+            if "bestaetigen" in request.POST:
+                name = request.POST.get("dateiname", "")
+                try:
+                    inhalt = base64.b64decode(request.POST.get("daten", ""), validate=True)
+                except (binascii.Error, ValueError):
+                    inhalt = b""
+            else:
+                datei = request.FILES.get("datei")
+                if datei is None or datei.size > 5 * 1024 * 1024:
+                    fehler = ["Bitte eine CSV- oder Excel-Datei bis 5 MB auswählen."]
+                    inhalt = b""
+                else:
+                    name, inhalt = datei.name, datei.read()
+            if inhalt:
+                try:
+                    plan = seo_import.planen(name, inhalt, bezeichnung)
+                except ImportFehler as e:
+                    fehler, plan = [str(e)] + e.fehler[:30], None
+            elif not fehler:
+                fehler = ["Die Datei konnte nicht gelesen werden. Bitte erneut hochladen."]
+            if plan is not None and "bestaetigen" in request.POST:
+                anzahl = seo_import.ausfuehren(plan)
+                messages.success(request, f"SEO-Import: {anzahl} Artikel geändert, {plan['unveraendert']} unverändert"
+                                          + (f", {len(plan['fehler'])} Zeile(n) übersprungen" if plan["fehler"] else "")
+                                          + ". Danach im Shop „Artikeldaten senden“, damit die Texte in Shopware ankommen.")
+                return redirect(liste_url)
+            if plan is not None:
+                daten = base64.b64encode(inhalt).decode()
+        return TemplateResponse(request, "admin/stammdaten/seo_import.html", {
+            **self.admin_site.each_context(request), "title": "SEO-Metadaten importieren", "opts": self.opts,
+            "fehler": fehler, "plan": plan, "daten": daten, "dateiname": name, "bezeichnung": bezeichnung, "liste_url": liste_url})
 
     def import_ausfuehren(self, dateiname, inhalt, bilder_zip=None):
         statistik = {}

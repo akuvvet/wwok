@@ -340,6 +340,7 @@ def beleg_detail(request, beleg_id):
             for p in positionen:
                 p.bestellt = bestellt.get(p.pk)
     return render(request, "verkauf/beleg.html", {
+        "kalkulation": beleg.kalkulation(),
         "pf_status": pf_status, "pf_storno": beleg.proforma_storno, "pf_rechnung": beleg.proforma_rechnung,
         "verlauf_ab": verlauf_ab, "verlauf_ziel": verlauf_ziel,
         "lieferantenbestellungen": lieferantenbestellungen,
