@@ -647,12 +647,15 @@ def datev_export(request):
 def lastschrift(request):
     """Offene Rechnungen zum Einzug per SEPA-Basis-Lastschrift auswählen."""
     gezogen = set(Lastschrift.objects.filter(mandant=request.mandant, aufgehoben=False).values_list("beleg_id", flat=True))
-    zeilen = []
+    zeilen, heute = [], timezone.localdate()
     for z in services.offene_rechnungen(request.mandant):
         if z["offen"] <= 0:  # Überzahlung lässt sich nicht einziehen
             continue
+        if not z["beleg"].kunde.lastschrift:  # nur Kunden mit Haken „Lastschrift“ (Wunsch des Nutzers 10.12.2026)
+            continue
         z["fehlt"] = lastschriftmodul.mandat_fehlt(z["beleg"].kunde)
         z["gezogen"] = z["beleg"].pk in gezogen
+        z["ist_faellig"] = z["faellig"] <= heute  # fällig: rot (Wunsch des Nutzers 10.12.2026)
         zeilen.append(z)
     morgen = date.today() + timedelta(days=1)
     return render(request, "finanzen/lastschrift.html", {
@@ -669,6 +672,9 @@ def lastschrift_export(request):
                                   art=Belegart.RECHNUNG, abgeschlossen=True).select_related("kunde")
     try:
         einzug = datum(request.POST.get("einzug"))
+        ohne = sorted(b.nummer for b in belege if not b.kunde.lastschrift)
+        if ohne:
+            raise ValueError("Beim Kunden ist „Lastschrift“ nicht angehakt: " + ", ".join(ohne))
         bereits = set(Lastschrift.objects.filter(beleg__in=belege, aufgehoben=False).values_list("beleg__nummer", flat=True))
         if bereits:
             raise ValueError("Schon eingezogen: " + ", ".join(sorted(bereits)))

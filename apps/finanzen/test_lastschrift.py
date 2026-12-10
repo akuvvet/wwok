@@ -20,9 +20,9 @@ class LastschriftTest(TestCase):
     def setUp(self):
         self.m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer", iban="DE02120300000000202051",
                                         glaeubiger_id="DE98ZZZ09999999999")
-        self.k = Kunde.objects.create(nummer="1", name1="Muster GmbH", iban="DE89370400440532013000",
+        self.k = Kunde.objects.create(nummer="1", name1="Muster GmbH", iban="DE89370400440532013000", lastschrift=True,
                                       sepa_mandatsreferenz="M-1", sepa_mandat_datum=date(2026, 1, 5))
-        self.ohne = Kunde.objects.create(nummer="2", name1="Ohne Mandat")
+        self.ohne = Kunde.objects.create(nummer="2", name1="Ohne Mandat", lastschrift=True)
         self.re = self.rechnung(self.k)
         self.client.force_login(get_user_model().objects.create_user("t", password="x" * 14, is_staff=True))
         s = self.client.session
@@ -40,6 +40,38 @@ class LastschriftTest(TestCase):
     def export(self, belege, einzug=None):
         return self.client.post(reverse("finanzen:lastschrift_export"),
                                 {"auswahl": [b.pk for b in belege], "einzug": einzug or self.morgen})
+
+    def test_liste_zeigt_faelligkeit_und_faellige_rot(self):
+        from apps.stammdaten.models import Zahlungsbedingung
+        spaeter = self.rechnung(self.k)
+        zb = Zahlungsbedingung.objects.create(bezeichnung="14 Tage", tage_netto=14)
+        Beleg.objects.filter(pk=spaeter.pk).update(zahlungsbedingung=zb)
+        r = self.client.get(reverse("finanzen:lastschrift"))
+        self.assertContains(r, "<th>Fällig</th>")
+        zeilen = {z["beleg"].pk: z for z in r.context["zeilen"]}
+        self.assertTrue(zeilen[self.re.pk]["ist_faellig"])         # ohne Zahlungsziel: ab Rechnungsdatum fällig
+        self.assertFalse(zeilen[spaeter.pk]["ist_faellig"])        # 14 Tage Ziel: noch nicht fällig
+        self.assertContains(r, (spaeter.belegdatum + timedelta(days=14)).strftime("%d.%m.%Y"))
+        self.assertContains(r, 'class="faellig"', count=1)
+
+    def test_nur_kunden_mit_haken_lastschrift(self):
+        """Wunsch des Nutzers 10.12.2026: ohne Haken „Lastschrift“ (Kunde → Steuer & Bank) kein Einzug, auch mit Mandat."""
+        kein = Kunde.objects.create(nummer="3", name1="Zahlt selbst", iban="DE89370400440532013000",
+                                    sepa_mandatsreferenz="M-3", sepa_mandat_datum=date(2026, 1, 5))
+        re_kein = self.rechnung(kein)
+        r = self.client.get(reverse("finanzen:lastschrift"))
+        nummern = [z["beleg"].nummer for z in r.context["zeilen"]]
+        self.assertIn(self.re.nummer, nummern)
+        self.assertNotIn(re_kein.nummer, nummern)
+        r = self.export([re_kein])
+        self.assertRedirects(r, reverse("finanzen:lastschrift"), fetch_redirect_response=False)
+        self.assertFalse(Lastschrift.objects.exists())
+        Kunde.objects.filter(pk=kein.pk).update(lastschrift=True)
+        self.assertEqual(self.export([re_kein]).status_code, 200)
+
+    def test_haken_in_der_kundenmaske(self):
+        r = self.client.get(reverse("stammdaten:kunde_bearbeiten", args=[self.k.pk]))
+        self.assertContains(r, 'name="lastschrift"')
 
     def test_datei_aufbau_und_protokoll(self):
         r = self.export([self.re])

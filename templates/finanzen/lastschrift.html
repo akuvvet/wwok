@@ -1,27 +1,30 @@
 {% extends "base.html" %}
 {% block titel %}Lastschrift-Einzug – wwok{% endblock %}
 {% block inhalt %}
+<style>.faellig, .faellig strong { color:var(--warn); font-weight:600; }</style>
 <div class="karte">
   <h1>Zahlungen Kunden: Lastschrift-Einzug · Mandant {{ request.mandant }}</h1>
   <p class="zeile"><a class="knopf leise" href="{% url 'finanzen:bank' %}">Bankabgleich</a>
     <a class="knopf" href="{% url 'finanzen:lastschrift' %}">Lastschrift-Einzug (SEPA-Datei)</a>
     <a class="knopf leise" href="{% url 'finanzen:offene_posten' %}">Zahlung von Hand: Rechnung in Offene Posten öffnen</a></p>
   {% if glaeubiger_fehlt %}<div class="warnung">Für {{ request.mandant }} fehlen IBAN oder Gläubiger-ID (Verwaltung → Mandanten). Ohne sie kann keine Datei erzeugt werden.</div>{% endif %}
-  <p style="opacity:.85">Wähle die offenen Rechnungen, die per <strong>SEPA-Basis-Lastschrift</strong> eingezogen werden sollen. Der Kunde braucht ein Mandat
+  <p style="opacity:.85">Wähle die offenen Rechnungen, die per <strong>SEPA-Basis-Lastschrift</strong> eingezogen werden sollen. Es erscheinen nur Kunden mit Haken <strong>„Lastschrift“</strong> (Kunde → Steuer &amp; Bank). Der Kunde braucht ein Mandat
      (IBAN, Mandatsreferenz und Mandatsdatum unter Kunde → Steuer &amp; Bank). Die Datei lädst du bei der Bank bzw. in StarMoney hoch.
      Der Kunde muss vorab informiert werden (Betrag, Fälligkeit und Mandatsreferenz).
      Die Zahlung wird gebucht, sobald die Gutschrift der Bank im Kontoauszug steht (Bankabgleich → Kontoauszug einlesen);
      eine Rücklastschrift im Kontoauszug storniert sie wieder und hebt die Lastschrift auf.</p>
   <form method="post" action="{% url 'finanzen:lastschrift_export' %}">{% csrf_token %}
     <div class="scroll"><table>
-      <thead><tr><th></th><th>Rechnung</th><th>Kunde</th><th>Datum</th><th class="zahl">offen</th><th>Mandat</th></tr></thead>
+      <thead><tr><th></th><th>Rechnung</th><th>Kunde</th><th>Datum</th><th>Fällig</th><th class="zahl">offen</th><th>Mandat</th></tr></thead>
       <tbody>
       {% for z in zeilen %}<tr>
         <td>{% if not z.fehlt and not z.gezogen %}<input type="checkbox" name="auswahl" value="{{ z.beleg.pk }}">{% endif %}</td>
         <td><a href="{% url 'finanzen:beleg' z.beleg.pk %}">{{ z.beleg.nummer }}</a></td>
-        <td>{{ z.beleg.kunde.name1 }}</td><td>{{ z.beleg.belegdatum|date:"d.m.Y" }}</td><td class="zahl"><strong>{{ z.offen|floatformat:"2g" }}</strong></td>
+        <td>{{ z.beleg.kunde.name1 }}</td><td>{{ z.beleg.belegdatum|date:"d.m.Y" }}</td>
+        <td{% if z.ist_faellig %} class="faellig" title="fällig"{% endif %}>{{ z.faellig|date:"d.m.Y" }}</td>
+        <td class="zahl{% if z.ist_faellig %} faellig{% endif %}"><strong>{{ z.offen|floatformat:"2g" }}</strong></td>
         <td>{% if z.gezogen %}<span class="marke">bereits eingezogen</span>{% elif z.fehlt %}<span style="color:var(--warn)">fehlt: {{ z.fehlt }}</span>{% else %}{{ z.beleg.kunde.sepa_mandatsreferenz }}{% endif %}</td></tr>
-      {% empty %}<tr><td colspan="6">Keine offenen Rechnungen.</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="7">Keine offenen Rechnungen von Kunden mit Haken „Lastschrift“ (Kunde → Steuer &amp; Bank).</td></tr>{% endfor %}
       </tbody></table></div>
     <p class="zeile" style="margin-top:10px">
       <span><label>Einzugsdatum (mindestens morgen)</label><input type="date" name="einzug" value="{{ einzug }}" required></span>

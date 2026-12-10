@@ -48,7 +48,7 @@ def nummern_auswahl(form, *namen):
 KUNDE_TABS = [
     ("grund", "Grunddaten", ["nummer", "anrede"] + PARTNER_ADRESSE),
     ("einstufung", "Einstufung & Hinweis", ["kundenart", "preisstufe", "zahlungsbedingung", "standard_versandart", "gesperrt", "hinweis"]),
-    ("bank", "Steuer & Bank", ["steuerart"] + PARTNER_BANK + ["sepa_mandatsreferenz", "sepa_mandat_datum", "leitweg_id"]),
+    ("bank", "Steuer & Bank", ["steuerart"] + PARTNER_BANK + ["lastschrift", "sepa_mandatsreferenz", "sepa_mandat_datum", "leitweg_id"]),
 ]
 
 
