@@ -12,7 +12,7 @@ from apps.einkauf.ohne_quelle import meldenswert
 from apps.kern.models import Mandant
 from apps.kern.seiten import blaettern
 from apps.shop.models import Shop, ShopArtikel
-from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, ek_stand, keine_leistung, sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text,
+from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, ek_stand, keine_leistung, guenstigster_ek_hinweis, sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text,
                                     preisliste_stand,
                                     kennungen_filter)
 from apps.stammdaten.preise import gruppen_kalkulation
@@ -281,7 +281,7 @@ def artikel_detail(request, artikel_id):
         "historie_max": artikel_historie.HISTORIE_MAX, "weitere_kategorien": artikel.weitere_kategorien.order_by("name"),
         "grundpreis_netto": artikel.grundpreis_text(stueck), "grundpreis_brutto": artikel.grundpreis_text(brutto),
         "ek": ek, "ek_quelle": ek_quelle, "ek_datum": artikel.ek_datum(ek_quelle), "ek_rot": ek_ohne_import(artikel, ek_quelle),
-        "sonder_ek": sonder_ek_hinweis(artikel), "vk_rot": vk_unter_ek_text(artikel, ek, vk_unter_ek(artikel, ek)),
+        "sonder_ek": sonder_ek_hinweis(artikel), "ek_herkunft_text": guenstigster_ek_hinweis(artikel), "vk_rot": vk_unter_ek_text(artikel, ek, vk_unter_ek(artikel, ek)),
         "bestellt": offen_bestellt(request.mandant, artikel), "letzter_we": letzter_we,
         "lieferanten": artikel.lieferanten.select_related("lieferant").order_by("ek"),
         "gruppe_verfuegbar": gruppe, "kalkulation": gruppen_kalkulation(artikel) if artikel.typ == "G" else None,

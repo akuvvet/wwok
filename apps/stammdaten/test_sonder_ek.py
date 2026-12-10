@@ -112,3 +112,29 @@ class SonderEkTest(TestCase):
         liste = self.client.get(reverse("lager:uebersicht")).content.decode()
         self.assertNotIn("VK unter EK (", liste)
         self.assertNotIn("⚠</span>", liste)
+
+
+class GuenstigsterEkHinweisTest(TestCase):
+    """Wunsch des Nutzers 10.12.2026: Der Hinweis nennt, wo der günstigste EK importiert wurde."""
+
+    def test_hinweis_nennt_lieferant_bestellnummer_und_import(self):
+        from apps.einkauf.models import Preislistenprofil
+
+        from .models import guenstigster_ek_hinweis
+        st = Steuersatz.objects.get(nummer=1)
+        api = Lieferant.objects.create(nummer="L2", name1="API GmbH", kurzname="API")
+        kosatec = Lieferant.objects.create(nummer="L1", name1="Kosatec", kurzname="KOSATEC")
+        a = Artikel.objects.create(nummer="22852", bezeichnung="Patchkabel 50 m", steuersatz=st,
+                                   durchschnitts_ek=D("33.30"), ek_herkunft=EkHerkunft.IMPORT)
+        self.assertEqual(guenstigster_ek_hinweis(a), "")
+        geaendert = timezone.make_aware(timezone.datetime(2026, 12, 2, 2, 9))
+        lauf = timezone.make_aware(timezone.datetime(2026, 12, 10, 2, 9))
+        Preislistenprofil.objects.create(lieferant=api, name="Api", sp_bestellnummer="1", sp_ek="2", letzter_lauf=lauf)
+        ArtikelLieferant.objects.create(artikel=a, lieferant=api, bestellnummer="238214", ek=D("33.30"), preisliste="Api",
+                                        aktualisiert_am=geaendert)
+        ArtikelLieferant.objects.create(artikel=a, lieferant=kosatec, bestellnummer="21251150", ek=D("37.34"))
+        text = guenstigster_ek_hinweis(a)
+        self.assertIn("33,30 € bei API, Bestell-Nr. 238214", text)
+        self.assertIn("„Api“ zuletzt eingelesen am 10.12.2026 02:09", text)
+        self.assertIn("zuletzt geändert am 02.12.2026", text)
+        self.assertIn("Bestell-Nr. 238214", ArtikelForm(instance=a).fields["ek_manuell"].help_text)

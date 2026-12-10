@@ -1037,6 +1037,32 @@ def sonder_ek_hinweis(artikel) -> str:
     return f"Sonder-EK {betrag} € gilt {zeit}."
 
 
+def guenstigster_ek_hinweis(artikel) -> str:
+    """Woher der günstigste Preislisten-EK stammt (Wunsch des Nutzers 10.12.2026): Lieferant, Bestellnummer, EK und wann die
+    Preisliste zuletzt eingelesen wurde. Dazu der Tag der letzten Preis- bzw. Bestandsänderung dieser Zeile. Leer ohne
+    Preislisten-EK."""
+    if artikel.typ != Artikeltyp.A or not artikel.pk:
+        return ""
+    al = artikel.lieferanten.filter(ek__gt=0).select_related("lieferant").order_by("ek", "pk").first()
+    if al is None:
+        return ""
+    from django.utils import formats, timezone
+
+    from apps.einkauf.models import Preislistenprofil
+    profile = Preislistenprofil.objects.filter(lieferant=al.lieferant_id, letzter_lauf__isnull=False)
+    profil = profile.filter(name=al.preisliste).first() or profile.order_by("-letzter_lauf").first()
+
+    def zeit(wert, muster="d.m.Y H:i"):
+        return formats.date_format(timezone.localtime(wert), muster)
+    text = (f"Günstigster Preislisten-EK: {formats.number_format(al.ek, 2, use_l10n=True)} € bei "
+            f"{al.lieferant.kurzname or al.lieferant.name1}, Bestell-Nr. {al.bestellnummer}")
+    if profil is not None:
+        text += f", Preisliste „{profil.name}“ zuletzt eingelesen am {zeit(profil.letzter_lauf)}"
+    if al.aktualisiert_am:
+        text += f" (Preis bzw. Bestand zuletzt geändert am {zeit(al.aktualisiert_am, 'd.m.Y')})"
+    return text + "."
+
+
 def _ek_quelle_ohne_sonder(artikel):
     """EK eines Lagerartikels ohne Sonder-EK (siehe _ek_quelle)."""
     if _uebernommener_ek(artikel):  # vom Zeitplan „Günstigster EK“ bzw. Preis-Assistenten übernommen (Altdaten: Mention)

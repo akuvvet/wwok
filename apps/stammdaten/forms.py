@@ -8,7 +8,7 @@ from django.utils import formats, timezone
 
 from .models import (Anrede, Ansprechpartner, Artikel, ArtikelMandant, Artikeltyp, EkHerkunft, Kategorie, Kunde, KundeMandant, Kundenanschrift,
                      Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, SONDER_EK, _ek_quelle, ek_ohne_import, nummer_und_name,
-                     sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text)
+                     guenstigster_ek_hinweis, sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text)
 
 from .preise import stufenpreis
 
@@ -352,6 +352,9 @@ class VkVorschlagForm(forms.ModelForm):
             sonder = sonder_ek_hinweis(a)
             if sonder:
                 text += f" {sonder}"
+            herkunft = guenstigster_ek_hinweis(a)  # wo der günstigste EK herkommt (Wunsch des Nutzers 10.12.2026)
+            if herkunft:
+                text += f" {herkunft}"
             feld.help_text = text
             rot = ek_ohne_import(a, quelle)
             if rot:  # rot in der Maske (Wunsch des Nutzers 02.12.2026)
