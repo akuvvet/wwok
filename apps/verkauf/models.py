@@ -1020,6 +1020,68 @@ class Beleg(Zeitstempel):
         ek, marge, luecke = daten
         return f"{ek:.2f}{marge:.2f}".replace(".", ",") + ("*" if luecke else "")
 
+    def kalkulation(self):
+        """Überblick für den Tab „Kalkulation“ (Wunsch des Nutzers 10.12.2026), gespeicherter Stand; None bei Belegarten ohne
+        EK-Anzeige. EK wie bei ek_und_marge; Marge in % vom Netto-VK, Aufschlag in % auf den EK. Versand, Verpackung und
+        Versicherung sind das, was dem Kunden berechnet wird (eigene Kosten dafür kennt der Beleg nicht)."""
+        if self.art not in (Belegart.ANGEBOT, Belegart.AUFTRAG, Belegart.RECHNUNG, Belegart.PROFORMA):
+            return None
+        null, hundert = Decimal("0"), Decimal("100")
+
+        def prozent(zaehler, nenner):
+            return (zaehler / nenner * hundert).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if nenner else None
+
+        def einzel_ek(p):
+            if p.preisliste_artikel_id:
+                return p.preisliste_artikel.ek
+            if p.artikel_id and p.artikel.typ in ("A", "G", "L"):
+                return p.artikel.ek_errechnet
+            return None
+
+        positionen = list(self.positionen.select_related("artikel", "preisliste_artikel").order_by("pos", "id"))
+        teile = {}
+        for p in positionen:
+            if p.gruppe_id:
+                teile.setdefault(p.gruppe_id, []).append(p)
+        zeilen, roh, ek_summe, luecke = [], {}, null, False
+        for p in positionen:
+            if p.gruppe_id:
+                continue
+            ek, fehlt = null, False
+            for q in teile.get(p.pk) or [p]:
+                wert = einzel_ek(q)
+                if wert is None:
+                    fehlt = True
+                else:
+                    ek += wert * q.menge
+            ek = runden(ek)
+            vk = p.netto_gesamt
+            roh[p.steuer_prozent] = roh.get(p.steuer_prozent, null) + vk
+            ek_summe += ek
+            luecke = luecke or fehlt
+            zeilen.append({"position": p, "nummer": p.artikel.nummer if p.artikel_id else "", "menge": p.menge,
+                           "ek_stueck": runden(ek / p.menge) if p.menge and not fehlt else None, "ek": ek, "vk": vk,
+                           "rohertrag": vk - ek, "marge": prozent(vk - ek, vk), "luecke": fehlt})
+        warenwert = sum(roh.values(), null)
+        saetze, rabatte = self.nach_rabatt(roh)
+        rabatt = sum(rabatte.values(), null)
+        ware_netto = warenwert - rabatt
+        nebenkosten = self.versandkosten + self.verpackung + self.versicherung
+        if nebenkosten:
+            satz = max(saetze, default=Decimal("19"))
+            saetze[satz] = saetze.get(satz, null) + nebenkosten
+        steuern = [{"satz": satz, "basis": basis, "steuer": runden(basis * satz / 100)} for satz, basis in sorted(saetze.items())]
+        netto = ware_netto + nebenkosten
+        steuer = sum((s["steuer"] for s in steuern), null)
+        return {
+            "zeilen": zeilen, "warenwert": warenwert, "rabatt": rabatt, "rabatt_prozent": self.rabatt_prozent,
+            "ware_netto": ware_netto, "ek": ek_summe, "rohertrag_ware": ware_netto - ek_summe,
+            "marge_ware": prozent(ware_netto - ek_summe, ware_netto), "aufschlag_ware": prozent(ware_netto - ek_summe, ek_summe),
+            "versandkosten": self.versandkosten, "verpackung": self.verpackung, "versicherung": self.versicherung,
+            "nebenkosten": nebenkosten, "netto": netto, "steuern": steuern, "steuer": steuer, "brutto": netto + steuer,
+            "rohertrag": netto - ek_summe, "marge": prozent(netto - ek_summe, netto), "luecke": luecke,
+        }
+
     def gruppenpreise_aktualisieren(self):
         """Der Preis einer Gruppe (Typ G) ist die Summe ihrer Unterpositionen, solange er nicht von Hand festgelegt wurde."""
         for kopf in Position.objects.filter(beleg=self, typ="G", gruppe__isnull=True, preis_fest=False):
