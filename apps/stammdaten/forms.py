@@ -7,7 +7,8 @@ from django.forms import inlineformset_factory
 from django.utils import formats, timezone
 
 from .models import (Anrede, Ansprechpartner, Artikel, ArtikelMandant, Artikeltyp, EkHerkunft, Kategorie, Kunde, KundeMandant, Kundenanschrift,
-                     Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, _ek_quelle, ek_ohne_import, nummer_und_name)
+                     Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, SONDER_EK, _ek_quelle, ek_ohne_import, nummer_und_name,
+                     sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text)
 
 from .preise import stufenpreis
 
@@ -289,6 +290,14 @@ class VkVorschlagForm(forms.ModelForm):
                     self.fields[feld].widget.attrs["data-vorschlag"] = str(preis)
                     self.fields[feld].help_text = "Vorschlag aus EK und Aufschlag, folgt dem EK. Ein eingetippter VK wird fix."
         self.fix_einrichten()
+        if self.instance.pk and not self.is_bound:  # fester VK unter dem gültigen EK: rot (Wunsch des Nutzers 10.12.2026)
+            stufen = vk_unter_ek(self.instance, ek)
+            for stufe in stufen:
+                feld = self.fields.get(f"vk{stufe}")
+                if feld is not None:
+                    feld.help_text = vk_unter_ek_text(self.instance, ek, [stufe])
+                    feld.ek_rot = True
+                    feld.widget.attrs["class"] = (feld.widget.attrs.get("class", "") + " gefahr-text").strip()
 
     def fix_einrichten(self):
         """Je Stufe entweder VK oder Aufschlag fixieren: fester VK wird gespeichert, sonst folgt der VK dem EK + Aufschlag.
@@ -328,8 +337,21 @@ class VkVorschlagForm(forms.ModelForm):
                 text += f" vom {formats.date_format(timezone.localtime(datum), 'd.m.Y')}"
             if quelle == "Wareneingang":
                 text += " – alter EK aus einem Wareneingang; ein eingetragener EK-Preis ersetzt ihn."
+            elif quelle == SONDER_EK:
+                text += " – günstigerer Fremdeinkauf, hat Vorrang vor dem Preislisten-EK."
             elif quelle != "manuell":
                 text += " – der Import-EK ist maßgebend und hat Vorrang vor dem manuellen EK."
+            if quelle not in ("manuell", "Wareneingang"):
+                # Import- bzw. Sonder-EK gilt: das Feld zeigt diesen EK gesperrt statt eines alten, nicht mehr gültigen
+                # Handwerts (Wunsch des Nutzers 10.12.2026); der gespeicherte manuelle EK bleibt unverändert (clean_ek_manuell)
+                feld.disabled = True
+                self.initial["ek_manuell"] = ek.quantize(Decimal("0.01"))
+                feld.widget.attrs["title"] = "Gültiger EK – ändert sich über Preisliste bzw. Sonder-EK"
+                if a.ek_manuell is not None and a.ek_manuell != ek:
+                    text += f" Eingetragener EK {formats.number_format(a.ek_manuell, 2, use_l10n=True)} € zählt nicht."
+            sonder = sonder_ek_hinweis(a)
+            if sonder:
+                text += f" {sonder}"
             feld.help_text = text
             rot = ek_ohne_import(a, quelle)
             if rot:  # rot in der Maske (Wunsch des Nutzers 02.12.2026)
@@ -342,6 +364,8 @@ class VkVorschlagForm(forms.ModelForm):
         return 1 if wert is None else wert  # 0 bleibt stehen und wird vom Modell abgelehnt
 
     def clean_ek_manuell(self):
+        if self.fields["ek_manuell"].disabled:  # Feld zeigt nur den gültigen EK an: gespeicherter Wert bleibt
+            return self.instance.ek_manuell
         ek = self.cleaned_data.get("ek_manuell")
         if ek is not None and ek < 0:
             raise forms.ValidationError("Der EK-Preis darf nicht negativ sein.")

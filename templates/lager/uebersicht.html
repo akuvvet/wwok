@@ -78,6 +78,7 @@
       {% for k in kategorien %}<option value="{{ k.pk }}" {% if kategorie == k.pk|stringformat:"s" %}selected{% endif %}>{{ k.pfad }}{% if k.nummer %} ({{ k.nummer }}){% endif %}</option>{% endfor %}</select></div>
     <div style="display:flex;flex-direction:column;gap:4px">
       <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="nicht_aktiv" value="1" {% if nicht_aktiv %}checked{% endif %}> Nicht aktiv</label>
+      <label style="display:flex;gap:6px;align-items:center;margin:0" title="Nur Artikel, deren fester VK unter dem EK liegt"><input type="checkbox" name="vk_unter_ek" value="1" {% if vk_unter %}checked{% endif %}> VK unter EK</label>
       <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="bestand" value="1" {% if nur_bestand %}checked{% endif %}> nur mit Bestand</label>
     </div>
     {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
@@ -106,13 +107,13 @@
         <td>{% if z.artikel.herstellernummer %}<span class="herstnr" data-kopieren title="Klicken zum Kopieren">{{ z.artikel.herstellernummer }}</span>{% endif %}</td>
         <td>{% if z.kategorie %}<span class="kategorie-name" title="{{ z.kategorie_pfad }}">{{ z.kategorie }}</span>{% else %}–{% endif %}</td>
         <td>{% status_symbol "artikel_online" z.online.0 z.online.1 %}</td>
-        <td class="zahl">{% if z.vk is not None %}{{ z.vk|floatformat:"2g" }}{% else %}–{% endif %}</td>
+        <td class="zahl">{% if z.vk is not None %}{% if z.vk_rot %}<span class="gefahr-text" title="{{ z.vk_rot }}">{{ z.vk|floatformat:"2g" }} ⚠</span>{% else %}{{ z.vk|floatformat:"2g" }}{% endif %}{% else %}–{% endif %}</td>
         <td class="zahl">{{ z.bestand|floatformat:"-3" }}</td><td class="zahl">{{ z.reserviert|floatformat:"-3" }}</td>
         <td class="zahl"><strong>{{ z.verfuegbar|floatformat:"-3" }}</strong></td>
         <td class="zahl">{% if z.reparatur %}{{ z.reparatur|floatformat:"-3" }}{% endif %}</td>
         <td class="zahl">{% if z.ek is not None %}<span title="{{ z.ek_quelle }}{% if z.ek_rot %} – {{ z.ek_rot }}{% endif %}"{% if z.ek_rot %} class="gefahr-text"{% endif %}>{{ z.ek|floatformat:"2g" }}</span>{% else %}<span class="gefahr-text">EK fehlt</span>{% endif %}</td>
         <td class="zahl">{% if z.update %}<span title="{{ z.update|date:'d.m.Y H:i' }}">{{ z.update|date:"d.m.Y" }}</span>{% else %}–{% endif %}</td></tr>
-    {% empty %}<tr><td colspan="12">{% if q or kategorie or nur_bestand or nicht_aktiv %}{% include "filter_leer.html" %}{% else %}Keine Artikel.{% endif %}</td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="12">{% if q or kategorie or nur_bestand or nicht_aktiv or vk_unter %}{% include "filter_leer.html" %}{% else %}Keine Artikel.{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
   </div>

@@ -131,7 +131,9 @@ class EkManuellTest(TestCase):
         a = Artikel.objects.create(nummer="5000", bezeichnung="Maus", steuersatz=self.st, durchschnitts_ek=D("9.80"), ek_herkunft="import")
         self.client.post(reverse("stammdaten:artikel_bearbeiten", args=[a.pk]), self.daten(ek_manuell="12,50"))
         a.refresh_from_db()
-        self.assertEqual((a.ek_manuell, a.ek_herkunft), (D("12.50"), EkHerkunft.IMPORT))  # Import hat Vorrang und behält die Herkunft
+        # Import hat Vorrang und behält die Herkunft; das EK-Feld zeigt ihn nur an (gesperrt, Wunsch des Nutzers 10.12.2026),
+        # ein eingetippter Wert wird nicht gespeichert
+        self.assertEqual((a.ek_manuell, a.ek_herkunft), (None, EkHerkunft.IMPORT))
         self.assertEqual(_ek_quelle(a), (D("9.8000"), "Preisimport"))
         # Ø-EK ohne bekannte Herkunft (aus Mention übernommen) heißt neutral „Durchschnitts-EK“, ohne Datum
         alt = Artikel.objects.create(nummer="5001", bezeichnung="Alt", steuersatz=self.st, durchschnitts_ek=D("5"))

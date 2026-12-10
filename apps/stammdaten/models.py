@@ -689,6 +689,8 @@ class Artikel(Zeitstempel):
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = set(kwargs["update_fields"]) | {"ohne_lieferant_offline_am", "ohne_lieferant_grund"}
         super().save(*args, **kwargs)
+        from django.core.cache import cache
+        cache.delete("wwok_vk_unter_ek")  # Glocke „VK unter EK“ nach einer Änderung sofort neu rechnen (apps/kern/kontext.py)
 
     def ek_datum(self, quelle):
         """Datum der letzten EK-Änderung, nur wenn es zur angezeigten Quelle passt (sonst stünde ein fremdes Datum daneben)."""
@@ -981,6 +983,62 @@ def _ek_quelle(artikel, mit_kosten=True):
         if not quellen:
             return None, ""
         return summe, "Summe der Komponenten"
+    return _mit_sonder_ek(artikel, _ek_quelle_ohne_sonder(artikel))
+
+
+SONDER_EK = "Sonder-EK"
+
+
+def sonder_ek_gilt(artikel, heute=None, bestand=None) -> bool:
+    """Gilt der Sonder-EK (günstigerer Fremdeinkauf, Entscheidung des Nutzers 10.12.2026)? Nur mit Betrag > 0, ab „gültig von“;
+    mit „gültig bis“ bis einschließlich diesem Tag, ohne Enddatum solange Bestand da ist (über alle Mandanten).
+    bestand: schon bekannt (spart die Abfrage in Listen)."""
+    if not artikel.sonder_ek or artikel.sonder_ek <= 0:
+        return False
+    from django.utils import timezone
+    heute = heute or timezone.localdate()
+    if artikel.sonder_ek_von and heute < artikel.sonder_ek_von:
+        return False
+    if artikel.sonder_ek_bis:
+        return heute <= artikel.sonder_ek_bis
+    if bestand is None:
+        if not artikel.pk:
+            return False
+        from apps.lager.models import Lagerbewegung
+        bestand = Lagerbewegung.objects.filter(artikel_id=artikel.pk).aggregate(s=models.Sum("menge"))["s"] or 0
+    return bestand > 0
+
+
+def _mit_sonder_ek(artikel, basis, bestand=None):
+    """Ein gültiger Sonder-EK ersetzt den EK nur, wenn er günstiger ist (oder sonst kein EK da ist); läuft er ab, gilt wieder
+    der Preislisten- bzw. manuelle EK."""
+    if artikel.typ != Artikeltyp.A or not sonder_ek_gilt(artikel, bestand=bestand):
+        return basis
+    if basis[0] is None or artikel.sonder_ek < basis[0]:
+        return artikel.sonder_ek, SONDER_EK
+    return basis
+
+
+def sonder_ek_hinweis(artikel) -> str:
+    """Kurzer Text zum Sonder-EK für Maske und Artikelseite (leer ohne Sonder-EK)."""
+    if not artikel.sonder_ek:
+        return ""
+    from django.utils import formats
+    betrag = formats.number_format(artikel.sonder_ek, 2, use_l10n=True)
+    if artikel.sonder_ek_bis:
+        zeit = f"bis {formats.date_format(artikel.sonder_ek_bis, 'd.m.Y')}"
+    else:
+        zeit = "solange Bestand da ist"
+    if not sonder_ek_gilt(artikel):
+        return f"Sonder-EK {betrag} € gilt nicht (abgelaufen, noch nicht begonnen oder kein Bestand)."
+    basis = _ek_quelle_ohne_sonder(artikel)[0]
+    if basis is not None and artikel.sonder_ek >= basis:
+        return f"Sonder-EK {betrag} € zählt nicht: nicht günstiger als der EK {formats.number_format(basis, 2, use_l10n=True)} €."
+    return f"Sonder-EK {betrag} € gilt {zeit}."
+
+
+def _ek_quelle_ohne_sonder(artikel):
+    """EK eines Lagerartikels ohne Sonder-EK (siehe _ek_quelle)."""
     if _uebernommener_ek(artikel):  # vom Zeitplan „Günstigster EK“ bzw. Preis-Assistenten übernommen (Altdaten: Mention)
         quelle = "Preisimport" if artikel.ek_herkunft == EkHerkunft.IMPORT else "Durchschnitts-EK"
         return artikel.durchschnitts_ek, quelle  # ohne bekannte Herkunft (z. B. aus Mention übernommen) neutral benannt
@@ -1053,15 +1111,43 @@ def ek_je_artikel(artikel_liste):
     for al in ArtikelLieferant.objects.filter(artikel__in=[a.pk for a in artikel_liste if a.typ == Artikeltyp.A], ek__gt=0) \
             .select_related("lieferant").order_by("artikel_id", "ek"):
         guenstigst.setdefault(al.artikel_id, al)
+    bestaende = {}  # Sonder-EK ohne Enddatum gilt nur mit Bestand: eine Abfrage für alle betroffenen Artikel
+    offen = [a.pk for a in artikel_liste if a.typ == Artikeltyp.A and a.sonder_ek and not a.sonder_ek_bis]
+    if offen:
+        from apps.lager.models import Lagerbewegung
+        bestaende = dict(Lagerbewegung.objects.filter(artikel_id__in=offen).values("artikel_id").annotate(s=models.Sum("menge"))
+                         .values_list("artikel_id", "s"))
     ergebnis = {}
     for a in artikel_liste:
-        if a.typ != Artikeltyp.A or _uebernommener_ek(a):
+        if a.typ != Artikeltyp.A:
             ergebnis[a.pk] = _ek_quelle(a)
+            continue
+        if _uebernommener_ek(a):
+            basis = _ek_quelle_ohne_sonder(a)
         elif a.pk in guenstigst:
-            ergebnis[a.pk] = (guenstigst[a.pk].ek, f"Preisliste {guenstigst[a.pk].lieferant.name1}")
+            basis = (guenstigst[a.pk].ek, f"Preisliste {guenstigst[a.pk].lieferant.name1}")
         else:
-            ergebnis[a.pk] = _ek_ohne_import(a)
+            basis = _ek_ohne_import(a)
+        ergebnis[a.pk] = _mit_sonder_ek(a, basis, bestand=bestaende.get(a.pk) or 0)
     return ergebnis
+
+
+def vk_unter_ek(artikel, ek) -> list:
+    """Stufen (1–3), deren fester VK unter dem gültigen EK liegt (Wunsch des Nutzers 10.12.2026). Der feste VK gilt je
+    Preiseinheit, der EK je Stück; ein VK aus EK + Aufschlag folgt dem EK und zählt nicht."""
+    if artikel.typ != Artikeltyp.A or ek is None or ek <= 0:
+        return []
+    einheit = Decimal(artikel.preiseinheit or 1)
+    return [s for s in (1, 2, 3) if getattr(artikel, f"vk{s}") is not None and getattr(artikel, f"vk{s}") / einheit < ek]
+
+
+def vk_unter_ek_text(artikel, ek, stufen) -> str:
+    from django.utils import formats
+    if not stufen:
+        return ""
+    namen = ", ".join(f"VK{s}" for s in stufen)
+    return (f"Fester {namen} unter dem EK {formats.number_format(ek, 2, use_l10n=True)} € – Verkauf mit Verlust. "
+            "VK anpassen, auf Aufschlag umstellen oder einen günstigeren Fremdeinkauf als Sonder-EK eintragen.")
 
 
 class GruppenKomponente(Zeitstempel):
