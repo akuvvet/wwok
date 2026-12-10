@@ -75,8 +75,14 @@ def kategorien_baum():
     return ergebnis
 
 
+OHNE_KATEGORIE = "ohne"
+
+
 def nach_kategorie(artikel, kategorie):
-    """Gewählte Kategorie samt Unterkategorien (bis zu drei Ebenen); leer oder ungültig = kein Filter."""
+    """Gewählte Kategorie samt Unterkategorien (bis zu drei Ebenen); leer oder ungültig = kein Filter.
+    „ohne“ = Artikel ohne Hauptkategorie (Wunsch des Nutzers 10.12.2026: zum Aufräumen)."""
+    if kategorie == OHNE_KATEGORIE:
+        return artikel.filter(kategorie__isnull=True)
     if not kategorie.isdigit():
         return artikel
     ids = {int(kategorie)}
@@ -159,6 +165,50 @@ def uebersicht(request):
         "seite": seite, "parameter": parameter, "kategorie": kategorie, "kategorien": kategorien_baum(), "sort": sort, "kopf": kopf,
         "dubletten": dubletten_anzahl(),
         "ohne_lieferant": meldenswert(Artikel.objects.filter(ohne_lieferant_offline_am__isnull=False, online=False)).count()})
+
+
+SAMMEL_MAX = 500  # mehr als eine Seite ist nie markiert; Schutz gegen übergroße Anfragen
+
+
+@mit_mandant
+@require_POST
+def sammelaktion(request):
+    """Markierte Artikel aus Artikel & Bestand auf einmal einer Kategorie zuordnen oder (nicht) aktiv setzen
+    (Wunsch des Nutzers 10.12.2026). Jeder Artikel wird einzeln gespeichert, damit Änderungsprotokoll und Historie stimmen.
+    Löschen gibt es hier bewusst nicht: Artikel aus Belegen müssen erhalten bleiben."""
+    from django.urls import reverse
+    zurueck = request.POST.get("zurueck", "")
+    ziel = reverse("lager:uebersicht") + ("?" + zurueck if zurueck and not zurueck.startswith(("/", "http")) else "")
+    ids = list(dict.fromkeys(int(x) for x in request.POST.getlist("artikel") if x.isdigit()))[:SAMMEL_MAX]
+    artikel = list(Artikel.objects.filter(pk__in=ids).exclude(typ="L").order_by("nummer"))
+    if not artikel:
+        messages.error(request, "Bitte zuerst Artikel ankreuzen.")
+        return redirect(ziel)
+    aktion = request.POST.get("aktion")
+    if aktion == "kategorie":
+        wahl = request.POST.get("ziel_kategorie", "")
+        kategorie = Kategorie.objects.filter(pk=wahl).first() if wahl.isdigit() else None
+        if kategorie is None:
+            messages.error(request, "Bitte eine Kategorie wählen.")
+            return redirect(ziel)
+        geaendert = [a for a in artikel if a.kategorie_id != kategorie.pk]
+        with transaction.atomic():
+            for a in geaendert:
+                a.kategorie = kategorie
+                a.save()
+        messages.success(request, f"{len(geaendert)} Artikel der Kategorie {kategorie} zugeordnet"
+                         + (f" ({len(artikel) - len(geaendert)} waren schon dort)." if len(geaendert) < len(artikel) else "."))
+    elif aktion in ("nicht_aktiv", "aktiv"):
+        wert = aktion == "nicht_aktiv"
+        geaendert = [a for a in artikel if a.nicht_aktiv != wert]
+        with transaction.atomic():
+            for a in geaendert:
+                a.nicht_aktiv = wert
+                a.save()
+        messages.success(request, f"{len(geaendert)} Artikel " + ("auf „nicht aktiv“ gesetzt." if wert else "wieder aktiv gesetzt."))
+    else:
+        messages.error(request, "Unbekannte Aktion.")
+    return redirect(ziel)
 
 
 ONLINE_REIHENFOLGE = {"nein": 0, "verdeckt": 1, "ja": 2}
