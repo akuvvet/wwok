@@ -1,5 +1,6 @@
 """Vorläufige Pflegemasken über den Django-Admin – bis die eigenen Masken stehen."""
 from django.contrib import admin, messages
+from django.db.models import F
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
@@ -619,6 +620,9 @@ class KategorieAdmin(StammImportMixin, admin.ModelAdmin):
         neu, geaendert, gleich = kategorien_importieren(dateiname, inhalt)
         return f"{neu} neu, {geaendert} geändert, {gleich} unverändert."
     list_display = ["name", "nummer", "eltern", "online_status", "artikel_im_shop", "im_shop"]
+    # Wunsch des Nutzers 10.12.2026: erst nach Nummer (als Text: 101, 101101, 101102 … 102 = Baumreihenfolge), dann nach Name;
+    # Kategorien ohne Nummer stehen am Ende
+    ordering = [F("nummer").asc(nulls_last=True), "name"]
     list_filter = [OnlineStatusFilter, "online"]
     search_fields = ["name", "nummer"]
     list_select_related = ["eltern__eltern"]  # der Name zeigt die übergeordneten Ebenen
