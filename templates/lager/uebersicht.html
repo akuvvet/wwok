@@ -10,11 +10,44 @@
   .herstnr { cursor:copy; font-family:ui-monospace, Consolas, monospace; font-size:13px; white-space:nowrap; user-select:all; }
   .herstnr:hover { color:var(--akzent); }
   .kategorie-name { cursor:help; white-space:nowrap; border-bottom:1px dotted currentColor; }
+  .sammelleiste { align-items:center; gap:8px 12px; margin:6px 0 2px; }
+  input.auswahl { margin:0 8px 0 0; vertical-align:middle; }
   .kopiert { color:var(--ok, #15803d) !important; }
   #artikelvorschau { position:fixed; z-index:40; width:160px; height:160px; object-fit:contain; background:#fff; pointer-events:none;
     border:1px solid var(--rand); border-radius:8px; padding:4px; box-shadow:0 4px 14px rgba(0,0,0,.2); }
 </style>
 <img id="artikelvorschau" alt="" hidden>
+<script>
+  // Sammelaktion (Wunsch des Nutzers 10.12.2026): Ankreuzfelder in der Tabelle gehören zum Formular #sammel. Per Delegation,
+  // weil der Live-Filter die Tabelle austauscht (dabei gehen die Haken verloren, die Anzahl wird neu gezählt).
+  (function () {
+    function zaehlen() {
+      var n = document.querySelectorAll('input[name="artikel"][form="sammel"]:checked').length;
+      var anzeige = document.querySelector('[data-sammel-anzahl]');
+      if (anzeige && anzeige.textContent !== n + ' markiert') anzeige.textContent = n + ' markiert';
+      document.querySelectorAll('[data-sammel-knopf]').forEach(function (k) { k.disabled = !n; });
+      var alle = document.querySelector('[data-sammel-alle]'), boxen = document.querySelectorAll('input[name="artikel"][form="sammel"]');
+      if (alle) { alle.checked = n > 0 && n === boxen.length; alle.indeterminate = n > 0 && n < boxen.length; }
+    }
+    document.addEventListener('change', function (e) {
+      if (e.target.matches('[data-sammel-alle]')) {
+        document.querySelectorAll('input[name="artikel"][form="sammel"]').forEach(function (b) { b.checked = e.target.checked; });
+      }
+      if (e.target.matches('[data-sammel-alle], input[name="artikel"][form="sammel"]')) zaehlen();
+    });
+    document.addEventListener('submit', function (e) {
+      if (e.target.id !== 'sammel') return;
+      e.target.zurueck.value = location.search.replace(/^\?/, '');  // der Live-Filter ändert die Adresse ohne Neuladen
+      // die Rückfrage bei „nicht aktiv“ stellt base.html über data-frage (eigener Dialog statt Browserfenster)
+      if (e.submitter && e.submitter.value === 'kategorie' && !e.target.ziel_kategorie.value) { e.preventDefault(); wwokMeldung('Bitte eine Kategorie wählen.'); }
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+      var ergebnis = document.querySelector('[data-ergebnis]');
+      if (ergebnis) new MutationObserver(zaehlen).observe(ergebnis, {childList: true});  // Live-Filter ersetzt den Inhalt
+      zaehlen();
+    });
+  })();
+</script>
 <script>
   // Vorschaubild beim Überfahren der Artikelnummer; fest im Fenster, damit die scrollende Tabelle es nicht abschneidet
   document.addEventListener('DOMContentLoaded', function () {
@@ -74,7 +107,7 @@
   <form method="get" class="zeile" data-livefilter>
     <div><label for="q">Artikel suchen (mehrere Wörter, beliebige Reihenfolge)</label>
       <input id="q" name="q" value="{{ q }}" size="34" autofocus></div>
-    <div><label for="f-kategorie">Kategorie</label><select id="f-kategorie" name="kategorie" data-suchauswahl="kategorie"><option value="">alle</option>
+    <div><label for="f-kategorie">Kategorie</label><select id="f-kategorie" name="kategorie" data-suchauswahl="kategorie"><option value="">alle</option><option value="ohne" {% if kategorie == "ohne" %}selected{% endif %}>– ohne Kategorie –</option>
       {% for k in kategorien %}<option value="{{ k.pk }}" {% if kategorie == k.pk|stringformat:"s" %}selected{% endif %}>{{ k.pfad }}{% if k.nummer %} ({{ k.nummer }}){% endif %}</option>{% endfor %}</select></div>
     <div style="display:flex;flex-direction:column;gap:4px">
       <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="nicht_aktiv" value="1" {% if nicht_aktiv %}checked{% endif %}> Nicht aktiv</label>
@@ -84,6 +117,15 @@
     {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
     <noscript><button type="submit">Filtern</button></noscript>
     <a class="knopf" data-modal="{% url 'stammdaten:artikel_neu' %}" href="/verwaltung/stammdaten/artikel/add/">+ Neuer Artikel</a>
+  </form>
+  <form method="post" action="{% url 'lager:sammelaktion' %}" id="sammel" class="zeile sammelleiste" title="Erst Artikel in der Tabelle ankreuzen, dann Kategorie wählen oder (nicht) aktiv setzen">{% csrf_token %}
+    <input type="hidden" name="zurueck" value="{{ request.GET.urlencode }}">
+    <strong data-sammel-anzahl>0 markiert</strong>
+    <select name="ziel_kategorie" data-suchauswahl="kategorie" aria-label="Kategorie für die markierten Artikel"><option value="">Kategorie wählen …</option>
+      {% for k in kategorien %}<option value="{{ k.pk }}">{{ k.pfad }}{% if k.nummer %} ({{ k.nummer }}){% endif %}</option>{% endfor %}</select>
+    <button type="submit" name="aktion" value="kategorie" data-sammel-knopf disabled>Kategorie zuordnen</button>
+    {% if nicht_aktiv %}<button type="submit" name="aktion" value="aktiv" class="leise" data-sammel-knopf disabled>Wieder aktiv setzen</button>
+    {% else %}<button type="submit" name="aktion" value="nicht_aktiv" class="leise" data-sammel-knopf disabled data-frage="Die markierten Artikel auf „nicht aktiv“ setzen?">Nicht aktiv setzen</button>{% endif %}
   </form>
   <div data-ergebnis data-mandant="{{ request.mandant.pk }}">
   <p class="zeile" style="align-items:center">Lagerwert (EK × Bestand): <strong>{{ lagerwert|floatformat:"2g" }} €</strong> · {{ seite.paginator.count }} Artikel
@@ -99,10 +141,10 @@
       <a class="knopf leise" href="?{{ export_parameter }}{% if export_parameter %}&amp;{% endif %}ausgabe=csv" download>CSV</a></span></span></p>
   <div class="scroll">
   <table>
-    <thead><tr><th><a class="sortierkopf" href="{{ kopf.nummer.url }}">Artikel {{ kopf.nummer.pfeil }}</a></th><th><a class="sortierkopf" href="{{ kopf.bezeichnung.url }}">Bezeichnung {{ kopf.bezeichnung.pfeil }}</a></th><th title="Herstellernummer – Klick auf die Nummer kopiert sie"><a class="sortierkopf" href="{{ kopf.herst.url }}">Herst.-Nr. {{ kopf.herst.pfeil }}</a></th><th title="Kategorie des Artikels – Maus darauf zeigt den ganzen Pfad"><a class="sortierkopf" href="{{ kopf.kategorie.url }}">Kategorie {{ kopf.kategorie.pfeil }}</a></th><th title="Onlineartikel: im Shop sichtbar?"><a class="sortierkopf" href="{{ kopf.online.url }}">Onl. {{ kopf.online.pfeil }}</a>{% status_legende "artikel_online" %}</th><th class="zahl"><a class="sortierkopf" href="{{ kopf.vk.url }}">VK{{ request.mandant.standard_vk }} netto {{ kopf.vk.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.lager.url }}">Lager {{ kopf.lager.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.res.url }}">Res. {{ kopf.res.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.frei.url }}">Frei {{ kopf.frei.pfeil }}</a></th><th class="zahl" title="Reparaturbestand"><a class="sortierkopf" href="{{ kopf.rep.url }}">Rep. {{ kopf.rep.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.ek.url }}">EK netto {{ kopf.ek.pfeil }}</a></th><th class="zahl" title="Wann der EK zuletzt aktualisiert wurde: Preisliste eingelesen, sonst letzte EK-Änderung"><a class="sortierkopf" href="{{ kopf.update.url }}">Update {{ kopf.update.pfeil }}</a></th></tr></thead>
+    <thead><tr><th><input type="checkbox" class="auswahl" data-sammel-alle title="Alle Artikel dieser Seite markieren" aria-label="Alle Artikel dieser Seite markieren"><a class="sortierkopf" href="{{ kopf.nummer.url }}">Artikel {{ kopf.nummer.pfeil }}</a></th><th><a class="sortierkopf" href="{{ kopf.bezeichnung.url }}">Bezeichnung {{ kopf.bezeichnung.pfeil }}</a></th><th title="Herstellernummer – Klick auf die Nummer kopiert sie"><a class="sortierkopf" href="{{ kopf.herst.url }}">Herst.-Nr. {{ kopf.herst.pfeil }}</a></th><th title="Kategorie des Artikels – Maus darauf zeigt den ganzen Pfad"><a class="sortierkopf" href="{{ kopf.kategorie.url }}">Kategorie {{ kopf.kategorie.pfeil }}</a></th><th title="Onlineartikel: im Shop sichtbar?"><a class="sortierkopf" href="{{ kopf.online.url }}">Onl. {{ kopf.online.pfeil }}</a>{% status_legende "artikel_online" %}</th><th class="zahl"><a class="sortierkopf" href="{{ kopf.vk.url }}">VK{{ request.mandant.standard_vk }} netto {{ kopf.vk.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.lager.url }}">Lager {{ kopf.lager.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.res.url }}">Res. {{ kopf.res.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.frei.url }}">Frei {{ kopf.frei.pfeil }}</a></th><th class="zahl" title="Reparaturbestand"><a class="sortierkopf" href="{{ kopf.rep.url }}">Rep. {{ kopf.rep.pfeil }}</a></th><th class="zahl"><a class="sortierkopf" href="{{ kopf.ek.url }}">EK netto {{ kopf.ek.pfeil }}</a></th><th class="zahl" title="Wann der EK zuletzt aktualisiert wurde: Preisliste eingelesen, sonst letzte EK-Änderung"><a class="sortierkopf" href="{{ kopf.update.url }}">Update {{ kopf.update.pfeil }}</a></th></tr></thead>
     <tbody>
     {% for z in zeilen %}
-    <tr><td>{% with bild=z.artikel.bilder.all|first %}{% if bild %}<img src="{{ bild.vorschau_url }}" alt="{{ bild.alt_text|default:z.artikel.bezeichnung }}" loading="lazy" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:6px">{% endif %}<a class="artikellink" href="{% url 'lager:artikel' z.artikel.pk %}"{% if bild %} data-bild="{{ bild.vorschau_url }}"{% endif %}>{{ z.artikel.nummer }}</a>{% endwith %}</td>
+    <tr><td><input type="checkbox" class="auswahl" name="artikel" value="{{ z.artikel.pk }}" form="sammel" aria-label="{{ z.artikel.nummer }} markieren">{% with bild=z.artikel.bilder.all|first %}{% if bild %}<img src="{{ bild.vorschau_url }}" alt="{{ bild.alt_text|default:z.artikel.bezeichnung }}" loading="lazy" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:6px">{% endif %}<a class="artikellink" href="{% url 'lager:artikel' z.artikel.pk %}"{% if bild %} data-bild="{{ bild.vorschau_url }}"{% endif %}>{{ z.artikel.nummer }}</a>{% endwith %}</td>
         <td><a class="artikellink" data-modal="{% url 'stammdaten:artikel_bearbeiten' z.artikel.pk %}" href="/verwaltung/stammdaten/artikel/{{ z.artikel.pk }}/change/" title="Bearbeiten">{{ z.artikel.bezeichnung }}</a></td>
         <td>{% if z.artikel.herstellernummer %}<span class="herstnr" data-kopieren title="Klicken zum Kopieren">{{ z.artikel.herstellernummer }}</span>{% endif %}</td>
         <td>{% if z.kategorie %}<span class="kategorie-name" title="{{ z.kategorie_pfad }}">{{ z.kategorie }}</span>{% else %}–{% endif %}</td>

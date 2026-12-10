@@ -19,4 +19,5 @@ urlpatterns = [
     path("inventur/import/", views.inventur_import, name="inventur_import"),
     path("artikel/<int:artikel_id>/stamm/", views.stamm, name="stamm"),
     path("artikel-details/", views.artikel_details, name="artikel_details"),
+    path("sammelaktion/", views.sammelaktion, name="sammelaktion"),
 ]
