@@ -349,6 +349,9 @@ class Kunde(Partner):
     leitweg_id = models.CharField("Leitweg-ID (XRechnung)", max_length=46, blank=True,
                                   help_text="Nur für Behörden/öffentliche Auftraggeber: Pflichtangabe der XRechnung.")
     # SEPA-Lastschriftmandat
+    lastschrift = models.BooleanField(
+        "Lastschrift", default=False,
+        help_text="Nur mit Haken erscheinen Rechnungen des Kunden im Lastschrift-Einzug (Finanzen → Zahlungen Kunden).")
     sepa_mandatsreferenz = models.CharField("SEPA-Mandatsreferenz", max_length=35, blank=True)
     sepa_mandat_datum = models.DateField("SEPA-Mandat Datum", null=True, blank=True)
 
