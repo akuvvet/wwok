@@ -13,10 +13,10 @@ ONLINE_TEXT = {"ja": "ja", "nein": "nein", "verdeckt": "verdeckt"}
 
 
 def kopf(standard_vk) -> list:
-    return ["Artikel", "Bezeichnung", "Herst.-Nr.", "Onl.", f"VK{standard_vk} netto", "Lager", "Res.", "Frei", "Rep.", "EK netto", "Update"]
+    return ["Artikel", "Bezeichnung", "Herst.-Nr.", "Kategorie", "Onl.", f"VK{standard_vk} netto", "Lager", "Res.", "Frei", "Rep.", "EK netto", "Update"]
 
 
-TEXT_SPALTEN = (0, 1, 2, 3)
+TEXT_SPALTEN = (0, 1, 2, 3, 4)
 
 
 def werte(z) -> list:
@@ -26,7 +26,7 @@ def werte(z) -> list:
     if update is not None and hasattr(update, "date"):
         from django.utils import timezone
         update = timezone.localtime(update).date() if timezone.is_aware(update) else update.date()
-    return [a.nummer, a.bezeichnung, a.herstellernummer or "", ONLINE_TEXT.get(z["online"][0], z["online"][0]),
+    return [a.nummer, a.bezeichnung, a.herstellernummer or "", z.get("kategorie_pfad", ""), ONLINE_TEXT.get(z["online"][0], z["online"][0]),
             z["vk"], z["bestand"], z["reserviert"], z["verfuegbar"], z["reparatur"] or None, z["ek"], update]
 
 
@@ -68,16 +68,16 @@ def xlsx_ansicht(zeilen, standard_vk) -> bytes:
     for z in zeilen:
         blatt.append([("" if x is None else str(x)) if i in TEXT_SPALTEN else (float(x) if isinstance(x, Decimal) else x)
                       for i, x in enumerate(werte(z))])
-    breiten = [12, 55, 22, 9, 12, 9, 9, 9, 9, 12, 12]
+    breiten = [12, 55, 22, 40, 9, 12, 9, 9, 9, 9, 12, 12]
     for i, breite in enumerate(breiten):
         spalte = blatt.cell(row=1, column=i + 1).column_letter
         blatt.column_dimensions[spalte].width = breite
         for zelle in blatt[spalte][1:]:
             if i in TEXT_SPALTEN:
                 zelle.number_format = "@"
-            elif i == 10:
+            elif i == 11:
                 zelle.number_format = "DD.MM.YYYY"
-            elif i in (4, 9):
+            elif i in (5, 10):
                 zelle.number_format = "#,##0.00"
     blatt.freeze_panes = "B2"
     blatt.auto_filter.ref = blatt.dimensions
