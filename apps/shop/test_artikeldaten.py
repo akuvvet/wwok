@@ -1136,6 +1136,35 @@ class ShopKategorieAnlegenTest(Basis):
         services.artikeldaten_senden(self.shop, c)
         self.assertEqual([(k["name"], k["parentId"]) for k in c.kategorien_geschrieben], [("Notebooks", "s-hw")])
 
+    def test_im_shop_geloeschte_kategorie_verliert_zuordnung_und_wird_neu_angelegt(self):
+        # Entscheidung des Nutzers 10.12.2026: in Shopware gelöscht → Zuordnung weg; online mit Online-Artikel → wieder anlegen
+        self.pfad()
+        ShopKategorie.objects.create(shop=self.shop, kategorie=self.hw, kategorie_id_extern="s-hw")
+        ShopKategorie.objects.create(shop=self.shop, kategorie=self.nb, kategorie_id_extern="geloescht")
+        c = self.shop_c([{"id": "s-hw", "name": "Hardware", "parentId": "wurzel"}])  # „geloescht“ gibt es im Shop nicht mehr
+        services.artikeldaten_senden(self.shop, c)
+        nb = services.feste_id(self.shop, "kategorie", self.nb.pk)
+        self.assertEqual([(k["id"], k["parentId"]) for k in c.kategorien_geschrieben], [(nb, "s-hw")])
+        self.assertEqual(ShopKategorie.objects.get(kategorie=self.nb).kategorie_id_extern, nb)
+        self.assertIn("Kategorie im Shop gelöscht, Zuordnung entfernt: Hardware › Notebooks",
+                      SyncProtokoll.objects.filter(art="abgleich").first().meldung)
+
+    def test_geloeschte_kategorie_laesst_das_umschalten_nicht_scheitern(self):
+        self.pfad()
+        ShopKategorie.objects.create(shop=self.shop, kategorie=self.hw, kategorie_id_extern="s-hw")
+        ShopKategorie.objects.create(shop=self.shop, kategorie=self.nb, kategorie_id_extern="geloescht")
+        Kategorie.objects.filter(pk=self.hw.pk).update(online=False)  # beide wären auszuschalten
+        c = self.shop_c([{"id": "s-hw", "name": "Hardware", "parentId": "wurzel"}])
+        self.assertEqual(services.kategorien_abgleichen(self.shop, c), 1)
+        self.assertEqual(c.kategorie_aktiv, [("s-hw", False)])  # nie die gelöschte ID
+        self.assertFalse(ShopKategorie.objects.filter(kategorie=self.nb).exists())
+
+    def test_leere_antwort_des_shops_entfernt_keine_zuordnung(self):
+        self.pfad()
+        ShopKategorie.objects.create(shop=self.shop, kategorie=self.hw, kategorie_id_extern="s-hw")
+        self.assertEqual(services.verwaiste_entfernen(self.shop, []), [])
+        self.assertTrue(ShopKategorie.objects.filter(kategorie=self.hw).exists())
+
     def test_offline_kategorie_wird_nicht_angelegt(self):
         self.pfad()
         Kategorie.objects.filter(pk=self.hw.pk).update(online=False)

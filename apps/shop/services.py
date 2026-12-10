@@ -395,6 +395,23 @@ def nicht_mehr_online(shop, client, alle=False, nummer="") -> list:
     return vorhanden
 
 
+def verwaiste_entfernen(shop, vorhandene_ids) -> list:
+    """Zuordnungen entfernen, deren Kategorie im Shop gelöscht wurde (Entscheidung des Nutzers 10.12.2026). Danach entscheidet der
+    Online-Haken in wwok: Online-Kategorien mit Online-Artikeln ordnet bzw. legt der nächste Artikeldaten-Lauf über den Pfad neu an;
+    soll eine Kategorie im Shop wegbleiben, wird sie in wwok offline gestellt. Gibt die Namen der entfernten Kategorien zurück."""
+    vorhandene_ids = set(vorhandene_ids)
+    if not vorhandene_ids:  # leere Antwort des Shops (z. B. Fehler): nichts entfernen
+        return []
+    weg = [z for z in ShopKategorie.objects.filter(shop=shop).select_related("kategorie") if z.kategorie_id_extern not in vorhandene_ids]
+    if not weg:
+        return []
+    ShopKategorie.objects.filter(pk__in=[z.pk for z in weg]).delete()
+    namen = [str(z.kategorie) for z in weg]
+    SyncProtokoll.objects.create(shop=shop, art="abgleich", meldung=(
+        f"Kategorie im Shop gelöscht, Zuordnung entfernt: {', '.join(namen)}")[:500])
+    return namen
+
+
 def kategorien_abgleichen(shop, client) -> int:
     """Shop-Kategorien an den Online-Status der Kategorien in wwok anpassen. Nur Kategorien, die wwok zugeordnet hat;
     fremde Shop-Kategorien bleiben unberührt. Gibt die Zahl der umgeschalteten Kategorien zurück."""
@@ -403,8 +420,10 @@ def kategorien_abgleichen(shop, client) -> int:
     # nur Hauptkategorien über den Namen; Unterkategorien ordnet die KategorieKarte beim Senden über den Pfad zu
     neu = Kategorie.objects.filter(Q(artikel__shop_zuordnungen__shop=shop) | Q(artikel_weitere__shop_zuordnungen__shop=shop),
                                    eltern__isnull=True).exclude(pk__in=bekannt).distinct()
+    shop_liste = None
     if neu:  # erst über den Namen (nur eindeutig), danach immer über die ID
-        karte = _nach_name(client.kategorien())
+        shop_liste = client.kategorien()
+        karte = _nach_name(shop_liste)
         for k in neu:
             treffer = karte.get(k.name.strip().casefold(), [])
             if len(treffer) == 1:
@@ -412,6 +431,12 @@ def kategorien_abgleichen(shop, client) -> int:
     zu_aendern = [z for z in ShopKategorie.objects.filter(shop=shop) if z.im_shop_aktiv == (z.kategorie_id in offline)]
     if not zu_aendern:
         return 0
+    # eine im Shop gelöschte Kategorie ließe das Umschalten scheitern: vorher tote Zuordnungen entfernen
+    vorhanden = {e["id"] for e in (shop_liste if shop_liste is not None else client.kategorien())}
+    if verwaiste_entfernen(shop, vorhanden):
+        zu_aendern = [z for z in zu_aendern if z.kategorie_id_extern in vorhanden]
+        if not zu_aendern:
+            return 0
     client.kategorien_aktiv_setzen([(z.kategorie_id_extern, z.kategorie_id not in offline) for z in zu_aendern])
     for z in zu_aendern:
         z.im_shop_aktiv = z.kategorie_id not in offline
@@ -556,6 +581,7 @@ class KategorieKarte:
         liste = client.kategorien()
         self.eintraege = {e["id"]: {"name": (e.get("name") or "").strip(), "eltern": e.get("parentId") or ""} for e in liste}
         self.inaktiv = {e["id"] for e in liste if e.get("active") is False}
+        verwaiste_entfernen(shop, self.eintraege)  # im Shop gelöschte Kategorien: Zuordnung weg, dann über den Pfad neu
         self.zuordnung = {z.kategorie_id: z for z in ShopKategorie.objects.filter(shop=shop)}
         self.offline = Kategorie.offline_ids()
         self._wurzel, self.fertig = None, {}
@@ -674,7 +700,7 @@ class KategorieKarte:
 
 
 def kategorien_stand(shop, client=None) -> list:
-    """Für die Seite „Shop-Kategorien“: jede wirksam online Kategorie und was ihr im Shop entspricht. Schreibt nichts."""
+    """Für die Seite „Shop-Kategorien“: jede wirksam online Kategorie und was ihr im Shop entspricht. Schreibt nichts in den Shop (entfernt nur Zuordnungen zu dort gelöschten Kategorien)."""
     karte = KategorieKarte(shop, client or ShopwareClient(shop), {})
     karte.wurzel()
     zeilen = []
