@@ -379,7 +379,6 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
             raise PermissionDenied
         liste_url = reverse("admin:stammdaten_artikel_changelist")
         fehler, plan, daten, name = [], None, "", ""
-        bezeichnung = request.POST.get("bezeichnung") == "1"
         if request.method == "POST":
             if "bestaetigen" in request.POST:
                 name = request.POST.get("dateiname", "")
@@ -396,7 +395,7 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
                     name, inhalt = datei.name, datei.read()
             if inhalt:
                 try:
-                    plan = seo_import.planen(name, inhalt, bezeichnung)
+                    plan = seo_import.planen(name, inhalt)
                 except ImportFehler as e:
                     fehler, plan = [str(e)] + e.fehler[:30], None
             elif not fehler:
@@ -411,7 +410,7 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
                 daten = base64.b64encode(inhalt).decode()
         return TemplateResponse(request, "admin/stammdaten/seo_import.html", {
             **self.admin_site.each_context(request), "title": "SEO-Metadaten importieren", "opts": self.opts,
-            "fehler": fehler, "plan": plan, "daten": daten, "dateiname": name, "bezeichnung": bezeichnung, "liste_url": liste_url})
+            "fehler": fehler, "plan": plan, "daten": daten, "dateiname": name, "liste_url": liste_url})
 
     def import_ausfuehren(self, dateiname, inhalt, bilder_zip=None):
         statistik = {}
