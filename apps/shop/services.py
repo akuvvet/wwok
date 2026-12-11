@@ -172,10 +172,10 @@ def bestellung_importieren(shop, b: dict):
             menge=dez(z.get("quantity") or 1), einzelpreis=shop_netto(z.get("unitPrice"), steuer, steuerstatus), steuer_prozent=steuer,
             zusatztext="" if artikel else f"Artikelnummer im Shop: {produktnummer}", preis_fest=gruppe)
         if gruppe:
-            for k in artikel.komponenten.select_related("komponente"):
-                Position.objects.create(
-                    beleg=beleg, gruppe=kopf, typ=k.komponente.typ, artikel=k.komponente, bezeichnung=k.komponente.bezeichnung,
-                    menge=kopf.menge * k.menge, einzelpreis=Decimal("0"), steuer_prozent=steuer)
+            from apps.verkauf.gruppen import unterpositionen_anlegen
+            unterpositionen_anlegen(kopf, artikel, kunde, mit_preis=False, steuer=steuer)
+            if artikel.komponenten.filter(preislistenartikel__isnull=False).exists():
+                hinweise.append(f"Komplettsystem {artikel.nummer}: Komponenten bei den Lieferanten bestellen")
     versandkosten = g(lieferung, "shippingCosts", "totalPrice", standard=g(b, "shippingCosts", "totalPrice", standard=0))
     if dez(versandkosten):
         beleg.versandkosten = shop_netto(versandkosten, g(lieferung, "shippingCosts", "calculatedTaxes", 0, "taxRate", standard=19), steuerstatus)
@@ -374,7 +374,11 @@ def bestellungen_abrufen(shop, client=None) -> dict:
 def meldebestand(shop, artikel):
     """Nur der verfügbare Bestand (Bestand − Reservierungen − Sicherheitsbestand) wird gemeldet."""
     if artikel.typ == "G":
+        from apps.stammdaten.systeme import lieferbar
         frei = gruppen_verfuegbar(shop.mandant, artikel)
+        beim_lieferanten = lieferbar(artikel)  # Komplettsystem: Bestand der Lieferanten für die P-Komponenten
+        if beim_lieferanten is not None:
+            frei = beim_lieferanten if frei is None else min(frei, beim_lieferanten)
         return None if frei is None else max(int(frei) - shop.bestand_puffer, 0)
     if artikel.typ == "A":
         frei = bestand(shop.mandant, artikel) - reserviert(shop.mandant, artikel)
@@ -623,7 +627,7 @@ def bestandteile(artikel) -> str:
     """Komponenten eines Gruppenartikels als Liste für die Shop-Beschreibung: Menge und Bezeichnung, ohne Einzelpreise."""
     if artikel.typ != "G":
         return ""
-    zeilen = [f"<li>{f'{k.menge.normalize():f}'.replace('.', ',')} × {escape(k.komponente.bezeichnung)}</li>"
+    zeilen = [f"<li>{f'{k.menge.normalize():f}'.replace('.', ',')} × {escape(k.bezeichnung)}</li>"
               for k in sorted(artikel.komponenten.all(), key=lambda k: (k.reihenfolge, k.pk))]
     return "<p><strong>Bestandteile:</strong></p>\n<ul>" + "".join(zeilen) + "</ul>" if zeilen else ""
 
@@ -1032,7 +1036,7 @@ def artikeldaten_senden(shop, client=None, alle=False, nummer="", zeitlimit=ZEIT
     shop.letzter_artikelabgleich = timezone.now()  # gleich zu Beginn, damit der nächste Zeitplan-Aufruf nicht parallel startet
     shop.save(update_fields=["letzter_artikelabgleich"])
     artikel = Artikel.objects.shop_sichtbar().filter(typ__in=["A", "G"]) \
-        .select_related("steuersatz", "kategorie", "hersteller").prefetch_related("bilder", "komponenten__komponente", "weitere_kategorien")
+        .select_related("steuersatz", "kategorie", "hersteller").prefetch_related("bilder", "komponenten__komponente", "komponenten__preislistenartikel", "weitere_kategorien")
     if nummer:
         artikel = artikel.filter(nummer=nummer)
         if not artikel:

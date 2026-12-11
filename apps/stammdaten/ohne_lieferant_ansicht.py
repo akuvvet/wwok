@@ -18,7 +18,7 @@ def ohne_lieferant_liste(request):
     if gruppen_ids:
         hnr, bestand = ohne_quelle._gelistet_und_bestand()
         from .models import GruppenKomponente
-        verbindungen = list(GruppenKomponente.objects.filter(gruppe_id__in=gruppen_ids).select_related("komponente"))
+        verbindungen = list(GruppenKomponente.objects.filter(gruppe_id__in=gruppen_ids, komponente__isnull=False).select_related("komponente"))
         komponenten = {v.komponente_id: v.komponente for v in verbindungen}
         schlecht = {a.pk for a in ohne_quelle._ohne_quelle(Artikel.objects.filter(pk__in=komponenten), hnr, bestand)}
         schlecht |= {pk for pk, k in komponenten.items() if k.nicht_aktiv}

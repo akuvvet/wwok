@@ -1,0 +1,285 @@
+"""
+Komplettsysteme aus Preislistenartikeln (Entscheidung des Nutzers 11.12.2026, Version 0.62.0).
+
+Eine Systemvorlage (Verwaltung → PC-Systeme) legt je Platz (Gehäuse, Netzteil, Mainboard, CPU, Kühler, RAM, SSD, Grafikkarte,
+Betriebssystem) fest, welche Preislistenartikel (Typ P) in Frage kommen. Daraus entsteht ein G-Artikel, dessen Komponenten direkt
+die Preislistenartikel sind – ein eigener Artikel (A) entsteht wie immer erst im Wareneingang.
+
+- Ein gewählter Artikel bleibt, solange er die Kriterien erfüllt (Bestand beim Lieferanten, EK-Spanne, Stichwörter …).
+  Fällt er heraus, kommt automatisch der günstigste passende Ersatz; jeder Wechsel steht im Protokoll.
+- „fest“: nie tauschen (z. B. Gehäuse wegen der Shopbilder); fällt er aus, geht das System offline.
+- „möglichst alles von einem Lieferanten“: Unter den neu zu wählenden Plätzen gewinnt der Lieferant, der zusammen mit den schon
+  gewählten Teilen die meisten Plätze abdeckt (bei Gleichstand der günstigere); was er nicht hat, kommt vom günstigsten anderen.
+- Ohne Platz Grafikkarte braucht die CPU eine eingebaute Grafik: Modelle mit „F“/„KF“ (z. B. 7500F, 14400F) fallen weg.
+- Findet sich für einen Platz nichts oder liegt die Summe über dem EK-Budget, geht das System offline (die bisherigen Teile bleiben stehen).
+- Preis: Summe der Komponenten-EK mit Aufschlag, Marge oder Pauschale, dazu der VK1 der Montage-Leistung; ,99-Rundung wie unter
+  Globale Aufschläge. Der Preis steht fest in VK1 bis VK3.
+"""
+import re
+from collections import Counter
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from .models import (Artikel, Artikeltyp, GruppenKomponente, PreisVorgabe, Preislistenartikel, Stammnummer, Steuersatz,
+                     Systemplatz, Systemvorlage, Systemwechsel)
+
+OHNE_GRAFIK = re.compile(  # CPUs ohne eingebaute Grafik: F/KF-Modelle (7500F, 8400F, 14400F, 14600KF) und Ryzen 1000–5000 ohne „G“
+    r"\d{3,5}K?F\b|\bRyzen\s+\d\s+(?:PRO\s+)?[1-5]\d{3}(?:X3D|XT|X|T)?\b", re.IGNORECASE)
+MAX_KANDIDATEN = 300
+TRENNER = r"[/|,;–-]"
+
+
+def kandidaten_qs(platz):
+    """Preislistenartikel, die die Kriterien des Platzes erfüllen (ohne die CPU-Grafik-Regel)."""
+    qs = Preislistenartikel.objects.filter(bestand__gte=platz.mindestbestand, ek__gt=0, lieferant__gesperrt=False)
+    if platz.kategorien_liste:
+        bedingung = Q()
+        for k in platz.kategorien_liste:
+            bedingung |= Q(kategorie__icontains=k)
+        qs = qs.filter(bedingung)
+    if platz.hersteller_liste:
+        bedingung = Q()
+        for h in platz.hersteller_liste:
+            bedingung |= Q(hersteller__iexact=h)
+        qs = qs.filter(bedingung)
+    for wort in platz.stichwoerter_liste:
+        qs = qs.filter(bezeichnung__icontains=wort)
+    for wort in platz.ausschluss_liste:
+        qs = qs.exclude(bezeichnung__icontains=wort)
+    if platz.ek_min is not None:
+        qs = qs.filter(ek__gte=platz.ek_min)
+    if platz.ek_max is not None:
+        qs = qs.filter(ek__lte=platz.ek_max)
+    return qs
+
+
+def _cpu_ohne_grafik(platz, ohne_gpu: bool, p) -> bool:
+    return ohne_gpu and platz.art == Systemplatz.Art.CPU and bool(OHNE_GRAFIK.search(p.bezeichnung))
+
+
+def kandidaten(platz, ohne_gpu: bool) -> list:
+    """Passende Preislistenartikel, günstigster zuerst."""
+    liste = kandidaten_qs(platz).select_related("lieferant").order_by("ek", "pk")[:MAX_KANDIDATEN]
+    return [p for p in liste if not _cpu_ohne_grafik(platz, ohne_gpu, p)]
+
+
+def passt(platz, p, ohne_gpu: bool) -> bool:
+    if p is None:
+        return False
+    if platz.fest:  # fest: nur lieferbar muss er sein
+        return (p.bestand or 0) >= platz.mindestbestand and not p.lieferant.gesperrt
+    return not _cpu_ohne_grafik(platz, ohne_gpu, p) and kandidaten_qs(platz).filter(pk=p.pk).exists()
+
+
+def _lieferant_waehlen(offen: dict, behalten: list):
+    """offen: platz_id → Kandidatenliste. Lieferant, der mit den behaltenen Teilen die meisten Plätze abdeckt; Gleichstand: günstiger."""
+    schon = Counter(p.lieferant_id for p in behalten)
+    bewertung = {}
+    for liste in offen.values():
+        guenstigst = {}
+        for p in liste:
+            guenstigst.setdefault(p.lieferant_id, p.ek)
+        for lid, ek in guenstigst.items():
+            anzahl, summe = bewertung.get(lid, (0, Decimal("0")))
+            bewertung[lid] = (anzahl + 1, summe + ek)
+    if not bewertung:
+        return None
+    return min(bewertung, key=lambda lid: (-(bewertung[lid][0] + schon[lid]), bewertung[lid][1], lid))
+
+
+def kurzname(p) -> str:
+    return (p.bezeichnung.split(",")[0].strip() or p.bezeichnung)[:60]
+
+
+def bezeichnung(vorlage, wahl: dict) -> str:
+    """Bezeichnung aus dem Muster; leere Platzhalter entfallen samt Trenner."""
+    werte = {"name": vorlage.name, **{art: kurzname(p) for art, p in wahl.items() if p is not None}}
+    leer = "\x00"
+    text = re.sub(r"\{(\w+)\}", lambda m: werte.get(m.group(1), leer), vorlage.namensmuster or "{name}")
+    text = re.sub(rf"\s*{TRENNER}\s*{leer}", "", text)
+    text = re.sub(rf"{leer}\s*{TRENNER}\s*", "", text)
+    text = text.replace(leer, "")
+    text = re.sub(rf"\s*{TRENNER}\s*$", "", text)
+    text = re.sub(r"\s{2,}", " ", text).strip(" :")
+    return (text or vorlage.name)[:255]
+
+
+def preis(vorlage, ek_ware: Decimal):
+    """Netto-VK des Systems oder None ohne EK."""
+    if ek_ware is None or ek_ware <= 0:
+        return None
+    w = vorlage.preiswert or Decimal("0")
+    if vorlage.preisart == Systemvorlage.Preisart.MARGE:
+        vk = ek_ware / (1 - w / 100)
+    elif vorlage.preisart == Systemvorlage.Preisart.PAUSCHAL:
+        vk = ek_ware + w
+    else:
+        vk = ek_ware * (100 + w) / 100
+    if vorlage.montage_id and vorlage.montage.vk1 is not None:
+        vk += vorlage.montage.vk1
+    from .preise import runden
+    vorgabe = PreisVorgabe.objects.first()
+    return runden(vk, bool(vorgabe and vorgabe.rundung_99))
+
+
+def _artikel_anlegen(vorlage):
+    steuersatz = Steuersatz.standard()
+    if steuersatz is None:
+        raise ValueError("Kein Steuersatz angelegt.")
+    a = Artikel.objects.create(nummer=Stammnummer.naechste(Stammnummer.Art.GRUPPE), typ=Artikeltyp.G, bezeichnung=vorlage.name[:255],
+                               kategorie=vorlage.kategorie, steuersatz=steuersatz, online=False)
+    vorlage.artikel = a
+    vorlage.save(update_fields=["artikel"])
+    return a
+
+
+def _merken(vorlage, platz_text, alt, neu, grund):
+    Systemwechsel.objects.create(vorlage=vorlage, platz=platz_text, alt=(str(alt) if alt else "")[:300], neu=(str(neu) if neu else "")[:300],
+                                 grund=grund[:200])
+
+
+def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
+    """Stellt das System zusammen bzw. prüft es. neu_waehlen: alle nicht festen Plätze neu nach dem günstigsten Angebot.
+    Rückgabe: {"vollstaendig", "meldung", "wechsel": Anzahl, "ek", "vk"}."""
+    with transaction.atomic():
+        vorlage = Systemvorlage.objects.select_for_update().select_related("montage", "kategorie", "artikel").get(pk=vorlage.pk)
+        if not vorlage.aktiv:
+            return abschalten(vorlage)
+        plaetze = list(vorlage.plaetze.filter(aktiv=True))
+        ohne_kriterien = [p.get_art_display() for p in plaetze if not p.kategorien_liste and not p.stichwoerter_liste]
+        if ohne_kriterien or not plaetze:  # ohne Kategorie oder Stichwort träfe jeder Preislistenartikel
+            meldung = ("Kriterien fehlen (Kategorie oder Pflicht-Stichwort): " + ", ".join(ohne_kriterien)) if plaetze \
+                else "keine Plätze eingeschaltet"
+            if vorlage.artikel_id and vorlage.artikel.online:
+                vorlage.artikel.online = False
+                vorlage.artikel.save(update_fields=["online"])
+            vorlage.vollstaendig, vorlage.meldung, vorlage.letzter_lauf = False, meldung[:500], timezone.now()
+            vorlage.save(update_fields=["vollstaendig", "meldung", "letzter_lauf"])
+            return {"vollstaendig": False, "meldung": meldung, "wechsel": 0, "ek": None, "vk": None}
+        artikel = vorlage.artikel or _artikel_anlegen(vorlage)
+        ohne_gpu = not any(p.art == Systemplatz.Art.GPU for p in plaetze)
+        bisher = {k.platz_id: k for k in artikel.komponenten.filter(platz__isnull=False, preislistenartikel__isnull=False)
+                  .select_related("preislistenartikel__lieferant")}
+        wahl, offen, fehlt, gruende = {}, {}, [], {}
+        for platz in plaetze:
+            k = bisher.get(platz.pk)
+            alt = k.preislistenartikel if k else None
+            if alt is not None and passt(platz, alt, ohne_gpu) and (platz.fest or not neu_waehlen):
+                wahl[platz.pk] = alt
+                continue
+            if alt is not None and platz.fest:
+                fehlt.append(f"{platz.get_art_display()} (fest) nicht lieferbar")
+                wahl[platz.pk] = alt
+                continue
+            gruende[platz.pk] = "neu gewählt" if alt is None else ("neu zusammengestellt" if neu_waehlen and passt(platz, alt, ohne_gpu)
+                                                                   else "nicht mehr lieferbar oder passt nicht mehr")
+            offen[platz.pk] = kandidaten(platz, ohne_gpu)
+        vergeben = {p.pk for p in wahl.values()}
+        for pid in offen:
+            offen[pid] = [p for p in offen[pid] if p.pk not in vergeben]
+        lieferant = _lieferant_waehlen(offen, list(wahl.values())) if vorlage.ein_lieferant else None
+        for platz in plaetze:
+            if platz.pk not in offen:
+                continue
+            liste = [p for p in offen[platz.pk] if p.pk not in vergeben]
+            neu = next((p for p in liste if p.lieferant_id == lieferant), None) if lieferant else None
+            neu = neu or (liste[0] if liste else None)
+            alt = bisher[platz.pk].preislistenartikel if platz.pk in bisher else None
+            if neu is None:
+                fehlt.append(f"{platz.get_art_display()}: kein passender Artikel")
+                wahl[platz.pk] = alt  # bleibt stehen, das System ist aber offline
+                if alt is not None:
+                    vergeben.add(alt.pk)
+                continue
+            wahl[platz.pk] = neu
+            vergeben.add(neu.pk)
+            if alt is None or alt.pk != neu.pk:
+                _merken(vorlage, platz.get_art_display(), alt, neu, gruende.get(platz.pk, ""))
+        # Komponenten schreiben: nur Änderungen, damit das Änderungsprotokoll stimmt
+        soll = []
+        for nr, platz in enumerate(plaetze, start=1):
+            p = wahl.get(platz.pk)
+            if p is not None:
+                soll.append(("p", p.pk, platz, Decimal(platz.menge), nr))
+        if vorlage.montage_id:
+            soll.append(("a", vorlage.montage_id, None, Decimal("1"), len(plaetze) + 1))
+        vorhanden = list(artikel.komponenten.all())
+        wechsel = 0
+        for art, pk, platz, menge, nr in soll:
+            k = next((k for k in vorhanden if (k.preislistenartikel_id if art == "p" else k.komponente_id) == pk), None)
+            if k is None:
+                GruppenKomponente.objects.create(gruppe=artikel, preislistenartikel_id=pk if art == "p" else None,
+                                                 komponente_id=pk if art == "a" else None, platz=platz, menge=menge, reihenfolge=nr)
+                wechsel += 1
+                continue
+            vorhanden.remove(k)
+            if k.menge != menge or k.reihenfolge != nr or k.platz_id != (platz.pk if platz else None):
+                k.menge, k.reihenfolge, k.platz = menge, nr, platz
+                k.save()
+        for k in vorhanden:
+            if not k.platz_id and not k.preislistenartikel_id:  # von Hand in der Artikelmaske ergänzt: die Vorlage verwaltet den Artikel
+                _merken(vorlage, "Komponente", f"{k.komponente.nummer} – {k.komponente.bezeichnung}", None,
+                        "nicht in der Vorlage – entfernt (Systemartikel werden über die Vorlage gepflegt)")
+            k.delete()
+            wechsel += 1
+        # EK, Preis, Bezeichnung, online
+        ek_ware = sum((wahl[pl.pk].ek * pl.menge for pl in plaetze if wahl.get(pl.pk) is not None), Decimal("0"))
+        if vorlage.ek_budget is not None and ek_ware > vorlage.ek_budget:
+            fehlt.append(f"EK {ek_ware:.2f} € über Budget {vorlage.ek_budget:.2f} €")
+        vk = preis(vorlage, ek_ware) if not fehlt else None
+        vollstaendig = not fehlt
+        name = bezeichnung(vorlage, {pl.art: wahl.get(pl.pk) for pl in plaetze})
+        geaendert = []
+        for feld, wert in (("bezeichnung", name), ("online", vollstaendig and vorlage.im_shop),
+                           *((("kategorie_id", vorlage.kategorie_id),) if vorlage.kategorie_id else ()),
+                           *((("vk1", vk), ("vk2", vk), ("vk3", vk)) if vk is not None else ())):
+            if getattr(artikel, feld) != wert:
+                setattr(artikel, feld, wert)
+                geaendert.append(feld.removesuffix("_id"))
+        if geaendert:
+            artikel.save(update_fields=geaendert)
+        if vorlage.montage_id and vorlage.montage.vk1 is None:
+            fehlt_hinweis = " · Montage ohne VK1 (zählt nicht im Preis)"
+        else:
+            fehlt_hinweis = ""
+        meldung = ("vollständig" if vollstaendig else "offline: " + "; ".join(fehlt)) + f" · EK {ek_ware:.2f} €" + \
+                  (f" · VK {vk:.2f} € netto" if vk is not None else "") + fehlt_hinweis
+        vorlage.vollstaendig, vorlage.meldung, vorlage.letzter_lauf = vollstaendig, meldung[:500], timezone.now()
+        vorlage.save(update_fields=["vollstaendig", "meldung", "letzter_lauf"])
+        return {"vollstaendig": vollstaendig, "meldung": meldung, "wechsel": wechsel, "ek": ek_ware, "vk": vk}
+
+
+def abschalten(vorlage) -> dict:
+    """Vorlage aus: Systemartikel offline, Komponenten bleiben."""
+    if vorlage.artikel_id and vorlage.artikel.online:
+        vorlage.artikel.online = False
+        vorlage.artikel.save(update_fields=["online"])
+    vorlage.vollstaendig, vorlage.meldung, vorlage.letzter_lauf = False, "Vorlage aus – offline", timezone.now()
+    vorlage.save(update_fields=["vollstaendig", "meldung", "letzter_lauf"])
+    return {"vollstaendig": False, "meldung": vorlage.meldung, "wechsel": 0, "ek": None, "vk": None}
+
+
+def alle_zusammenstellen(vorlagen=None) -> list:
+    """Alle Vorlagen prüfen (nach dem Preislistenimport und im Shop-Takt); ein Fehler hält die anderen nicht auf."""
+    ergebnis = []
+    for v in (vorlagen if vorlagen is not None else Systemvorlage.objects.all()):
+        try:
+            ergebnis.append((v, zusammenstellen(v)))
+        except Exception as fehler:  # noqa: BLE001 – Meldung an der Vorlage, der Lauf geht weiter
+            Systemvorlage.objects.filter(pk=v.pk).update(meldung=f"Fehler: {fehler}"[:500], letzter_lauf=timezone.now(), vollstaendig=False)
+            if v.artikel_id:  # im Zweifel nicht verkaufen
+                Artikel.objects.filter(pk=v.artikel_id).update(online=False)
+            ergebnis.append((v, {"vollstaendig": False, "meldung": f"Fehler: {fehler}", "wechsel": 0, "ek": None, "vk": None}))
+    return ergebnis
+
+
+def lieferbar(gruppe):
+    """Wie viele Systeme die Lieferanten mit ihrem Bestand abdecken (nur P-Komponenten); None ohne P-Komponente."""
+    mengen = []
+    for k in gruppe.komponenten.filter(preislistenartikel__isnull=False).select_related("preislistenartikel"):
+        if k.menge:
+            mengen.append((Decimal(k.preislistenartikel.bestand or 0) / k.menge).to_integral_value(rounding="ROUND_FLOOR"))
+    return max(min(mengen), Decimal("0")) if mengen else None

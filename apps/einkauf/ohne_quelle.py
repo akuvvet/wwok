@@ -51,7 +51,7 @@ def gruppen_kandidaten(schon_ohne=()):
     gruppen = {g.pk: g for g in Artikel.objects.filter(typ="G", online=True, nicht_aktiv=False, ohne_lieferantenupdate=False)}
     if not gruppen:
         return []
-    verbindungen = list(GruppenKomponente.objects.filter(gruppe_id__in=gruppen).select_related("komponente"))
+    verbindungen = list(GruppenKomponente.objects.filter(gruppe_id__in=gruppen, komponente__isnull=False).select_related("komponente"))
     komponenten = {v.komponente_id: v.komponente for v in verbindungen}
     hnr_gelistet, mit_bestand = _gelistet_und_bestand()
     schlecht = {a.pk for a in _ohne_quelle(Artikel.objects.filter(pk__in=komponenten), hnr_gelistet, mit_bestand)}
@@ -86,7 +86,7 @@ def meldenswert(qs):
     from django.db.models import Q
 
     from apps.stammdaten.models import GruppenKomponente
-    in_gruppe = GruppenKomponente.objects.filter(gruppe__nicht_aktiv=False).values("komponente_id")
+    in_gruppe = GruppenKomponente.objects.filter(gruppe__nicht_aktiv=False, komponente__isnull=False).values("komponente_id")
     return qs.exclude(Q(typ="A", nicht_aktiv=True) & ~Q(pk__in=in_gruppe))
 
 

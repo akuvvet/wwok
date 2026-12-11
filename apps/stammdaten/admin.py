@@ -7,6 +7,7 @@ from django.template.response import TemplateResponse
 from django.templatetags.static import static
 from django.urls import path, reverse
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 
 from apps.kern.seiten import BlaetternAdminMixin
 
@@ -279,7 +280,9 @@ class GruppenKomponenteInline(KopierteZeilenMixin, admin.TabularInline):
     fk_name = "gruppe"
     extra = 0
     autocomplete_fields = ["komponente"]
-    verbose_name_plural = "Komponenten (nur bei Typ G)"
+    raw_id_fields = ["preislistenartikel"]
+    fields = ["komponente", "preislistenartikel", "menge", "reihenfolge"]
+    verbose_name_plural = "Komponenten (nur bei Typ G; Preislistenartikel nur bei Komplettsystemen)"
 
 
 AMPEL_SYMBOL = {"rot": "🔴", "gelb": "🟡", "blau": "🔵", "gruen": "🟢", "grau": "⚪"}
@@ -793,3 +796,105 @@ class PreislistenartikelAdmin(admin.ModelAdmin):
     @admin.display(description=format_html('<span title="{}">{}</span>', "Verknüpfter eigener Artikel", "A-Artikel"), ordering="artikel")
     def a_artikel(self, obj):
         return obj.artikel
+
+
+# ---- Komplettsysteme aus Preislistenartikeln (Version 0.62.0) ---------------------------------------------------------
+
+class SystemplatzInline(admin.StackedInline):
+    model = m.Systemplatz
+    extra = 0
+    fields = [("art", "aktiv", "menge", "reihenfolge", "fest"), ("lieferanten_kategorien", "stichwoerter"), ("ausschluss", "hersteller"),
+              ("ek_min", "ek_max", "mindestbestand"), "gewaehlt"]
+    readonly_fields = ["gewaehlt"]
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        feld = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if db_field.name in ("lieferanten_kategorien", "stichwoerter", "ausschluss", "hersteller"):
+            feld.widget.attrs.update(rows=3, cols=40)
+        return feld
+
+    @admin.display(description="gewählt")
+    def gewaehlt(self, obj):
+        k = obj.komponenten.select_related("preislistenartikel__lieferant").first() if obj.pk else None
+        if k is None or k.preislistenartikel is None:
+            return "–"
+        p = k.preislistenartikel
+        return f"[{p.lieferant.kurz}] {p.nummer} – {p.bezeichnung} · EK {p.ek:.2f} € · Bestand {p.bestand if p.bestand is not None else '?'}"
+
+
+class SystemwechselInline(admin.TabularInline):
+    model = m.Systemwechsel
+    extra = 0
+    fields = ["zeitpunkt", "platz", "alt", "neu", "grund"]
+    readonly_fields = fields
+    can_delete = False
+    verbose_name_plural = "Wechsel (Protokoll)"
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+STANDARD_PLAETZE = [  # (Platz, an, fest) – beim Anlegen einer Vorlage; Kriterien trägt der Nutzer ein
+    (m.Systemplatz.Art.GEHAEUSE, True, True), (m.Systemplatz.Art.NETZTEIL, True, False), (m.Systemplatz.Art.MAINBOARD, True, False),
+    (m.Systemplatz.Art.CPU, True, False), (m.Systemplatz.Art.KUEHLER, True, False), (m.Systemplatz.Art.RAM, True, False),
+    (m.Systemplatz.Art.SSD, True, False), (m.Systemplatz.Art.GPU, False, False), (m.Systemplatz.Art.OS, True, False),
+]
+
+
+@admin.register(m.Systemvorlage)
+class SystemvorlageAdmin(admin.ModelAdmin):
+    list_display = ["name", "aktiv", "im_shop", "artikel", "vollstaendig", "meldung", "letzter_lauf"]
+    list_filter = ["aktiv", "im_shop", "vollstaendig"]
+    search_fields = ["name", "artikel__nummer"]
+    autocomplete_fields = ["artikel", "montage"]
+    readonly_fields = ["stand", "letzter_lauf", "knopf"]
+    inlines = [SystemplatzInline, SystemwechselInline]
+    actions = ["pruefen", "neu_zusammenstellen"]
+    fieldsets = [
+        ("Vorlage", {"fields": ["name", ("aktiv", "im_shop"), "artikel", "kategorie", "namensmuster"]}),
+        ("Preis", {"fields": [("preisart", "preiswert"), "montage", "ek_budget", "ein_lieferant"]}),
+        ("Stand", {"fields": ["stand", "letzter_lauf", "knopf"]}),
+    ]
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "kategorie":
+            kwargs["queryset"] = m.Kategorie.objects.select_related("eltern__eltern")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    @admin.display(description="Stand")
+    def stand(self, obj):
+        if not obj.pk:
+            return "Nach dem ersten Sichern: Plätze (Gehäuse … Betriebssystem) mit Kategorie oder Pflicht-Stichwörtern füllen."
+        farbe = "var(--message-success-bg)" if obj.vollstaendig else "var(--message-warning-bg)"
+        return format_html('<span style="background:{};padding:2px 6px;border-radius:4px">{}</span>', farbe, obj.meldung or "noch nicht zusammengestellt")
+
+    @admin.display(description="Zusammenstellen")
+    def knopf(self, obj):
+        if not obj.pk:
+            return "–"
+        return mark_safe('<button type="submit" name="_neu_zusammenstellen" value="1" class="button">Sichern und neu zusammenstellen '
+                         '(günstigste Auswahl, feste Plätze bleiben)</button>'
+                         '<p class="help">Beim normalen Sichern bleiben passende Teile stehen; nur ausgefallene werden ersetzt.</p>')
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        obj = form.instance
+        if not change and not obj.plaetze.exists():
+            for nr, (art, an, fest) in enumerate(STANDARD_PLAETZE, start=1):
+                m.Systemplatz.objects.create(vorlage=obj, art=art, aktiv=an, fest=fest, reihenfolge=nr)
+        from .systeme import zusammenstellen
+        e = zusammenstellen(obj, neu_waehlen="_neu_zusammenstellen" in request.POST)
+        (messages.success if e["vollstaendig"] else messages.warning)(request, f"{obj.name}: {e['meldung']}")
+
+    @admin.action(description="Prüfen (ausgefallene Teile ersetzen)", permissions=["change"])
+    def pruefen(self, request, queryset):
+        from .systeme import alle_zusammenstellen
+        for v, e in alle_zusammenstellen(queryset):
+            (messages.success if e["vollstaendig"] else messages.warning)(request, f"{v.name}: {e['meldung']}")
+
+    @admin.action(description="Neu zusammenstellen (günstigste Auswahl)", permissions=["change"])
+    def neu_zusammenstellen(self, request, queryset):
+        from .systeme import zusammenstellen
+        for v in queryset:
+            e = zusammenstellen(v, neu_waehlen=True)
+            (messages.success if e["vollstaendig"] else messages.warning)(request, f"{v.name}: {e['meldung']}")

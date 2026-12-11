@@ -70,7 +70,7 @@ def komponenten_lesen(post, gruppe):
 
 def komponenten_speichern(gruppe, gewaehlt):
     """Nur tatsächliche Änderungen schreiben, damit das Änderungsprotokoll stimmt."""
-    vorhanden = {k.komponente_id: k for k in gruppe.komponenten.all()}
+    vorhanden = {k.komponente_id: k for k in gruppe.komponenten.filter(komponente__isnull=False)}  # P-Komponenten verwaltet die Systemvorlage
     for nr, (artikel, menge) in enumerate(gewaehlt, start=1):  # Reihenfolge wie in der Maske (gewählt bzw. verschoben)
         k = vorhanden.pop(artikel.pk, None)
         if k is None:
@@ -440,7 +440,7 @@ def artikel_bearbeiten(request, pk=None):
     if vorlage:
         komponenten = [komponenten_zeile(k, menge) for k, menge in kopie.komponenten_werte(vorlage)]
     else:
-        komponenten = [komponenten_zeile(k.komponente, k.menge) for k in instanz.komponenten.select_related("komponente")] if pk else []
+        komponenten = [komponenten_zeile(k.komponente, k.menge) for k in instanz.komponenten.filter(komponente__isnull=False).select_related("komponente")] if pk else []
     md_instanz = (ArtikelMandant.objects.filter(artikel=instanz, mandant=mandant).first() if pk else None) or ArtikelMandant(
         mandant=mandant, **(kopie.mandant_werte(vorlage, mandant) if vorlage else {}))
     mandantform = f.ArtikelMandantForm(daten, instance=md_instanz, prefix="md")

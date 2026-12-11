@@ -974,7 +974,11 @@ def _ek_quelle(artikel, mit_kosten=True):
         return (artikel.kosten, "Kosten der Leistung") if artikel.kosten is not None else (None, "")
     if artikel.typ == Artikeltyp.G and artikel.pk:
         summe, quellen = Decimal("0"), set()
-        for k in artikel.komponenten.select_related("komponente"):
+        for k in artikel.komponenten.select_related("komponente", "preislistenartikel"):
+            if k.preislistenartikel_id:  # Komplettsystem: EK aus der Preisliste
+                summe += k.preislistenartikel.ek * k.menge
+                quellen.add("Preisliste")
+                continue
             if k.komponente.typ == Artikeltyp.L and (k.komponente.kosten is None or not mit_kosten):  # zählt mit 0 € EK
                 quellen.add("Leistung")
                 continue
@@ -1180,11 +1184,17 @@ def vk_unter_ek_text(artikel, ek, stufen) -> str:
 
 
 class GruppenKomponente(Zeitstempel):
-    """Standardzusammensetzung eines G-Artikels (Gruppe); im Beleg frei änderbar."""
+    """Standardzusammensetzung eines G-Artikels (Gruppe); im Beleg frei änderbar.
+    Entweder ein eigener Artikel (A, L) oder – nur bei Komplettsystemen aus einer Systemvorlage – ein Preislistenartikel (P)
+    (Entscheidung des Nutzers 11.12.2026: Systeme direkt aus P-Komponenten, ohne vorher A-Artikel anzulegen)."""
 
     gruppe = models.ForeignKey(Artikel, on_delete=models.CASCADE, related_name="komponenten",
                                limit_choices_to={"typ": Artikeltyp.G})
-    komponente = models.ForeignKey(Artikel, on_delete=models.PROTECT, related_name="in_gruppen")
+    komponente = models.ForeignKey(Artikel, on_delete=models.PROTECT, related_name="in_gruppen", null=True, blank=True)
+    preislistenartikel = models.ForeignKey("Preislistenartikel", on_delete=models.CASCADE, related_name="in_gruppen",
+                                           null=True, blank=True, verbose_name="Preislistenartikel (P)")
+    platz = models.ForeignKey("Systemplatz", on_delete=models.SET_NULL, null=True, blank=True, related_name="komponenten",
+                              verbose_name="Platz der Systemvorlage")
     menge = models.DecimalField("Menge", max_digits=10, decimal_places=3, default=Decimal("1"))
     reihenfolge = models.PositiveIntegerField("Reihenfolge", default=0,
                                               help_text="Reihenfolge wie in der Artikelmaske gewählt bzw. verschoben; gilt auch für die Unterpositionen im Beleg.")
@@ -1193,17 +1203,41 @@ class GruppenKomponente(Zeitstempel):
         verbose_name = "Komponente"
         verbose_name_plural = "Komponenten"
         ordering = ["reihenfolge", "pk"]
-        constraints = [models.UniqueConstraint(fields=["gruppe", "komponente"], name="gruppenkomponente_eindeutig")]
+        constraints = [
+            models.UniqueConstraint(fields=["gruppe", "komponente"], name="gruppenkomponente_eindeutig"),
+            models.UniqueConstraint(fields=["gruppe", "preislistenartikel"], name="gruppenkomponente_p_eindeutig"),
+            models.CheckConstraint(condition=models.Q(komponente__isnull=False, preislistenartikel__isnull=True)
+                                   | models.Q(komponente__isnull=True, preislistenartikel__isnull=False),
+                                   name="gruppenkomponente_artikel_oder_p"),
+        ]
 
     def clean(self):
         from django.core.exceptions import ValidationError
         if self.gruppe_id and self.gruppe.typ != Artikeltyp.G:
             raise ValidationError("Komponenten gibt es nur bei Artikeln vom Typ G.")
+        if bool(self.komponente_id) == bool(self.preislistenartikel_id):
+            raise ValidationError("Bitte entweder einen Artikel oder einen Preislistenartikel wählen.")
         if self.komponente_id and self.komponente.typ == Artikeltyp.G:
             raise ValidationError("Eine Gruppe darf keine weitere Gruppe enthalten.")
 
+    @property
+    def ist_p(self) -> bool:
+        return bool(self.preislistenartikel_id)
+
+    @property
+    def nummer(self) -> str:
+        return self.preislistenartikel.nummer if self.ist_p else self.komponente.nummer
+
+    @property
+    def bezeichnung(self) -> str:
+        return self.preislistenartikel.bezeichnung if self.ist_p else self.komponente.bezeichnung
+
+    @property
+    def typ(self) -> str:
+        return "P" if self.ist_p else self.komponente.typ
+
     def __str__(self):
-        return f"{self.gruppe.nummer}: {self.menge:f} × {self.komponente.nummer}"
+        return f"{self.gruppe.nummer}: {self.menge:f} × {self.nummer}"
 
 
 class PreisVorgabe(models.Model):
@@ -1317,6 +1351,157 @@ class Preislistenartikel(models.Model):
     def nummer(self) -> str:
         """Nummer für die Anzeige: MSKU, sonst Bestellnummer des Lieferanten."""
         return self.herstellernummer or self.bestellnummer
+
+
+# ---------------------------------------------------------------------------
+# Komplettsysteme aus Preislistenartikeln (Entscheidung des Nutzers 11.12.2026, Version 0.62.0)
+# ---------------------------------------------------------------------------
+
+def _zeilen_liste(text: str) -> list:
+    return [z.strip() for z in (text or "").splitlines() if z.strip()]
+
+
+class Systemvorlage(Zeitstempel):
+    """Kriterien eines PC-Systems (z. B. „Einsteiger AMD“): wwok stellt daraus einen G-Artikel aus Preislistenartikeln (P) zusammen
+    und tauscht Komponenten aus, sobald sie nicht mehr lieferbar sind (apps/stammdaten/systeme.py)."""
+
+    class Preisart(models.TextChoices):
+        AUFSCHLAG = "aufschlag", "Aufschlag % auf den EK"
+        MARGE = "marge", "Marge % vom VK"
+        PAUSCHAL = "pauschal", "Pauschal € auf den EK"
+
+    name = models.CharField("Name", max_length=100, unique=True, help_text="z. B. „Einsteiger AMD“")
+    aktiv = models.BooleanField("aktiv", default=True, help_text="Aus: wird nicht mehr zusammengestellt, der Artikel geht offline.")
+    im_shop = models.BooleanField("im Shop anbieten", default=False,
+                                  help_text="Der Systemartikel ist online, solange er vollständig und lieferbar ist.")
+    artikel = models.OneToOneField(Artikel, on_delete=models.PROTECT, null=True, blank=True, related_name="systemvorlage",
+                                   verbose_name="Systemartikel (Typ G)", limit_choices_to={"typ": Artikeltyp.G},
+                                   help_text="Leer = wird beim ersten Zusammenstellen mit der nächsten G-Nummer angelegt.")
+    kategorie = models.ForeignKey(Kategorie, on_delete=models.PROTECT, null=True, blank=True, related_name="systemvorlagen",
+                                  verbose_name="Kategorie des Systemartikels")
+    namensmuster = models.CharField(
+        "Bezeichnung (Muster)", max_length=255, default="{name}: {CPU} / {RAM} / {SSD} / {GPU} / {OS}",
+        help_text="Platzhalter: {name} und die Plätze {GEHAEUSE} {NETZTEIL} {MAINBOARD} {CPU} {KUEHLER} {RAM} {SSD} {GPU} {OS}. "
+                  "Ein Platz steht mit dem Anfang seiner Bezeichnung (bis zum ersten Komma) drin; leere Platzhalter entfallen samt Trenner.")
+    preisart = models.CharField("Preisbildung", max_length=10, choices=Preisart.choices, default=Preisart.AUFSCHLAG)
+    preiswert = models.DecimalField("Wert", max_digits=10, decimal_places=2, default=Decimal("15"),
+                                    help_text="Prozent bzw. Euro netto, je nach Preisbildung; gilt auf die Summe der Komponenten-EK.")
+    montage = models.ForeignKey(Artikel, on_delete=models.PROTECT, null=True, blank=True, related_name="montage_in_systemen",
+                                verbose_name="Montage (Leistung)", limit_choices_to={"typ": Artikeltyp.L},
+                                help_text="Wird als Komponente angehängt; ihr VK1 kommt auf den Preis, ihre Kosten zählen für die Marge.")
+    ek_budget = models.DecimalField("EK-Budget gesamt netto", max_digits=12, decimal_places=2, null=True, blank=True,
+                                    help_text="Liegt die Summe der Komponenten darüber, geht das System offline. Leer = ohne Grenze.")
+    ein_lieferant = models.BooleanField("möglichst alles von einem Lieferanten", default=True,
+                                        help_text="Wegen Versandkosten und gemeinsamer Lieferung; sonst günstigster EK je Teil.")
+    vollstaendig = models.BooleanField("vollständig", default=False, editable=False)
+    meldung = models.CharField("letzte Meldung", max_length=500, blank=True, editable=False)
+    letzter_lauf = models.DateTimeField("zuletzt zusammengestellt", null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "PC-System (Vorlage)"
+        verbose_name_plural = "PC-Systeme (Vorlagen)"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.preiswert is not None and self.preiswert < 0:
+            raise ValidationError({"preiswert": "Der Wert darf nicht negativ sein."})
+        if self.preisart == self.Preisart.MARGE and self.preiswert is not None and self.preiswert >= 100:
+            raise ValidationError({"preiswert": "Die Marge muss unter 100 % liegen."})
+        if self.artikel_id:  # ein vorhandener Gruppenartikel mit eigenen Komponenten würde überschrieben
+            fremd = self.artikel.komponenten.filter(platz__isnull=True, preislistenartikel__isnull=True)
+            if self.montage_id:
+                fremd = fremd.exclude(komponente_id=self.montage_id)
+            if fremd.exists() and not Systemvorlage.objects.filter(pk=self.pk, artikel_id=self.artikel_id).exists():
+                raise ValidationError({"artikel": "Dieser Gruppenartikel hat schon eigene Komponenten. Bitte leer lassen "
+                                                  "(wwok legt einen neuen an) oder einen Gruppenartikel ohne Komponenten wählen."})
+
+
+class Systemplatz(Zeitstempel):
+    """Ein Platz der Vorlage (Gehäuse, CPU …) mit den Kriterien, nach denen der Preislistenartikel gewählt wird."""
+
+    class Art(models.TextChoices):
+        GEHAEUSE = "GEHAEUSE", "Gehäuse"
+        NETZTEIL = "NETZTEIL", "Netzteil"
+        MAINBOARD = "MAINBOARD", "Mainboard"
+        CPU = "CPU", "CPU"
+        KUEHLER = "KUEHLER", "Kühler"
+        RAM = "RAM", "Arbeitsspeicher"
+        SSD = "SSD", "SSD M.2"
+        GPU = "GPU", "Grafikkarte"
+        OS = "OS", "Betriebssystem"
+        SONSTIGES = "SONSTIGES", "Sonstiges"
+
+    vorlage = models.ForeignKey(Systemvorlage, on_delete=models.CASCADE, related_name="plaetze")
+    art = models.CharField("Platz", max_length=10, choices=Art.choices)
+    aktiv = models.BooleanField("an", default=True, help_text="Aus: Platz bleibt leer (z. B. keine Grafikkarte beim Einsteiger).")
+    menge = models.PositiveSmallIntegerField("Menge", default=1)
+    reihenfolge = models.PositiveSmallIntegerField("Reihenfolge", default=0)
+    lieferanten_kategorien = models.TextField(
+        "Kategorien des Lieferanten", blank=True,
+        help_text="Eine je Zeile; trifft, wenn die Kategorie in der Preisliste den Text enthält. Leer = alle.")
+    stichwoerter = models.TextField("Pflicht-Stichwörter", blank=True,
+                                    help_text="Eine je Zeile; alle müssen in der Bezeichnung stehen (z. B. „AM5“, „DDR5“).")
+    ausschluss = models.TextField("Ausschluss-Stichwörter", blank=True,
+                                  help_text="Eine je Zeile; Artikel mit einem dieser Wörter in der Bezeichnung kommen nicht in Frage.")
+    hersteller = models.TextField("Hersteller", blank=True, help_text="Eine je Zeile, Name wie in der Preisliste. Leer = alle.")
+    ek_min = models.DecimalField("EK ab (netto)", max_digits=12, decimal_places=2, null=True, blank=True)
+    ek_max = models.DecimalField("EK bis (netto)", max_digits=12, decimal_places=2, null=True, blank=True)
+    mindestbestand = models.PositiveIntegerField("Mindestbestand beim Lieferanten", default=5)
+    fest = models.BooleanField("fest (nie tauschen)", default=False,
+                               help_text="Der gewählte Artikel bleibt; fällt er aus, geht das System offline (z. B. Gehäuse wegen der Shopbilder).")
+
+    class Meta:
+        verbose_name = "Platz"
+        verbose_name_plural = "Plätze"
+        ordering = ["reihenfolge", "pk"]
+        constraints = [models.UniqueConstraint(fields=["vorlage", "art"], name="systemplatz_art_eindeutig")]
+
+    def __str__(self):
+        return f"{self.vorlage}: {self.get_art_display()}"
+
+    def clean(self):
+        if self.ek_min is not None and self.ek_max is not None and self.ek_min > self.ek_max:
+            raise ValidationError({"ek_max": "„EK bis“ muss mindestens „EK ab“ sein."})
+        if not self.menge:
+            raise ValidationError({"menge": "Die Menge muss mindestens 1 sein."})
+
+    @property
+    def kategorien_liste(self) -> list:
+        return _zeilen_liste(self.lieferanten_kategorien)
+
+    @property
+    def stichwoerter_liste(self) -> list:
+        return _zeilen_liste(self.stichwoerter)
+
+    @property
+    def ausschluss_liste(self) -> list:
+        return _zeilen_liste(self.ausschluss)
+
+    @property
+    def hersteller_liste(self) -> list:
+        return _zeilen_liste(self.hersteller)
+
+
+class Systemwechsel(models.Model):
+    """Protokoll: welche Komponente wann und warum getauscht wurde."""
+
+    vorlage = models.ForeignKey(Systemvorlage, on_delete=models.CASCADE, related_name="wechsel")
+    zeitpunkt = models.DateTimeField("Zeitpunkt", default=timezone.now)
+    platz = models.CharField("Platz", max_length=40)
+    alt = models.CharField("vorher", max_length=300, blank=True)
+    neu = models.CharField("jetzt", max_length=300, blank=True)
+    grund = models.CharField("Grund", max_length=200, blank=True)
+
+    class Meta:
+        verbose_name = "Wechsel"
+        verbose_name_plural = "Wechsel (Protokoll)"
+        ordering = ["-zeitpunkt", "-pk"]
+
+    def __str__(self):
+        return f"{self.vorlage} {self.platz}: {self.alt} → {self.neu}"
 
 
 # ---------------------------------------------------------------------------

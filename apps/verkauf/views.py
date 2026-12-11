@@ -608,17 +608,11 @@ def _position_neu(request, beleg_id):
         kein_rabatt()
 
     if artikel and artikel.typ == "G" and not gruppe:  # Gruppenartikel: Komponenten werden als Unterpositionen angelegt
-        komponenten = list(artikel.komponenten.select_related("komponente__steuersatz"))
+        from .gruppen import unterpositionen_anlegen
         kopf = Position.objects.create(beleg=beleg, typ="G", artikel=artikel, bezeichnung=bezeichnung, menge=menge,
                                        einzelpreis=preis if preis is not None else Decimal("0"), rabatt_prozent=rabatt,
                                        steuer_prozent=steuer, preis_fest=preis is not None)
-        summe = Decimal("0")
-        for k in komponenten:
-            einzel = vorschlag_preis(k.komponente, beleg.kunde) or Decimal("0")
-            Position.objects.create(beleg=beleg, gruppe=kopf, typ=k.komponente.typ, artikel=k.komponente,
-                                    bezeichnung=k.komponente.bezeichnung, menge=menge * k.menge, einzelpreis=einzel,
-                                    preiseinheit=k.komponente.preiseinheit, steuer_prozent=k.komponente.steuersatz.prozent)
-            summe += einzel * k.menge / k.komponente.preiseinheit  # Komponente mit Preiseinheit n: Preis gilt je n Stück
+        summe = unterpositionen_anlegen(kopf, artikel, beleg.kunde)
         if preis is None:
             kopf.einzelpreis = summe
             kopf.save()
