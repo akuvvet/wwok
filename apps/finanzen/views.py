@@ -512,10 +512,15 @@ def bank(request):
     umsaetze = Bankumsatz.objects.filter(mandant=request.mandant)
     if status in ("offen", "zugeordnet", "ignoriert"):
         umsaetze = umsaetze.filter(status=status)
-    seite, parameter = blaettern(request, umsaetze.select_related("vorschlag", "vorschlag__kunde", "zahlung").prefetch_related("zahlungen__beleg", "gutschrift_zahlungen__gutschrift"))
+    seite, parameter = blaettern(request, umsaetze.select_related("vorschlag", "vorschlag__kunde", "zahlung").prefetch_related("zahlungen__beleg", "gutschrift_zahlungen__gutschrift", "lieferantenrechnungen__lieferant", "lieferantenteilzahlungen__rechnung__lieferant"))
     from apps.einkauf import services as einkauf_services
     gutschriften = einkauf_services.offene_gutschriften(request.mandant)  # Eingang eines Lieferanten statt Kundenzahlung
+    from . import bank_lieferanten
+    abgleich = bank_lieferanten.Abgleich(request.mandant)
     for u in seite:
+        u.lieferanten_auswahl = bank_lieferanten.auswahl(u, abgleich) if u.status == "offen" and u.betrag < 0 else []
+        u.lieferanten_vorschlag = any(v for _, _, v in u.lieferanten_auswahl)
+        u.lieferanten_zuordnung = bank_lieferanten.zuordnung(u) if u.status == "zugeordnet" and u.betrag < 0 else []
         u.gutschrift_vorschlag = {g.pk for g, _ in bankmodul.gutschrift_treffer(u, gutschriften)} if u.status == "offen" else set()
         u.gutschrift_auswahl = [g for g in gutschriften if g.restguthaben >= u.betrag] if u.status == "offen" and u.betrag > 0 else []
     from . import bank_upload
@@ -542,11 +547,27 @@ def bank_zuordnen(request, umsatz_id):
                 messages.error(request, "Dieser Umsatz ist bereits gebucht und bleibt zugeordnet. "
                                         "Zum Korrigieren die Zahlung an der Rechnung stornieren.")
             elif request.POST["aktion"] == "ignorieren" and umsatz.status == Bankumsatz.OFFEN:
-                umsatz.status = Bankumsatz.IGNORIERT
-                umsatz.save(update_fields=["status"])
+                umsatz.status, umsatz.ohne_automatik = Bankumsatz.IGNORIERT, True  # von Hand ignoriert: bleibt es auch
+                umsatz.save(update_fields=["status", "ohne_automatik"])
             elif request.POST["aktion"] == "oeffnen" and umsatz.status == Bankumsatz.IGNORIERT:
                 umsatz.status = Bankumsatz.OFFEN
                 umsatz.save(update_fields=["status"])
+        return redirect("finanzen:bank")
+    if request.POST.get("lieferantenzahlung"):  # Abbuchung = Zahlung an einen Lieferanten (Rechnung oder SEPA-Export)
+        from apps.einkauf.models import Lieferantenrechnung, Zahlungslauf
+        from . import bank_lieferanten
+        art, _, nr = request.POST["lieferantenzahlung"].partition(":")
+        try:
+            if art == "lauf" and nr.isdigit() and (lauf := Zahlungslauf.objects.filter(pk=nr, mandant=request.mandant).first()):
+                teile = bank_lieferanten.lauf_buchen(umsatz, lauf, request.user)
+            elif art == "re" and nr.isdigit() and (rechnung := Lieferantenrechnung.objects.filter(pk=nr, mandant=request.mandant).first()):
+                teile = bank_lieferanten.rechnung_buchen(umsatz, rechnung, request.user)
+            else:
+                raise ValueError("Lieferantenrechnung nicht gefunden.")
+            messages.success(request, "Gebucht: " + ", ".join(
+                f"{b:.2f} € {'als Teilzahlung ' if t else ''}auf {r.rechnungsnummer} ({r.lieferant.name1})".replace(".", ",") for r, b, t in teile) + ".")
+        except ValueError as fehler:
+            messages.error(request, str(fehler))
         return redirect("finanzen:bank")
     if request.POST.get("gutschrift"):  # Eingang eines Lieferanten auf eine Lieferanten-Gutschrift
         from apps.einkauf.models import Lieferantengutschrift

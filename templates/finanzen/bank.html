@@ -11,7 +11,9 @@
     <button type="submit">Importieren</button>
   </form>
   <p style="opacity:.8">Eingänge mit Rechnungsnummer (z. B. RE2026-00012) im Verwendungszweck werden sofort gebucht, auch als Teilzahlung; stehen mehrere Nummern drin,
-     wird der Betrag der Reihe nach auf deren offene Beträge verteilt. Nur eine Überzahlung bleibt als Vorschlag zur Prüfung. Bereits importierte Umsätze werden übersprungen.</p>
+     wird der Betrag der Reihe nach auf deren offene Beträge verteilt. Nur eine Überzahlung bleibt als Vorschlag zur Prüfung. Bereits importierte Umsätze werden übersprungen.
+     Abbuchungen: Steht die Nummer einer offenen Lieferantenrechnung im Verwendungszweck und passt der Betrag (auch mit Skonto), oder ist es die Summe eines SEPA-Exports, wird die Rechnung als bezahlt gebucht;
+     passt nur der Lieferant und der Betrag, bleibt die Abbuchung als Vorschlag offen. Alle übrigen Abbuchungen stehen unter „Ignoriert“.</p>
   <p style="opacity:.8">Automatischer Import vom Büro-PC (StarMoney-Exportordner):
     {% if upload_aktiv %}eingerichtet · zuletzt neue Umsätze: {% if upload_zuletzt %}{{ upload_zuletzt|date:"d.m.Y H:i" }}{% else %}noch keiner{% endif %} · Adresse: <code>{{ upload_adresse }}</code>
     {% else %}nicht eingerichtet (Anleitung in der Hilfe unter „Kontoauszug automatisch einlesen“).{% endif %}</p>
@@ -30,17 +32,28 @@
     {% for u in umsaetze %}
     <tr><td>{{ u.buchungsdatum|date:"d.m.Y" }}</td><td class="zahl">{{ u.betrag }}</td><td>{{ u.name }}</td><td>{{ u.zweck }}</td>
       <td>
-        {% if u.status == 'zugeordnet' %}{% for z in u.zahlungen.all %}{% if not forloop.first %}, {% endif %}{{ z.beleg.nummer }} ({{ z.betrag|floatformat:"2g" }} €){% empty %}{% for gz in u.gutschrift_zahlungen.all %}{% if not gz.storniert %}Lieferanten-Gutschrift <a href="{% url 'einkauf:gutschrift' gz.gutschrift_id %}">{{ gz.gutschrift.nummer }}</a> ({{ gz.betrag|floatformat:"2g" }} €){% endif %}{% empty %}{% if u.betrag < 0 %}Rücklastschrift {% endif %}{{ u.vorschlag.nummer }}{% endfor %}{% endfor %}
+        {% if u.status == 'zugeordnet' %}{% for z in u.zahlungen.all %}{% if not forloop.first %}, {% endif %}{{ z.beleg.nummer }} ({{ z.betrag|floatformat:"2g" }} €){% empty %}{% for gz in u.gutschrift_zahlungen.all %}{% if not gz.storniert %}Lieferanten-Gutschrift <a href="{% url 'einkauf:gutschrift' gz.gutschrift_id %}">{{ gz.gutschrift.nummer }}</a> ({{ gz.betrag|floatformat:"2g" }} €){% endif %}{% empty %}{% for r, betrag, teil in u.lieferanten_zuordnung %}{% if not forloop.first %}, {% endif %}Lieferantenrechnung <a href="{% url 'einkauf:rechnung' r.pk %}">{{ r.rechnungsnummer }}</a> · {{ r.lieferant.kurz }} ({{ betrag|floatformat:"2g" }} €{% if teil %}, Teilzahlung{% endif %}){% empty %}{% if u.betrag < 0 %}Rücklastschrift {% endif %}{{ u.vorschlag.nummer }}{% endfor %}{% endfor %}{% endfor %}
         {% elif u.status == 'ignoriert' %}ignoriert
         <form method="post" action="{% url 'finanzen:bank_zuordnen' u.pk %}" style="display:inline">{% csrf_token %}
           <button type="submit" name="aktion" value="oeffnen" class="leise">wieder öffnen</button></form>
         {% else %}
         <form method="post" action="{% url 'finanzen:bank_zuordnen' u.pk %}" class="zeile">{% csrf_token %}
+          {% if u.betrag > 0 or u.vorschlag %}
           <input name="rechnung" placeholder="RE2026-00001" value="{{ u.vorschlag.nummer|default:'' }}" size="22" title="Mehrere Nummern mit Komma: der Betrag wird der Reihe nach auf die offenen Beträge verteilt, ein Rest bleibt als Überzahlung auf der letzten">
           <button type="submit">Buchen</button>
+          {% endif %}
           <button type="submit" name="aktion" value="ignorieren" class="leise" data-frage="Diesen Umsatz ignorieren?">Ignorieren</button>
         </form>
         {% if u.vorschlag %}<small style="color:var(--warn)">Vorschlag: Betrag übersteigt den offenen Betrag – prüfen und buchen</small>{% endif %}
+        {% if u.lieferanten_auswahl %}
+        <form method="post" action="{% url 'finanzen:bank_zuordnen' u.pk %}" class="zeile" style="margin-top:4px">{% csrf_token %}
+          <select name="lieferantenzahlung" aria-label="Lieferantenrechnung" title="Abbuchung als Zahlung einer Lieferantenrechnung buchen; ist der Betrag kleiner als der offene Betrag, wird eine Teilzahlung gebucht">
+            {% for wert, text, vorgeschlagen in u.lieferanten_auswahl %}<option value="{{ wert }}">{{ text }}{% if vorgeschlagen %} (Vorschlag){% endif %}</option>{% endfor %}
+          </select>
+          <button type="submit" class="leise">Als Lieferantenzahlung buchen</button>
+        </form>
+        {% if u.lieferanten_vorschlag %}<small style="color:var(--warn)">Vorschlag: passt zu einer offenen Lieferantenrechnung – prüfen und buchen</small>{% endif %}
+        {% endif %}
         {% if u.gutschrift_auswahl %}
         <form method="post" action="{% url 'finanzen:bank_zuordnen' u.pk %}" class="zeile" style="margin-top:4px">{% csrf_token %}
           <select name="gutschrift" aria-label="Lieferanten-Gutschrift" title="Zahlungseingang eines Lieferanten auf eine seiner Gutschriften buchen">

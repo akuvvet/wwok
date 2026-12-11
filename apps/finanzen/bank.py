@@ -252,9 +252,13 @@ def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None, ab=None) -
                                            pruefsumme=summe, importiert_von=benutzer)
         ergebnis["neu"] += 1
         neu.append(umsatz)
+    from . import bank_lieferanten
+    abgleich = bank_lieferanten.Abgleich(mandant)  # offene Lieferantenrechnungen nur einmal je Import laden
     for umsatz in sorted(neu, key=lambda u: u.betrag < 0):  # erst Eingänge: eine Rücklastschrift braucht die gebuchte Gutschrift
-        if zuordnen_automatisch(umsatz, benutzer):
+        if zuordnen_automatisch(umsatz, benutzer, abgleich):
             ergebnis["automatisch"] += 1
+    # ältere Abbuchungen, deren Lieferantenrechnung erst nach dem Import erfasst wurde
+    ergebnis["automatisch"] += bank_lieferanten.nachbuchen(mandant, benutzer, abgleich, ohne=[u.pk for u in neu])
     return ergebnis
 
 
@@ -310,15 +314,22 @@ def ruecklastschrift(umsatz, benutzer=None) -> bool:
     return False
 
 
-def zuordnen_automatisch(umsatz, benutzer=None) -> bool:
+def zuordnen_automatisch(umsatz, benutzer=None, abgleich=None) -> bool:
     """Eingang mit Rechnungsnummer(n) im Verwendungszweck wird sofort gebucht, wenn er die offenen Beträge nicht übersteigt:
-    genau passend, als Teilzahlung oder der Reihe nach auf mehrere Rechnungen verteilt. Eine Überzahlung bleibt Vorschlag."""
+    genau passend, als Teilzahlung oder der Reihe nach auf mehrere Rechnungen verteilt. Eine Überzahlung bleibt Vorschlag.
+    Abbuchung: Rücklastschrift, sonst eindeutige Zahlung an einen Lieferanten (bank_lieferanten); ohne Treffer ignoriert."""
     if umsatz.betrag < 0:
         if ruecklastschrift(umsatz, benutzer):
             return True
-        if umsatz.vorschlag_id is None:  # sonstige Abbuchung; eine Rücklastschrift ohne gebuchte Gutschrift bleibt offen
-            umsatz.status = Bankumsatz.IGNORIERT
-            umsatz.save(update_fields=["status"])
+        # eine Rücklastschrift ohne gebuchte Gutschrift bleibt offen; ebenso, was von Hand ignoriert oder nach einem Storno frei wurde
+        if umsatz.vorschlag_id is None and not umsatz.ohne_automatik:
+            from . import bank_lieferanten
+            ergebnis = bank_lieferanten.automatisch(umsatz, benutzer, abgleich)
+            if ergebnis == "gebucht":
+                return True
+            if ergebnis is None and umsatz.status == Bankumsatz.OFFEN:  # sonstige Abbuchung
+                umsatz.status = Bankumsatz.IGNORIERT
+                umsatz.save(update_fields=["status"])
         return False
     if umsatz.betrag == 0:
         return False
@@ -378,4 +389,5 @@ def vorschlaege_nachbuchen(mandant, benutzer=None) -> int:
     for umsatz in list(offene.filter(betrag__gt=0)) + list(offene.filter(betrag__lt=0, vorschlag__isnull=False)):
         if zuordnen_automatisch(umsatz, benutzer):
             anzahl += 1
-    return anzahl
+    from . import bank_lieferanten
+    return anzahl + bank_lieferanten.nachbuchen(mandant, benutzer, auch_offene=True)

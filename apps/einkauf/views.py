@@ -1447,6 +1447,11 @@ def sepa_export(request):
                 if betrag < voll:
                     r.sepa_betrag = betrag.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         daten = sepa.erzeuge(request.mandant, auswahl, ausfuehrung)
+        import html
+        import re
+        referenz = re.search(rb"<MsgId>([^<]*)</MsgId>", daten)  # Kennung der Datei, steht bei der Bank im Sammler
+        services.zahlungslauf_merken(request.mandant, auswahl, ausfuehrung,
+                                     html.unescape(referenz.group(1).decode()) if referenz else "", request.user)
         Lieferantenrechnung.objects.filter(pk__in=[r.pk for r in auswahl]).update(status=RechnungStatus.EXPORTIERT)
         for r in auswahl:
             Lieferantenrechnung.objects.filter(pk=r.pk).update(sepa_betrag=r.sepa_betrag)

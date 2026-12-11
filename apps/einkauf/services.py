@@ -17,7 +17,7 @@ from apps.verkauf.models import Belegart, Nummernkreis, Position
 from .models import (RUECKSENDUNG_OFFEN, BestellPosition, BestellStatus, Bestellung, Lieferantengutschrift,
                      LieferantengutschriftVerrechnung, LieferantengutschriftZahlung, Lieferantenrechnung, Lieferantenteilzahlung, Rma, RmaStatus,
                      RechnungStatus, Ruecksendung, RuecksendungArt, RuecksendungPosition, RuecksendungStatus, Wareneingang,
-                     WareneingangPosition)
+                     WareneingangPosition, Zahlungslauf, ZahlungslaufPosten, bankumsatz_freigeben)
 
 
 def nummer(mandant, art: str) -> str:
@@ -1889,8 +1889,35 @@ def zahlsperre_aufheben(rechnung, benutzer=None) -> Lieferantenrechnung:
     return r
 
 
+def zahlungslauf_merken(mandant, rechnungen, ausfuehrung, referenz="", benutzer=None) -> Zahlungslauf:
+    """Hält einen SEPA-Export fest: je Rechnung der überwiesene Betrag (Teilbetrag oder Zahlbetrag am Ausführungstag, wie in
+    der Datei). Der Bankabgleich erkennt daran die Sammelabbuchung."""
+    posten = [(r, r.sepa_betrag or r.zahlbetrag(ausfuehrung), bool(r.sepa_betrag)) for r in rechnungen]
+    lauf = Zahlungslauf.objects.create(mandant=mandant, ausfuehrung=ausfuehrung, referenz=referenz[:35], benutzer=benutzer,
+                                       summe=sum((b for _, b, _ in posten), Decimal("0")))
+    ZahlungslaufPosten.objects.bulk_create([ZahlungslaufPosten(lauf=lauf, rechnung=r, betrag=b, teilbetrag=t) for r, b, t in posten])
+    return lauf
+
+
 @transaction.atomic
-def teilzahlung_buchen(rechnung, betrag, datum=None, benutzer=None) -> Lieferantenteilzahlung:
+def rechnung_bezahlt_buchen(rechnung, betrag, datum, benutzer=None, bankumsatz=None) -> Lieferantenrechnung:
+    """Lieferantenrechnung aus dem Bankabgleich als bezahlt buchen (Betrag und Datum der Abbuchung). Eine Zahlsperre ist mit
+    der Zahlung erledigt und wird aufgehoben. Die Abbuchung bleibt an der Rechnung, bis die Zahlung storniert wird."""
+    r = Lieferantenrechnung.objects.select_for_update().get(pk=rechnung.pk)
+    if r.status == RechnungStatus.BEZAHLT:
+        raise ValueError(f"Die Rechnung {r.rechnungsnummer} ist schon als bezahlt gebucht.")
+    betrag, datum = _teilbetrag_pruefen(betrag), _datum_pruefen(datum)
+    if r.zahlsperre:
+        r.historie_eintrag(f"Zahlsperre mit der Zahlung aufgehoben (war: {r.zahlsperre_grund})", benutzer)
+        r.zahlsperre, r.zahlsperre_grund = False, ""
+    r.historie_eintrag(f"bezahlt: {betrag} € am {datum:%d.%m.%Y}" + (" – aus dem Bankabgleich" if bankumsatz else ""), benutzer)
+    r.status, r.bezahlt_am, r.bezahlter_betrag, r.sepa_betrag, r.bankumsatz = RechnungStatus.BEZAHLT, datum, betrag, None, bankumsatz
+    r.save()
+    return r
+
+
+@transaction.atomic
+def teilzahlung_buchen(rechnung, betrag, datum=None, benutzer=None, bankumsatz=None) -> Lieferantenteilzahlung:
     """Teilzahlung an den Lieferanten: Betrag größer 0 und kleiner als der offene Zahlbetrag, der Rest bleibt offen. War die
     Rechnung per SEPA exportiert (z. B. mit Teilbetrag), ist sie danach wieder offen."""
     r = Lieferantenrechnung.objects.select_for_update().get(pk=rechnung.pk)
@@ -1900,8 +1927,9 @@ def teilzahlung_buchen(rechnung, betrag, datum=None, benutzer=None) -> Lieferant
     rest = r.zahlbetrag(datum)
     if betrag >= rest:
         raise ValueError(f"Die Teilzahlung muss kleiner als der offene Betrag ({rest} €) sein – für den ganzen Rest „Als bezahlt buchen“ nehmen.")
-    t = Lieferantenteilzahlung.objects.create(rechnung=r, datum=datum, betrag=betrag, benutzer=benutzer)
-    r.historie_eintrag(f"Teilzahlung {betrag} € vom {datum:%d.%m.%Y} gebucht, offen bleiben {rest - betrag} €", benutzer)
+    t = Lieferantenteilzahlung.objects.create(rechnung=r, datum=datum, betrag=betrag, benutzer=benutzer, bankumsatz=bankumsatz)
+    r.historie_eintrag(f"Teilzahlung {betrag} € vom {datum:%d.%m.%Y} gebucht" + (" (aus dem Bankabgleich)" if bankumsatz else "")
+                       + f", offen bleiben {rest - betrag} €", benutzer)
     if r.status == RechnungStatus.EXPORTIERT:
         r.status = RechnungStatus.OFFEN
     r.sepa_betrag = None
@@ -1924,4 +1952,5 @@ def teilzahlung_stornieren(teilzahlung, grund, benutzer=None) -> Lieferantenteil
     t.save()
     r.historie_eintrag(f"Teilzahlung {t.betrag} € vom {t.datum:%d.%m.%Y} storniert – {grund}", benutzer)
     r.save()
+    bankumsatz_freigeben(t.bankumsatz_id)
     return t

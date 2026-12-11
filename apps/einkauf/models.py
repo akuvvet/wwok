@@ -6,7 +6,7 @@ import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from apps.kern.models import Mandant, Zeitstempel
@@ -264,6 +264,9 @@ class Lieferantenrechnung(Fremdwaehrung, Zeitstempel):
     zahlsperre_grund = models.CharField("Grund der Zahlsperre", max_length=200, blank=True)
     sepa_betrag = models.DecimalField("Teilbetrag im letzten SEPA-Export", **GELD, null=True, blank=True,
                                       help_text="Nur bei einer Teilzahlung per SEPA; beim Buchen als Teilzahlung vorgeschlagen.")
+    # Zahlung aus dem Bankabgleich (0.61.49): die Abbuchung, mit der die Rechnung bezahlt wurde; beim Zahlungsstorno wieder frei
+    bankumsatz = models.ForeignKey("finanzen.Bankumsatz", on_delete=models.PROTECT, null=True, blank=True, editable=False,
+                                   related_name="lieferantenrechnungen")
 
     class Meta:
         verbose_name = "Lieferantenrechnung"
@@ -293,9 +296,14 @@ class Lieferantenrechnung(Fremdwaehrung, Zeitstempel):
             raise ValueError("Die Rechnung ist durch Verrechnung mit einer Gutschrift bezahlt – bitte die Verrechnung rückgängig machen.")
         zeile =(f"{timezone.localtime():%d.%m.%Y %H:%M} {benutzer or '-'}: Zahlung vom "
                  f"{self.bezahlt_am:%d.%m.%Y} über {self.bezahlter_betrag} € storniert – {grund}")
+        if self.bankumsatz_id:  # die Verbindung wird gelöst: Datum und Betrag der Abbuchung bleiben in der Historie nachlesbar
+            zeile += f" (war aus dem Bankabgleich: Abbuchung vom {self.bankumsatz.buchungsdatum:%d.%m.%Y} über {-self.bankumsatz.betrag} €)"
         self.historie = (self.historie + chr(10) + zeile).strip()
         self.status, self.bezahlt_am, self.bezahlter_betrag = RechnungStatus.OFFEN, None, None
-        self.save()
+        umsatz_id, self.bankumsatz = self.bankumsatz_id, None
+        with transaction.atomic():  # Rechnung wieder offen und Abbuchung wieder frei: beides oder nichts
+            self.save()
+            bankumsatz_freigeben(umsatz_id)
 
     @property
     def verrechnet(self) -> Decimal:
@@ -401,6 +409,8 @@ class Lieferantenteilzahlung(models.Model):
     storno_grund = models.CharField(max_length=300, blank=True)
     storno_am = models.DateTimeField(null=True, blank=True)
     storno_von = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    bankumsatz = models.ForeignKey("finanzen.Bankumsatz", on_delete=models.PROTECT, null=True, blank=True, editable=False,
+                                   related_name="lieferantenteilzahlungen")
 
     class Meta:
         verbose_name = "Teilzahlung an Lieferanten"
@@ -409,6 +419,53 @@ class Lieferantenteilzahlung(models.Model):
 
     def __str__(self):
         return f"{self.betrag} € am {self.datum:%d.%m.%Y} zu {self.rechnung.rechnungsnummer}"
+
+
+def bankumsatz_freigeben(umsatz_id) -> None:
+    """Nach dem Storno einer Lieferantenzahlung aus dem Bankabgleich: hängt keine gültige Zahlung mehr an der Abbuchung, ist sie
+    wieder offen. Sie wird danach nicht mehr von selbst gebucht (sonst käme die stornierte Zahlung beim nächsten Import zurück)."""
+    if not umsatz_id:
+        return
+    from apps.finanzen.models import Bankumsatz
+    if (Lieferantenrechnung.objects.filter(bankumsatz_id=umsatz_id).exists()
+            or Lieferantenteilzahlung.objects.filter(bankumsatz_id=umsatz_id, storniert=False).exists()):
+        return
+    Zahlungslauf.objects.filter(bankumsatz_id=umsatz_id).update(bankumsatz=None)
+    Bankumsatz.objects.filter(pk=umsatz_id, status=Bankumsatz.ZUGEORDNET).update(status=Bankumsatz.OFFEN, ohne_automatik=True)
+
+
+class Zahlungslauf(models.Model):
+    """Ein SEPA-Export mit seinen Rechnungen (0.61.49). Die Bank bucht eine Sammelüberweisung als eine Summe ohne
+    Rechnungsnummern ab; über die Summe findet der Bankabgleich den Export und bucht dessen Rechnungen als bezahlt."""
+
+    mandant = models.ForeignKey(Mandant, on_delete=models.PROTECT, related_name="zahlungslaeufe")
+    erstellt_am = models.DateTimeField(default=timezone.now)
+    benutzer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    ausfuehrung = models.DateField("Ausführungsdatum")
+    summe = models.DecimalField(**GELD)
+    referenz = models.CharField("Referenz der SEPA-Datei", max_length=35, blank=True)
+    bankumsatz = models.ForeignKey("finanzen.Bankumsatz", on_delete=models.PROTECT, null=True, blank=True, related_name="zahlungslaeufe")
+
+    class Meta:
+        verbose_name = "Zahlungslauf (SEPA-Export)"
+        verbose_name_plural = "Zahlungsläufe (SEPA-Exporte)"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"SEPA-Export vom {self.ausfuehrung:%d.%m.%Y} über {self.summe} €"
+
+
+class ZahlungslaufPosten(models.Model):
+    lauf = models.ForeignKey(Zahlungslauf, on_delete=models.CASCADE, related_name="posten")
+    # CASCADE: eine wieder geöffnete und gelöschte Rechnung nimmt ihren Posten mit; der Lauf passt dann zu keiner Summe mehr
+    rechnung = models.ForeignKey(Lieferantenrechnung, on_delete=models.CASCADE, related_name="zahlungslauf_posten")
+    betrag = models.DecimalField(**GELD)
+    teilbetrag = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = "Posten im Zahlungslauf"
+        verbose_name_plural = "Posten im Zahlungslauf"
+        ordering = ["id"]
 
 
 class RmaStatus(models.TextChoices):
