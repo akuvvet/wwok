@@ -212,6 +212,10 @@ class Bankumsatz(models.Model):
     pruefsumme = models.CharField(max_length=64, db_index=True)
     importiert_am = models.DateTimeField(default=timezone.now)
     importiert_von = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    ohne_automatik = models.BooleanField(
+        "nicht automatisch buchen", default=False,
+        help_text="Von Hand ignoriert oder eine Lieferantenzahlung darauf wurde storniert: der Bankabgleich bucht diese "
+                  "Abbuchung nicht mehr von selbst und öffnet sie nicht wieder.")
 
     class Meta:
         verbose_name = "Bankumsatz"

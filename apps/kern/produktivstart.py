@@ -46,7 +46,7 @@ LOESCHEN = {
     "finanzen.Kassenbuch", "finanzen.Lastschrift",
     "werkstatt.Reparatur", "werkstatt.ReparaturPosition",
     "einkauf.Bestellung", "einkauf.BestellPosition", "einkauf.Wareneingang", "einkauf.WareneingangPosition",
-    "einkauf.Lieferantenrechnung", "einkauf.Lieferantenteilzahlung", "einkauf.Rma", "einkauf.Preislistenimport",
+    "einkauf.Lieferantenrechnung", "einkauf.Lieferantenteilzahlung", "einkauf.Zahlungslauf", "einkauf.ZahlungslaufPosten", "einkauf.Rma", "einkauf.Preislistenimport",
     "einkauf.Preispruefung", "einkauf.Ruecksendung", "einkauf.RuecksendungPosition", "einkauf.Lieferantengutschrift",
     "einkauf.LieferantengutschriftVerrechnung", "einkauf.LieferantengutschriftZahlung",
     "esd.ESDKey", "esd.ESDVergabe",
