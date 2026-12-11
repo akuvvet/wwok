@@ -15,7 +15,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.stammdaten.models import Artikel, ArtikelLieferant, Preislistenartikel
+from apps.stammdaten.models import Artikel, ArtikelLieferant, GruppenKomponente, Preislistenartikel
 
 from .services import gleicher_artikel
 from .models import BestellPosition, BestellStatus, Dateityp, Preislistenimport, Preislistenprofil, Preispruefung, Quelle
@@ -365,6 +365,9 @@ def entfernen(lieferant, bestellnummern: list, ids: list) -> int:
         gebraucht.update(Position.objects.filter(
             preisliste_artikel_id__in=block, artikel__isnull=True, beleg__art=Belegart.AUFTRAG,
         ).values_list("preisliste_artikel_id", flat=True))
+        # Komplettsysteme: die Komponente bleibt mit Bestand 0 stehen; das Zusammenstellen ersetzt sie bzw. nimmt ein System
+        # mit festem Platz offline (sonst würde ein festes Gehäuse still getauscht). Sie fällt weg, sobald kein System sie mehr nutzt.
+        gebraucht.update(GruppenKomponente.objects.filter(preislistenartikel_id__in=block).values_list("preislistenartikel_id", flat=True))
     if gebraucht:  # bleiben nur für die Bestellung stehen: ohne Bestand, damit sie nirgends mehr als lieferbar gelten (Katalog im Shop)
         Preislistenartikel.objects.filter(pk__in=gebraucht).exclude(bestand=0).update(bestand=0)
         paare = [(bn, pk) for bn, pk in zip(bestellnummern, ids) if pk not in gebraucht]
@@ -603,6 +606,8 @@ def _importieren(profil, zeilen: list, dateiname: str, benutzer, inhalt: bytes =
             for aid, bn, alt_ek, neu_ek in pruefungen], batch_size=500)
     Preislistenprofil.objects.filter(pk=profil.pk).update(letzter_lauf=jetzt)
     profil.letzter_lauf = jetzt
+    from apps.stammdaten.systeme import alle_zusammenstellen
+    alle_zusammenstellen()  # Komplettsysteme: Bestand und Preise haben sich geändert, ausgefallene Komponenten ersetzen
     return protokoll
 
 

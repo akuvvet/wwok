@@ -15,6 +15,10 @@ class Command(BaseCommand):
         parser.add_argument("--alle", action="store_true", help="beim Bestandsabgleich alle Artikel senden, nicht nur Änderungen")
 
     def handle(self, nur_bestellungen=False, nur_bestand=False, alle=False, **opts):
+        if not nur_bestellungen:  # Komplettsysteme vor dem Bestandsabgleich prüfen: ausgefallene Komponenten ersetzen
+            from apps.stammdaten.systeme import alle_zusammenstellen
+            for v, e in alle_zusammenstellen():
+                self.stdout.write(f"System {v.name}: {e['meldung']}")
         for shop in Shop.objects.filter(aktiv=True):
             try:
                 if not nur_bestand:

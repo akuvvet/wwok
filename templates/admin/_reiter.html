@@ -94,7 +94,7 @@ seinen Reiter. Startseite: Während der Menüsuche zeigen sich die Treffer aller
       return !el.parentElement.closest('.inline-group, fieldset.module');
     }).map(function (a) {
       var titel = a.querySelector('h2.fieldset-heading, h2.inline-heading'), name, zeile = null;
-      if (titel && !titel.closest('.inline-related')) {
+      if (titel && (!titel.closest('.inline-related') || titel.closest('.inline-related.tabular'))) {  // Tabellen-Unterlisten tragen ihren Titel im Kopf
         name = titel.textContent.replace(/\s+/g, ' ').trim();
         zeile = titel.closest('summary') || titel;  // einklappbare Abschnitte: aufklappen, Klappzeile ausblenden
         var klappe = zeile.closest('details');

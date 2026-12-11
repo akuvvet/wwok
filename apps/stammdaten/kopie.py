@@ -116,7 +116,7 @@ def komponenten_werte(quelle: Artikel) -> list:
     """Komponenten einer Gruppe als (Artikel, Menge); bei anderen Typen leer."""
     if quelle.typ != Artikeltyp.G:
         return []
-    return [(k.komponente, k.menge) for k in quelle.komponenten.select_related("komponente")]
+    return [(k.komponente, k.menge) for k in quelle.komponenten.filter(komponente__isnull=False).select_related("komponente")]
 
 
 def bild_duplizieren(bild: ArtikelBild, ziel: Artikel, position: int, alt_text: str | None = None) -> ArtikelBild | None:

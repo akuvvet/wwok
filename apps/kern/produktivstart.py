@@ -38,6 +38,7 @@ LOESCHEN = {
     "stammdaten.Kunde", "stammdaten.KundeMandant", "stammdaten.Kundenanschrift", "stammdaten.Artikel", "stammdaten.ArtikelMandant",
     "stammdaten.ArtikelBild", "stammdaten.ArtikelLieferant", "stammdaten.GruppenKomponente", "stammdaten.Kundenpreis",
     "stammdaten.Preislistenartikel", "stammdaten.UstIdPruefung", "stammdaten.RadarGesehen",
+    "stammdaten.Systemvorlage", "stammdaten.Systemplatz", "stammdaten.Systemwechsel",
     "verkauf.Nummernkreis", "verkauf.Beleg", "verkauf.BelegUmwandlung", "verkauf.BelegVorgang", "verkauf.BelegUebernahme",
     "verkauf.MailVersand", "verkauf.Position", "verkauf.BelegArbeitsstand", "verkauf.Abo", "verkauf.AboPosition", "verkauf.Versand",
     "verkauf.Wiedervorlage", "verkauf.ERechnungArchiv", "verkauf.ERechnungArchivAlt",

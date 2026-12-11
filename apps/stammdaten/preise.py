@@ -119,12 +119,19 @@ def komponenten_zeile(artikel, menge) -> dict:
 def gruppen_kalkulation(gruppe) -> dict:
     """Komponenten einer Gruppe mit EK, VK und Marge sowie Summen und Marge des Gruppenpreises."""
     zeilen, ek_summe, vk_summe, vollstaendig = [], Decimal("0"), Decimal("0"), True
-    for k in gruppe.komponenten.select_related("komponente"):
-        z = komponenten_zeile(k.komponente, k.menge)
-        ek = Decimal(z["ek"]) if z["ek"] else None
-        vk = Decimal(z["vk"]) if z["vk"] else None
-        z.update(ek=ek, vk=vk, menge=k.menge, marge=marge(ek, vk), artikel=k.komponente)
-        if vk is None or (ek is None and k.komponente.typ != "L"):  # Leistungen ohne Kosten sind keine Lücke
+    for k in gruppe.komponenten.select_related("komponente", "preislistenartikel__lieferant"):
+        if k.preislistenartikel_id:  # Komplettsystem: Preislistenartikel mit EK des Lieferanten und VK nach globalem Aufschlag
+            p = k.preislistenartikel
+            ek, vk = p.ek, preislistenpreis(p)
+            z = {"pk": None, "nummer": p.nummer, "bezeichnung": p.bezeichnung, "typ": "P", "lieferant": p.lieferant.kurz,
+                 "bestand": p.bestand, "platz": k.platz.get_art_display() if k.platz_id else ""}
+            z.update(ek=ek, vk=vk, menge=k.menge, marge=marge(ek, vk), artikel=None)
+        else:
+            z = komponenten_zeile(k.komponente, k.menge)
+            ek = Decimal(z["ek"]) if z["ek"] else None
+            vk = Decimal(z["vk"]) if z["vk"] else None
+            z.update(ek=ek, vk=vk, menge=k.menge, marge=marge(ek, vk), artikel=k.komponente)
+        if vk is None or (ek is None and z["typ"] != "L"):  # Leistungen ohne Kosten sind keine Lücke
             vollstaendig = False
         ek_summe += (ek or Decimal("0")) * k.menge
         vk_summe += (vk or Decimal("0")) * k.menge
