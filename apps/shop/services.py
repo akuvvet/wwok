@@ -239,6 +239,33 @@ def status_nachziehen(sb, b: dict):
     return sb
 
 
+def _in_bearbeitung_melden(shop, client, ergebnis):
+    """Importierte Bestellungen im Shop von „Offen“ auf „In Bearbeitung“ setzen (Wunsch des Nutzers 11.12.2026), damit im Shop
+    sichtbar ist, dass wwok sie übernommen hat. Jede Bestellung einmal; schlägt der Aufruf fehl, folgt der nächste Versuch beim
+    nächsten Abruf. Steht sie im Shop schon anders (in Bearbeitung, abgeschlossen, storniert), bleibt sie unverändert."""
+    ids = list(ShopBestellung.objects.filter(
+        shop=shop, status_gemeldet=False, importiert_am__gte=timezone.now() - timedelta(days=NACHZIEHEN_TAGE))
+        .values_list("shop_id_extern", flat=True)[:100])
+    if not ids:
+        return
+    try:
+        daten = client.bestellungen(ids=ids).get("data") or []
+    except Exception as fehler:  # darf den Import nicht scheitern lassen
+        ergebnis["statusfehler"] = str(fehler)
+        return
+    fehler = []
+    for b in daten:
+        try:
+            if g(b, "stateMachineState", "technicalName") == "open":
+                client.bestellstatus_setzen(b["id"], "process")
+                ergebnis["in_bearbeitung"] = ergebnis.get("in_bearbeitung", 0) + 1
+            ShopBestellung.objects.filter(shop=shop, shop_id_extern=b["id"]).update(status_gemeldet=True)
+        except Exception as f:
+            fehler.append(f"{b.get('orderNumber', '?')}: {f}")
+    if fehler:
+        ergebnis["statusfehler"] = "; ".join(t for t in (ergebnis.get("statusfehler"), "In Bearbeitung setzen: " + "; ".join(fehler)) if t)
+
+
 NACHZIEHEN_TAGE = 60  # so lange wird der Status noch nicht bezahlter, nicht stornierter Shop-Bestellungen nachgefragt
 
 
@@ -280,12 +307,14 @@ def bestellungen_abrufen(shop, client=None) -> dict:
             break
         seite += 1
     _offene_nachziehen(shop, client, ergebnis)
+    _in_bearbeitung_melden(shop, client, ergebnis)
     if not ergebnis["fehler"]:  # bei Fehlern bleibt der Zeitpunkt stehen, damit die Bestellung erneut versucht wird
         shop.letzter_bestellimport = start
         shop.save(update_fields=["letzter_bestellimport"])
     SyncProtokoll.objects.create(
         shop=shop, art="bestellungen", erfolgreich=not ergebnis["fehler"],
         meldung=f"{ergebnis['neu']} neu, {ergebnis['bekannt']} bereits bekannt"
+        + (f", im Shop auf „In Bearbeitung“ gesetzt: {ergebnis['in_bearbeitung']}" if ergebnis.get("in_bearbeitung") else "")
         + (f", Statusabfrage fehlgeschlagen: {ergebnis['statusfehler']}"[:150] if ergebnis.get("statusfehler") else "") + (f", Fehler: {'; '.join(ergebnis['fehler'])}"[:350] if ergebnis["fehler"] else ""))
     return ergebnis
 

@@ -83,6 +83,10 @@ class ShopwareClient:
                 "deliveries": {"associations": {"shippingOrderAddress": adresse, "shippingMethod": {}}},
                 "transactions": {"associations": {"paymentMethod": {}, "stateMachineState": {}}}}})
 
+    def bestellstatus_setzen(self, bestell_id: str, aktion: str):
+        """Statuswechsel der Bestellung im Shop, z. B. aktion „process“: Offen → In Bearbeitung."""
+        self.api("POST", f"/api/_action/order/{bestell_id}/state/{aktion}", {})
+
     def produkt_ids(self, nummern: list) -> dict:
         """productNumber → Produkt-ID im Shop."""
         ergebnis = {}

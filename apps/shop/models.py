@@ -79,6 +79,9 @@ class ShopBestellung(models.Model):
     im_shop_storniert_am = models.DateTimeField(
         "im Shop storniert am", null=True, blank=True,
         help_text="Nur ein Hinweis: In wwok wird nichts automatisch storniert.")
+    status_gemeldet = models.BooleanField(
+        "Status im Shop gesetzt", default=False,
+        help_text="Nach dem Import setzt wwok die Bestellung im Shop von „Offen“ auf „In Bearbeitung“ (einmal).")
 
     class Meta:
         verbose_name = "Shop-Bestellung"
