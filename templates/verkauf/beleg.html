@@ -209,6 +209,7 @@
             background:var(--karte); border:1px solid var(--rand); border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.18); }
           #trefferliste table { width:100%; border-collapse:collapse; }
           #trefferliste th { position:sticky; top:0; z-index:1; background:var(--karte); box-shadow:0 1px 0 var(--rand); white-space:nowrap; }
+          #trefferliste th.sortierbar { cursor:pointer; user-select:none; } #trefferliste th.sortierbar:hover { color:var(--akzent); }
           #trefferliste th, #trefferliste td { padding:5px 10px; border-bottom:1px solid var(--rand); vertical-align:top; }
           #trefferliste td.nr { white-space:nowrap; }
           #trefferliste td.zahl { white-space:nowrap; }
@@ -575,6 +576,26 @@
     var preis = document.getElementById('preis'), info = document.getElementById('letzterpreis');
     var typ = document.querySelector('select[name=typ]');
     var liste = [], aktiv = -1, timer, anfrage = 0, aktuellerEk = null;
+    // Trefferliste sortieren (Wunsch des Nutzers 10.12.2026): Klick auf den Spaltenkopf, erneut = umgekehrt; gilt weiter für neue Suchen
+    var sortierung = {spalte: null, ab: false};
+    var SORTWERT = {
+      nummer: function (t) { return t.nummer || ''; }, bezeichnung: function (t) { return t.bezeichnung || ''; },
+      lager: function (t) {
+        var w = t.lieferant ? t.lieferant_bestand : (t.verfuegbar !== null && t.verfuegbar !== undefined ? t.verfuegbar : t.bestand);
+        return w === null || w === undefined || w === '' ? null : parseFloat(w);
+      },
+      vk: function (t) { return t.preis ? zahl(t.preis) : null; }
+    };
+    function sortieren() {
+      if (!sortierung.spalte || liste.length < 2) return;
+      var wert = SORTWERT[sortierung.spalte], gewaehlt = liste[aktiv], richtung = sortierung.ab ? -1 : 1;
+      liste.sort(function (a, b) {
+        var x = wert(a), y = wert(b);
+        if (x === null || y === null) return x === y ? 0 : (x === null ? 1 : -1);  // ohne Wert immer unten
+        return richtung * (typeof x === 'number' ? x - y : x.localeCompare(y, 'de', {numeric: true, sensitivity: 'base'}));
+      });
+      aktiv = gewaehlt ? liste.indexOf(gewaehlt) : (liste.length ? 0 : -1);
+    }
     function zahl(t) { var z = window.wwokZahl(t); return isNaN(z) ? 0 : z; }  // gemeinsame Zahlenlogik (1.234,56 richtig)
     function ekErfassung() {  // EK + Marge des Artikels in der Erfassungszeile, laufend mit Menge, Preis und Rabatt
       if (aktuellerEk === null || !window.ekZeigen) return;
@@ -586,8 +607,16 @@
       box.innerHTML = '';
       if (liste.length) {
         var tabelle = document.createElement('table'), kopf = tabelle.createTHead().insertRow(), rumpf = tabelle.createTBody();
-        [['Nummer', ''], ['Bezeichnung', ''], ['Lager', 'zahl'], [box.dataset.vk + ' netto', 'zahl']].forEach(function (s) {
-          var th = document.createElement('th'); th.textContent = s[0]; th.className = s[1]; kopf.appendChild(th);
+        [['Nummer', '', 'nummer'], ['Bezeichnung', '', 'bezeichnung'], ['Lager', 'zahl', 'lager'], [box.dataset.vk + ' netto', 'zahl', 'vk']].forEach(function (s) {
+          var th = document.createElement('th'), an = sortierung.spalte === s[2];
+          th.textContent = s[0] + (an ? (sortierung.ab ? ' ▼' : ' ▲') : ''); th.className = s[1] + ' sortierbar';
+          th.dataset.sort = s[2]; th.title = 'Klicken zum Sortieren'; th.setAttribute('aria-sort', an ? (sortierung.ab ? 'descending' : 'ascending') : 'none');
+          th.addEventListener('mousedown', function (e) {  // mousedown + preventDefault: das Suchfeld behält den Fokus, die Liste bleibt offen
+            e.preventDefault();
+            sortierung = {spalte: s[2], ab: sortierung.spalte === s[2] ? !sortierung.ab : false};
+            sortieren(); zeige();
+          });
+          kopf.appendChild(th);
         });
         liste.forEach(function (t, i) {
           var tr = rumpf.insertRow(), fremd = !!t.lieferant, lager = lagerText(t);
@@ -652,6 +681,7 @@
           if (nr !== anfrage) return;
           liste = d.treffer; aktiv = liste.length ? 0 : -1;
           liste.forEach(function (t, i) { if (t.nummer.toLowerCase() === q.toLowerCase()) aktiv = i; });  // genaue Artikelnummer zuerst
+          sortieren();
           zeige();
         });
     }

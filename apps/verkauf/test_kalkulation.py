@@ -41,6 +41,18 @@ class KalkulationTest(TestCase):
         self.assertTrue(k["luecke"])
         self.assertEqual((k["zeilen"][1]["ek_stueck"], k["zeilen"][1]["ek"]), (None, Decimal("0.00")))
 
+    def test_trefferliste_sortierbar(self):
+        """Artikelsuche im Beleg: Spalten Nummer, Bezeichnung, Lager und VK per Klick sortierbar (Wunsch des Nutzers 10.12.2026)."""
+        self.client.force_login(get_user_model().objects.create_user("t", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = self.m.pk
+        s.save()
+        r = self.client.get(reverse("verkauf:beleg", args=[self.b.pk]))
+        for spalte in ("'nummer'", "'bezeichnung'", "'lager'", "'vk'"):
+            self.assertContains(r, spalte)
+        self.assertContains(r, "function sortieren()")
+        self.assertContains(r, "th.sortierbar")
+
     def test_tab_im_beleg_nur_bei_belegarten_mit_ek(self):
         self.client.force_login(get_user_model().objects.create_user("t", password="x" * 14))
         s = self.client.session
