@@ -9,6 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.verkauf.models import Beleg, Belegart
 
@@ -440,7 +441,8 @@ def umziehen(von, nach, ab=None, ausfuehren=False) -> dict:
     ibans = eigene_ibans(nach) - eigene_ibans(von)
     kandidaten = Bankumsatz.objects.filter(mandant=von).exclude(iban="").order_by("id")
     if ab:
-        kandidaten = kandidaten.filter(importiert_am__date__gte=ab)
+        # ohne __date: das braucht auf MariaDB die Zeitzonentabellen (CONVERT_TZ) und fand auf dem Server nichts (11.12.2026)
+        kandidaten = kandidaten.filter(importiert_am__gte=timezone.make_aware(datetime.combine(ab, datetime.min.time())))
     ergebnis = {"gefunden": 0, "bleiben": 0, "umgezogen": 0, "schon_da": 0, "automatisch": 0}
     gleiche, neu = {}, []
     for u in kandidaten:
