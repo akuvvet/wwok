@@ -237,7 +237,10 @@ class BankUploadTest(TestCase):
         self.konten()
         self.senden(self.zone_datei("5,00;07.12.2026;Kunde C;schon bei ZONE"), "ZONE", ZONE)
         aus = StringIO()
-        call_command("bankumsatz_umziehen", von="OKAY", nach="ZONE", stdout=aus)  # nur zählen
+        call_command("bankumsatz_umziehen", von="OKAY", nach="ZONE", ab=date(2099, 1, 1), stdout=aus)
+        self.assertIn("0 Umsätze", aus.getvalue())  # --ab: nur ab diesem Tag eingelesene
+        aus = StringIO()
+        call_command("bankumsatz_umziehen", von="OKAY", nach="ZONE", ab=date(2020, 1, 1), stdout=aus)  # nur zählen
         self.assertIn("5 Umsätze", aus.getvalue())
         self.assertEqual(Bankumsatz.objects.filter(mandant=self.okay).count(), 6)
         call_command("bankumsatz_umziehen", von="OKAY", nach="ZONE", ausfuehren=True, stdout=aus)
