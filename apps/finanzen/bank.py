@@ -33,8 +33,26 @@ SPALTEN = {
 }
 
 
+# Spalten mit der IBAN der Gegenseite; daneben ist eine Spalte „IBAN“ das eigene Konto (ebenso im StarMoney-Export, der die
+# Gegenseite „Begünstigter/Absender“ nennt)
+GEGEN_IBAN = ("iban zahlungsbeteiligter", "begünstigter/absender - iban", "iban auftraggeber")
+
+
 class ImportFehler(Exception):
     pass
+
+
+class FremdesKonto(ImportFehler):
+    """Die Datei gehört zu einem Bankkonto, das beim Mandanten nicht eingetragen ist (z. B. Auszug der anderen Firma)."""
+
+
+def _iban(text) -> str:
+    return (text or "").replace(" ", "").upper()
+
+
+def eigene_ibans(mandant) -> set:
+    """Die IBAN am Mandanten und alle Konten unter Verwaltung → Mandanten → Konten (mehrere Bankkonten je Firma)."""
+    return {_iban(i) for i in (mandant.iban, *mandant.zahlungskonten.values_list("iban", flat=True))} - {""}
 
 
 def zahl(text) -> Decimal:
@@ -86,6 +104,8 @@ def lese_csv(inhalt: bytes) -> list:
     # Verwendungszweck kann auf mehrere Spalten verteilt sein („Verwendungszweckzeile 1“, „Verwendungszweck 2“ …): alle
     # zusammenfügen; der Buchungstext („SEPA-CT HABEN EINZELBUCHUNG“) gilt nur, wenn es keinen Verwendungszweck gibt
     zweckspalten = [k for k, n in enumerate(kopf) if n.startswith("verwendungszweck")]
+    # Spalte mit dem eigenen Konto: „IBAN“ neben einer Spalte der Gegenseite
+    eigen = kopf.index("iban") if "iban" in kopf and any(n in GEGEN_IBAN or n.startswith("begünstigter/absender") for n in kopf) else None
     umsaetze = []
     for z in leser:
         if not z or len(z) <= max(v for v in i.values() if v is not None) or not z[i["betrag"]].strip():
@@ -94,6 +114,7 @@ def lese_csv(inhalt: bytes) -> list:
         zweck = " ".join(z[k].strip() for k in zweckspalten if k < len(z) and z[k].strip())
         umsaetze.append({"datum": tag(z[i["datum"]]), "betrag": zahl(z[i["betrag"]]), "name": wert("name"),
                          "iban": wert("iban").replace(" ", ""), "zweck": zweck or wert("zweck"),
+                         "konto": z[eigen].strip() if eigen is not None else "",
                          "zweck_bisher": wert("zweck")})  # so hat wwok bis 0.61.11 gelesen (Dublettenerkennung)
     return umsaetze
 
@@ -114,7 +135,11 @@ def lese_camt(inhalt: bytes) -> list:
         return el.text.strip() if el is not None and el.text else ""
 
     umsaetze = []
-    for ntry in wurzel.iter(("{%s}Ntry" % ns["c"]) if ns else "Ntry"):
+    marke = (lambda n: "{%s}%s" % (ns["c"], n)) if ns else (lambda n: n)
+    # eigenes Konto je Auszug (Stmt in camt.053, Rpt in camt.052)
+    konto = {id(n): text(auszug, "Acct/Id/IBAN") for art in ("Stmt", "Rpt") for auszug in wurzel.iter(marke(art))
+             for n in auszug.iter(marke("Ntry"))}
+    for ntry in wurzel.iter(marke("Ntry")):
         betrag = zahl(text(ntry, "Amt"))
         if text(ntry, "CdtDbtInd") == "DBIT":
             betrag = -betrag
@@ -129,7 +154,7 @@ def lese_camt(inhalt: bytes) -> list:
         umsaetze.append({"datum": tag(text(ntry, "BookgDt/Dt") or text(ntry, "ValDt/Dt")), "betrag": betrag,
                          "name": text(details, f"RltdPties/{gegen}/Nm") if details is not None else "",
                          "iban": text(details, f"RltdPties/{gegen_konto}/Id/IBAN") if details is not None else "",
-                         "zweck": zweck or text(ntry, "AddtlNtryInf"),
+                         "zweck": zweck or text(ntry, "AddtlNtryInf"), "konto": konto.get(id(ntry), ""),
                          "referenz": " ".join(dict.fromkeys(e.text.strip() for e in ntry.iter() if e.text and e.text.strip()
                                                             and e.tag.rsplit("}", 1)[-1] in ("PmtInfId", "EndToEndId")))})
     return umsaetze
@@ -210,10 +235,15 @@ def importiere(mandant, dateiname: str, inhalt: bytes, benutzer=None, ab=None) -
         umsaetze = lese_camt(inhalt) if dateiname.lower().endswith(".xml") else lese_csv(inhalt)
     except (ValueError, LookupError, csv.Error) as fehler:  # z. B. fremde Zeichenkodierung im XML, überlanges CSV-Feld
         raise ImportFehler(f"Datei nicht lesbar: {fehler}")
-    # eigene Konten: die IBAN am Mandanten und alle Konten unter Verwaltung → Mandanten → Konten (mehrere Bankkonten je Firma)
-    eigene = {(i or "").replace(" ", "").upper() for i in (mandant.iban, *mandant.zahlungskonten.values_list("iban", flat=True))} - {""}
+    eigene = eigene_ibans(mandant)
+    # Nennt die Datei ihr Konto, muss es beim Mandanten eingetragen sein: sonst landet der Auszug der einen Firma bei der
+    # anderen (11.12.2026: ZONE-Auszüge bei OKAY eingelesen). Nichts wird übernommen.
+    fremd = sorted({_iban(u.get("konto")) for u in umsaetze} - {""} - eigene)
+    if fremd:
+        raise FremdesKonto(f"Das Bankkonto der Datei (IBAN endet auf {fremd[0][-4:]}) ist bei {mandant.kurzname} nicht eingetragen. "
+                           "Auszug einer anderen Firma? Sonst das Konto mit IBAN unter Verwaltung → Mandanten → Konten eintragen.")
     for u in umsaetze:
-        if u["iban"].replace(" ", "").upper() in eigene:
+        if _iban(u["iban"]) in eigene:
             u["iban"] = ""  # Spalte mit dem eigenen Konto (StarMoney): nicht als IBAN des Zahlers speichern
     ergebnis = {"gelesen": len(umsaetze), "neu": 0, "doppelt": 0, "automatisch": 0}
     if ab is not None:
@@ -391,3 +421,53 @@ def vorschlaege_nachbuchen(mandant, benutzer=None) -> int:
             anzahl += 1
     from . import bank_lieferanten
     return anzahl + bank_lieferanten.nachbuchen(mandant, benutzer, auch_offene=True)
+
+
+def _gebunden(umsatz) -> bool:
+    """Zugeordnet oder irgendwo verwendet (Zahlung, Lieferantenrechnung, SEPA-Export …): bleibt, wo er ist."""
+    if umsatz.status == Bankumsatz.ZUGEORDNET or umsatz.zahlung_id:
+        return True
+    return any(getattr(umsatz, r.get_accessor_name()).exists() for r in Bankumsatz._meta.related_objects if r.one_to_many or r.many_to_many)
+
+
+@transaction.atomic
+def umziehen(von, nach, ab=None, ausfuehren=False) -> dict:
+    """Bankumsätze, die beim falschen Mandanten eingelesen wurden, zum richtigen umziehen (11.12.2026: Auszüge von ZONE bei
+    OKAY). Erkannt werden sie an der gespeicherten IBAN: sie ist ein eigenes Konto von „nach“ und keines von „von“ (die
+    Spalte mit dem eigenen Konto wurde als IBAN der Gegenseite gespeichert). ab: nur ab diesem Tag eingelesene.
+    Zugeordnete und verwendete Umsätze bleiben; was es beim Ziel schon gibt, wird beim falschen Mandanten entfernt.
+    Ohne ausfuehren wird nur gezählt."""
+    ibans = eigene_ibans(nach) - eigene_ibans(von)
+    kandidaten = Bankumsatz.objects.filter(mandant=von).exclude(iban="").order_by("id")
+    if ab:
+        kandidaten = kandidaten.filter(importiert_am__date__gte=ab)
+    ergebnis = {"gefunden": 0, "bleiben": 0, "umgezogen": 0, "schon_da": 0, "automatisch": 0}
+    gleiche, neu = {}, []
+    for u in kandidaten:
+        if _iban(u.iban) not in ibans:
+            continue
+        ergebnis["gefunden"] += 1
+        if _gebunden(u):
+            ergebnis["bleiben"] += 1
+            continue
+        summe = pruefsumme(nach, {"datum": u.buchungsdatum, "betrag": u.betrag, "iban": "", "zweck": u.zweck})
+        nr = gleiche[summe] = gleiche.get(summe, -1) + 1
+        if nr:
+            summe = hashlib.sha256(f"{summe}|{nr}".encode()).hexdigest()
+        if Bankumsatz.objects.filter(mandant=nach, pruefsumme=summe).exists():
+            ergebnis["schon_da"] += 1
+            if ausfuehren:
+                u.delete()
+            continue
+        ergebnis["umgezogen"] += 1
+        if ausfuehren:
+            u.mandant, u.iban, u.pruefsumme, u.status, u.vorschlag, u.ohne_automatik = nach, "", summe, Bankumsatz.OFFEN, None, False
+            u.save()
+            neu.append(u)
+    if neu:
+        from . import bank_lieferanten
+        abgleich = bank_lieferanten.Abgleich(nach)
+        for u in sorted(neu, key=lambda u: u.betrag < 0):
+            if zuordnen_automatisch(u, None, abgleich):
+                ergebnis["automatisch"] += 1
+    return ergebnis

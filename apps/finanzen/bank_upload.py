@@ -4,7 +4,8 @@ Ohne Anmeldung, dafür mit eigenem Schlüssel je Mandant aus der .env (BANK_UPLO
 der .env ist die Schnittstelle für diesen Mandanten aus. Die Datei kommt als Rohinhalt der Anfrage, eingelesen wird sie mit
 demselben Import wie beim Hochladen von Hand (Dubletten werden übersprungen). Übernommen werden nur Umsätze der letzten
 TAGE_ZURUECK Tage (Entscheidung des Nutzers 08.12.2026: StarMoney exportiert für ein neues Konto den ganzen Verlauf seit 2008);
-ältere zählt die Antwort als „zu_alt“. Der Upload von Hand übernimmt weiter alles.
+ältere zählt die Antwort als „zu_alt“. Der Upload von Hand übernimmt weiter alles. Nennt die Datei ihr Bankkonto und ist es
+beim Mandanten nicht eingetragen, wird sie mit 409 abgelehnt (auch von Hand: Fehlermeldung).
 """
 from datetime import timedelta
 import hmac
@@ -72,6 +73,10 @@ def upload(request, kurzname):
     name = "auszug.xml" if inhalt.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<") else "auszug.csv"
     try:
         ergebnis = bank.importiere(mandant, name, inhalt, ab=heute() - timedelta(days=TAGE_ZURUECK))
+    except bank.FremdesKonto as fehler:
+        # 409: die Datei ist in Ordnung, gehört aber nicht hierher – das PC-Skript lässt sie für den anderen Mandanten liegen
+        protokoll.warning("Bank-Upload %s abgelehnt: %s", mandant.kurzname, fehler)
+        return JsonResponse({"fehler": str(fehler)}, status=409)
     except bank.ImportFehler as fehler:
         protokoll.warning("Bank-Upload %s nicht lesbar: %s", mandant.kurzname, fehler)
         return JsonResponse({"fehler": str(fehler)}, status=422)
