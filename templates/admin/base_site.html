@@ -2,6 +2,7 @@
 {% comment %}Verwaltung: Kopf und Brotkrümel bleiben beim Scrollen stehen, rechts in den Brotkrümeln „Speichern“ für das Formular der Seite.{% endcomment %}
 {% block extrastyle %}{{ block.super }}
 {% include "_mandantfarbe.html" %}
+{% include "admin/_reiter.html" %}
 <style>
   /* Kopf, Brotkrümel und Titelleiste scrollen nicht mit; nur #content-main scrollt */
   html, body { height:100%; overflow:hidden; }
@@ -39,10 +40,16 @@
   #wwok-brotleiste .wwok-speichern, #wwok-brotleiste .wwok-leistenknopf { margin:0; padding:6px 16px; border:0; border-radius:4px; background:var(--button-bg); color:var(--button-fg); font-weight:600; font-size:13px; line-height:1.4; cursor:pointer; white-space:nowrap; }
   #wwok-brotleiste .wwok-speichern:hover, #wwok-brotleiste .wwok-speichern:focus,
   #wwok-brotleiste .wwok-leistenknopf:hover, #wwok-brotleiste .wwok-leistenknopf:focus { background:var(--button-hover-bg); }
-  #wwok-titelleiste { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin:-20px -40px 16px; padding:12px 40px; background:var(--body-bg); }
+  /* Titelleiste der Startseite: Überschrift links, Menüsuche in der Mitte über den Reitern (Wunsch des Nutzers 11.12.2026) */
+  #wwok-titelleiste { display:grid; grid-template-columns:1fr minmax(0,360px) 1fr; align-items:center; gap:16px; margin:-20px -40px 8px; padding:12px 40px; background:var(--body-bg); }
   #wwok-titelleiste h1 { margin:0; }
-  #wwok-menusuche { flex:0 1 320px; margin-left:auto;padding:6px 10px; border:1px solid var(--border-color); border-radius:4px; background:var(--body-bg); color:var(--body-fg); font-size:14px; }
-  @media (max-width:767px) { #wwok-titelleiste { margin:-20px -16px 12px; padding:10px 16px; } }
+  .wwok-suchfeld { position:relative; display:block; }
+  #wwok-menusuche { width:100%; box-sizing:border-box; padding:6px 32px 6px 10px; border:1px solid var(--border-color); border-radius:4px; background:var(--body-bg); color:var(--body-fg); font-size:14px; }
+  #wwok-menusuche::-webkit-search-cancel-button { display:none; }  /* eigenes × rechts im Feld, in jedem Browser gleich */
+  #wwok-menusuche-x { position:absolute; right:4px; top:50%; transform:translateY(-50%); width:24px; height:24px; padding:0; border:0; border-radius:50%;
+    background:transparent; color:var(--body-quiet-color); font-size:18px; line-height:1; cursor:pointer; }
+  #wwok-menusuche-x:hover, #wwok-menusuche-x:focus-visible { background:var(--darkened-bg); color:var(--body-fg); }
+  @media (max-width:767px) { #wwok-titelleiste { grid-template-columns:1fr; gap:8px; margin:-20px -16px 8px; padding:10px 16px; } }
   @media (max-width:767px) { #wwok-brotleiste .wwok-knoepfe { margin-right:16px; } }
   /* Blätterleiste wie in den übrigen Tabellen (templates/seiten.html) */
   .paginator.wwok-seiten { display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap; line-height:1.4; }
@@ -90,8 +97,16 @@
     // Menüsuche auf der Startseite: filtert die Einträge der Übersicht
     var suche = document.getElementById('wwok-menusuche');
     if (suche) {
+      // × im Suchfeld leert die Eingabe (auch Esc); nach einem Klick auf einen Reiter ist die Suche ebenfalls leer
+      var leeren = document.getElementById('wwok-menusuche-x');
+      function suchfeldLeeren(fokus) { suche.value = ''; suche.dispatchEvent(new Event('input')); if (fokus) suche.focus(); }
+      if (leeren) leeren.addEventListener('click', function () { suchfeldLeeren(true); });
+      suche.addEventListener('keydown', function (e) { if (e.key === 'Escape' && suche.value) { e.preventDefault(); suchfeldLeeren(true); } });
+      if (window.wwokBereichsreiter) window.wwokBereichsreiter.leiste.addEventListener('wwok-reiter-gewaehlt', function () { if (suche.value) suchfeldLeeren(false); });
       suche.addEventListener('input', function () {
         var q = suche.value.trim().toLowerCase();
+        if (leeren) leeren.hidden = !suche.value;
+        if (window.wwokBereichsreiter) window.wwokBereichsreiter.suchmodus(!!q);  // Treffer aus allen Bereichen zeigen
         document.querySelectorAll('#content-main .module').forEach(function (modul) {
           var treffer = 0, modulName = (modul.querySelector('caption') || {textContent: ''}).textContent.toLowerCase();
           modul.querySelectorAll('tr[class^="model-"], tr[class*=" model-"]').forEach(function (z) {
@@ -212,4 +227,4 @@
 </script>
 {% endblock %}
 {% block nav-breadcrumbs %}<div id="wwok-brotleiste">{{ block.super }}</div>{% endblock %}
-{% block content_title %}{% if title %}{% if request.resolver_match.url_name == 'index' %}<div id="wwok-titelleiste"><h1>{{ title }}</h1><input type="search" id="wwok-menusuche" placeholder="Menüs suchen …" aria-label="Menüs suchen" autocomplete="off"></div>{% else %}<h1>{{ title }}</h1>{% endif %}{% endif %}{% endblock %}
+{% block content_title %}{% if title %}{% if request.resolver_match.url_name == 'index' %}<div id="wwok-titelleiste"><h1>{{ title }}</h1><span class="wwok-suchfeld"><input type="search" id="wwok-menusuche" placeholder="Menüs suchen …" aria-label="Menüs suchen" autocomplete="off"><button type="button" id="wwok-menusuche-x" aria-label="Suche leeren" title="Suche leeren" hidden>×</button></span></div>{% else %}<h1>{{ title }}</h1>{% endif %}{% endif %}{% endblock %}

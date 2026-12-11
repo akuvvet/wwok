@@ -1,0 +1,120 @@
+{% comment %}Verwaltung: Jeder Abschnitt wird ein Reiter wie in den Belegen (Wunsch des Nutzers 11.12.2026) –
+auf der Startseite je Bereich (Einkauf, Stammdaten …), in Formularen je Feldgruppe bzw. Unterliste.
+Passen die Reiter nicht in eine Reihe, folgt die zweite direkt darunter. Ohne JavaScript bleibt alles untereinander sichtbar.
+Formulare: ein Reiter mit Fehler wird rot markiert und geöffnet; ein Pflichtfeld in einem verdeckten Reiter öffnet beim Speichern
+seinen Reiter. Startseite: Während der Menüsuche zeigen sich die Treffer aller Bereiche, nach dem Leeren wieder der gewählte Reiter.{% endcomment %}
+<style data-wwok-reiter>
+  .wwok-reiter { display:flex; flex-wrap:wrap; gap:3px; row-gap:0; align-items:flex-end; margin:0 0 14px; padding:6px 0 0;
+    border-bottom:1px solid var(--border-color); position:sticky; top:0; z-index:5; background:var(--body-bg); }
+  .wwok-reiter-knopf { margin:0 0 -1px; padding:8px 16px; font:inherit; font-size:14px; font-weight:600; line-height:1.3; cursor:pointer; white-space:nowrap;
+    color:var(--body-fg); border:1px solid var(--border-color); border-radius:10px 10px 0 0;
+    background:linear-gradient(var(--body-bg), var(--darkened-bg)); transition:background .12s; }
+  .wwok-reiter-knopf:hover { background:linear-gradient(var(--body-bg), color-mix(in srgb, var(--primary) 16%, var(--body-bg))); }
+  .wwok-reiter-knopf:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
+  .wwok-reiter-knopf[aria-selected="true"] { background:linear-gradient(color-mix(in srgb, var(--primary) 22%, var(--body-bg)), var(--body-bg));
+    border-color:color-mix(in srgb, var(--primary) 55%, var(--border-color)); border-bottom-color:var(--body-bg); box-shadow:inset 0 3px 0 var(--primary); }
+  .wwok-reiter-knopf.mit-fehler { color:var(--error-fg); }
+  .wwok-reiter-knopf.mit-fehler::after { content:" !"; font-weight:700; }
+  .wwok-reiter-aus { display:none !important; }
+  .wwok-reiter-titel { display:none !important; }  /* der Reiter trägt den Namen schon */
+  @media print { .wwok-reiter { display:none; } .wwok-reiter-aus { display:block !important; } .wwok-reiter-titel { display:block !important; } }
+</style>
+<script data-wwok-reiter>
+  document.addEventListener('DOMContentLoaded', function () {
+    // Baut die Reiterleiste vor dem ersten Abschnitt. eintraege: [{abschnitt, name, titel (wird ausgeblendet), fehler}]
+    function reiter(eintraege, schluessel) {
+      var leiste = document.createElement('div'), knoepfe = [], aktiv = 0, suche = false;
+      leiste.className = 'wwok-reiter';
+      leiste.setAttribute('role', 'tablist');
+      leiste.setAttribute('aria-label', 'Abschnitte');
+
+      function zeige(nr, merken) {
+        aktiv = nr;
+        eintraege.forEach(function (e, i) {
+          e.abschnitt.classList.toggle('wwok-reiter-aus', !suche && i !== nr);
+          if (e.titel) e.titel.classList.toggle('wwok-reiter-titel', !suche);
+          knoepfe[i].setAttribute('aria-selected', !suche && i === nr ? 'true' : 'false');
+          knoepfe[i].tabIndex = i === nr ? 0 : -1;
+        });
+        if (merken) { try { sessionStorage.setItem(schluessel, eintraege[nr].name); } catch (e) {} }
+      }
+
+      eintraege.forEach(function (e, i) {
+        var knopf = document.createElement('button');
+        knopf.type = 'button';
+        knopf.className = 'wwok-reiter-knopf' + (e.fehler ? ' mit-fehler' : '');
+        knopf.setAttribute('role', 'tab');
+        knopf.textContent = e.name;
+        if (!e.abschnitt.id) e.abschnitt.id = 'wwok-abschnitt-' + i;
+        knopf.setAttribute('aria-controls', e.abschnitt.id);
+        e.abschnitt.setAttribute('role', 'tabpanel');
+        knopf.addEventListener('click', function () { suche = false; zeige(i, true); leiste.dispatchEvent(new CustomEvent('wwok-reiter-gewaehlt')); });
+        knopf.addEventListener('keydown', function (ev) {  // Pfeiltasten wechseln den Reiter
+          var ziel = ev.key === 'ArrowRight' ? i + 1 : ev.key === 'ArrowLeft' ? i - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? eintraege.length - 1 : -1;
+          if (ziel < 0 || ziel >= eintraege.length || ziel === i) return;
+          ev.preventDefault(); knoepfe[ziel].click(); knoepfe[ziel].focus();
+        });
+        knoepfe.push(knopf);
+        leiste.appendChild(knopf);
+      });
+      eintraege[0].abschnitt.parentNode.insertBefore(leiste, eintraege[0].abschnitt);
+
+      // Start: Reiter mit Fehler, sonst der zuletzt gewählte, sonst der erste
+      var start = eintraege.findIndex(function (e) { return e.fehler; });
+      if (start < 0) {
+        var gemerkt = null;
+        try { gemerkt = sessionStorage.getItem(schluessel); } catch (e) {}
+        start = eintraege.findIndex(function (e) { return e.name === gemerkt; });
+      }
+      zeige(start < 0 ? 0 : start, false);
+      return {
+        leiste: leiste,
+        zeige: zeige,
+        // Suchmodus: alle Abschnitte samt Überschrift sichtbar (die Suche blendet selbst aus), kein Reiter gewählt
+        suchmodus: function (an) { if (an !== suche) { suche = an; zeige(aktiv, false); } },
+      };
+    }
+
+    // Startseite: ein Reiter je Bereich
+    if (document.getElementById('wwok-menusuche')) {
+      var bereiche = Array.prototype.map.call(document.querySelectorAll('#content-main > .module'), function (m) {
+        var kopf = m.querySelector('caption');
+        return {abschnitt: m, titel: kopf, name: kopf ? kopf.textContent.replace(/\s+/g, ' ').trim() : ''};
+      }).filter(function (e) { return e.name; });
+      if (bereiche.length > 1) window.wwokBereichsreiter = reiter(bereiche, 'wwok-reiter:start');
+      return;
+    }
+
+    // Formulare: ein Reiter je Feldgruppe bzw. Unterliste (deren innere Feldgruppen gehören zur Unterliste)
+    if (!document.body.classList.contains('change-form')) return;
+    var form = document.querySelector('#content-main form');
+    if (!form) return;
+    var ohneTitel = 0;
+    var gruppen = Array.prototype.filter.call(form.querySelectorAll('fieldset.module, .inline-group'), function (el) {
+      return !el.parentElement.closest('.inline-group, fieldset.module');
+    }).map(function (a) {
+      var titel = a.querySelector('h2.fieldset-heading, h2.inline-heading'), name, zeile = null;
+      if (titel && !titel.closest('.inline-related')) {
+        name = titel.textContent.replace(/\s+/g, ' ').trim();
+        zeile = titel.closest('summary') || titel;  // einklappbare Abschnitte: aufklappen, Klappzeile ausblenden
+        var klappe = zeile.closest('details');
+        if (klappe) klappe.open = true;
+      } else {
+        ohneTitel += 1;
+        name = ohneTitel === 1 ? 'Allgemein' : 'Allgemein ' + ohneTitel;
+      }
+      return {abschnitt: a, titel: zeile, name: name, fehler: !!a.querySelector('.errors, .errorlist')};
+    });
+    if (gruppen.length < 2) return;
+    var formreiter = reiter(gruppen, 'wwok-reiter:' + location.pathname.replace(/\/[^\/]+\/change\/$/, '/change/'));  // je Formularart gemerkt
+
+    // Pflichtfeld in einem verdeckten Reiter: Reiter öffnen, damit der Browser das Feld zeigen kann
+    form.addEventListener('invalid', function (e) {
+      var nr = gruppen.findIndex(function (g) { return g.abschnitt.contains(e.target); });
+      if (nr >= 0 && gruppen[nr].abschnitt.classList.contains('wwok-reiter-aus')) {
+        formreiter.zeige(nr, false);
+        setTimeout(function () { if (form.reportValidity) form.reportValidity(); }, 0);
+      }
+    }, true);
+  });
+</script>
