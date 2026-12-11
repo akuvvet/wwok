@@ -266,6 +266,54 @@ def _in_bearbeitung_melden(shop, client, ergebnis):
         ergebnis["statusfehler"] = "; ".join(t for t in (ergebnis.get("statusfehler"), "In Bearbeitung setzen: " + "; ".join(fehler)) if t)
 
 
+def berechnet(auftrag) -> bool:
+    """Ist die Shop-Bestellung in wwok vollständig berechnet? Nichts mehr offen und im Vorgang (auch über Lieferschein oder
+    Sammelrechnung) steht eine abgeschlossene Rechnung."""
+    if auftrag is None or auftrag.offene_mengen():
+        return False
+    ids, neu = {auftrag.pk}, {auftrag.pk}
+    while neu:
+        neu = (set(Beleg.objects.filter(vorgaenger_id__in=neu).values_list("pk", flat=True))
+               | set(Beleg.objects.filter(lieferscheine__in=neu).values_list("pk", flat=True))) - ids
+        ids |= neu
+    return Beleg.objects.filter(pk__in=ids, art=Belegart.RECHNUNG, abgeschlossen=True).exists()
+
+
+ABSCHLUSS_TAGE = 180  # so lange nach dem Import wird geprüft, ob die Bestellung in wwok berechnet wurde
+
+
+def _abschluss_melden(shop, client, ergebnis):
+    """Bestellungen, die in wwok zur Rechnung geworden sind, im Shop auf „Abgeschlossen“ setzen (Wunsch des Nutzers 11.12.2026).
+    Shopware erlaubt „Abgeschlossen“ nur aus „In Bearbeitung“: eine noch offene Bestellung wird erst in Bearbeitung gesetzt.
+    Schon abgeschlossene oder stornierte bleiben unverändert. Bei einem Fehler folgt der nächste Versuch beim nächsten Abruf."""
+    kandidaten = [sb for sb in ShopBestellung.objects.filter(shop=shop, abschluss_gemeldet=False, im_shop_storniert_am__isnull=True,
+                                                             beleg__isnull=False, importiert_am__gte=timezone.now() - timedelta(days=ABSCHLUSS_TAGE))
+                  .select_related("beleg").order_by("-importiert_am")[:300]
+                  if berechnet(sb.beleg)][:100]
+    if not kandidaten:
+        return
+    try:
+        daten = client.bestellungen(ids=[sb.shop_id_extern for sb in kandidaten]).get("data") or []
+    except Exception as fehler:
+        ergebnis["statusfehler"] = str(fehler)
+        return
+    fehler = []
+    for b in daten:
+        try:
+            zustand = g(b, "stateMachineState", "technicalName")
+            if zustand == "open":
+                client.bestellstatus_setzen(b["id"], "process")
+                zustand = "in_progress"
+            if zustand == "in_progress":
+                client.bestellstatus_setzen(b["id"], "complete")
+                ergebnis["abgeschlossen"] = ergebnis.get("abgeschlossen", 0) + 1
+            ShopBestellung.objects.filter(shop=shop, shop_id_extern=b["id"]).update(abschluss_gemeldet=True, status_gemeldet=True)
+        except Exception as f:
+            fehler.append(f"{b.get('orderNumber', '?')}: {f}")
+    if fehler:
+        ergebnis["statusfehler"] = "; ".join(t for t in (ergebnis.get("statusfehler"), "Abschließen: " + "; ".join(fehler)) if t)
+
+
 NACHZIEHEN_TAGE = 60  # so lange wird der Status noch nicht bezahlter, nicht stornierter Shop-Bestellungen nachgefragt
 
 
@@ -308,6 +356,7 @@ def bestellungen_abrufen(shop, client=None) -> dict:
         seite += 1
     _offene_nachziehen(shop, client, ergebnis)
     _in_bearbeitung_melden(shop, client, ergebnis)
+    _abschluss_melden(shop, client, ergebnis)
     if not ergebnis["fehler"]:  # bei Fehlern bleibt der Zeitpunkt stehen, damit die Bestellung erneut versucht wird
         shop.letzter_bestellimport = start
         shop.save(update_fields=["letzter_bestellimport"])
@@ -315,6 +364,7 @@ def bestellungen_abrufen(shop, client=None) -> dict:
         shop=shop, art="bestellungen", erfolgreich=not ergebnis["fehler"],
         meldung=f"{ergebnis['neu']} neu, {ergebnis['bekannt']} bereits bekannt"
         + (f", im Shop auf „In Bearbeitung“ gesetzt: {ergebnis['in_bearbeitung']}" if ergebnis.get("in_bearbeitung") else "")
+        + (f", im Shop auf „Abgeschlossen“ gesetzt: {ergebnis['abgeschlossen']}" if ergebnis.get("abgeschlossen") else "")
         + (f", Statusabfrage fehlgeschlagen: {ergebnis['statusfehler']}"[:150] if ergebnis.get("statusfehler") else "") + (f", Fehler: {'; '.join(ergebnis['fehler'])}"[:350] if ergebnis["fehler"] else ""))
     return ergebnis
 

@@ -82,6 +82,9 @@ class ShopBestellung(models.Model):
     status_gemeldet = models.BooleanField(
         "Status im Shop gesetzt", default=False,
         help_text="Nach dem Import setzt wwok die Bestellung im Shop von „Offen“ auf „In Bearbeitung“ (einmal).")
+    abschluss_gemeldet = models.BooleanField(
+        "Abschluss im Shop gesetzt", default=False,
+        help_text="Ist die Bestellung in wwok vollständig berechnet (Rechnung abgeschlossen), setzt wwok sie im Shop auf „Abgeschlossen“ (einmal).")
 
     class Meta:
         verbose_name = "Shop-Bestellung"
