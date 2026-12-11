@@ -122,6 +122,10 @@ foreach ($konto in @($konfig.konten)) {
                 # wwok kann die Datei nicht lesen: ein neuer Versuch hilft nicht
                 Write-Protokoll "$($konto.mandant): $($datei.Name) nicht lesbar (Status 422, Ordner 'fehler'). Spalten in der Banksoftware pruefen."
                 Move-Erledigt $datei "fehler"
+            } elseif ($status -eq 409) {
+                # Konto der Datei gehoert nicht zu diesem Mandanten: liegen lassen (gemeinsamer Ordner: die andere Firma nimmt sie)
+                $fehler--
+                Write-Protokoll "$($konto.mandant): $($datei.Name) gehoert zu einem Konto, das bei $($konto.mandant) nicht eingetragen ist. Die Datei bleibt liegen (falscher Ordner? Sonst Konto in wwok eintragen: Verwaltung, Mandanten, Konten)."
             } elseif ($status -eq 403) {
                 Write-Protokoll "$($konto.mandant): Zugriff verweigert. Schluessel und Mandant pruefen; die Dateien bleiben liegen."
                 break

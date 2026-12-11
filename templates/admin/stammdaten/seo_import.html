@@ -15,24 +15,22 @@
 {% if not plan %}
 <p>Übernimmt SEO-Texte in vorhandene Artikel, z. B. aus der Datei „SEO-Metadaten OKAY Computer …csv“. Die Datei kann unverändert hochgeladen werden.</p>
 <ul>
-  <li>Erkannte Spalten: <strong>Artikel</strong> (Nummer, Pflicht), <strong>Meta-Titel, Meta-Description, Meta-Keywords, Suchbegriffe, Kurzbeschreibung</strong>, wahlweise <strong>SEO-Produktname</strong> und <strong>Hinweis</strong>. Alle anderen Spalten (Kategorie, Herst.-Nr., SEO-URL …) werden nicht verwendet.</li>
+  <li>Erkannte Spalten: <strong>Artikel</strong> (Nummer, Pflicht), <strong>Meta-Titel, Meta-Description, Meta-Keywords, Suchbegriffe, Kurzbeschreibung</strong>, wahlweise <strong>Hinweis</strong>. Alle anderen Spalten (SEO-Produktname, Kategorie, Herst.-Nr., SEO-URL …) werden nicht verwendet; die Bezeichnung ändert der Import nie.</li>
   <li>Geändert werden nur diese Texte an vorhandenen Artikeln und Gruppenartikeln. Leere Zellen lassen den alten Wert stehen. Unbekannte Nummern und Leistungen werden gemeldet und übersprungen.</li>
   <li>Zuerst kommt eine Vorschau; gespeichert wird erst nach „Übernehmen“.</li>
 </ul>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
   <p><input type="file" name="datei" accept=".csv,.txt,.xlsx,.xls" required></p>
-  <p><label><input type="checkbox" name="bezeichnung" value="1"{% if bezeichnung %} checked{% endif %}> SEO-Produktname als neue <strong>Bezeichnung</strong> übernehmen (sonst bleibt die Bezeichnung, wie sie ist)</label></p>
   <input type="submit" value="Vorschau" class="default">
 </form>
 
 {% else %}
 <p class="seo-zahlen">Datei <strong>{{ dateiname }}</strong>: <strong>{{ plan.aenderungen|length }}</strong> Artikel werden geändert, {{ plan.unveraendert }} bleiben unverändert{% if plan.fehler %}, <strong>{{ plan.fehler|length }}</strong> Zeile(n) werden übersprungen{% endif %}.<br>
-  Übernommene Felder: {{ plan.felder|join:", " }}.{% if not bezeichnung and plan.bezeichnung_moeglich %} Die Bezeichnung bleibt unverändert.{% endif %}</p>
+  Übernommene Felder: {{ plan.felder|join:", " }}. Die Bezeichnung bleibt immer unverändert.</p>
 
 <form method="post">{% csrf_token %}
   <input type="hidden" name="daten" value="{{ daten }}">
   <input type="hidden" name="dateiname" value="{{ dateiname }}">
-  {% if bezeichnung %}<input type="hidden" name="bezeichnung" value="1">{% endif %}
   {% if plan.aenderungen %}<input type="submit" name="bestaetigen" value="{{ plan.aenderungen|length }} Artikel übernehmen" class="default">{% endif %}
   <a href="{% url 'admin:stammdaten_artikel_seo_import' %}" class="button">Andere Datei</a>
 </form>

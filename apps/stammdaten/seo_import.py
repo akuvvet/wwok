@@ -1,6 +1,7 @@
 """SEO-Import (Wunsch des Nutzers 10.12.2026): Datei „SEO-Metadaten …“ (CSV/Excel) unverändert einlesen, erst Vorschau, dann
 übernehmen. Geändert werden nur die SEO-Felder vorhandener Artikel (Typ A und G); unbekannte Nummern und Leistungen werden nur
-gemeldet. Auf Wunsch wird der „SEO-Produktname“ zur Bezeichnung. Leere Zellen lassen den vorhandenen Wert stehen."""
+gemeldet. Leere Zellen lassen den vorhandenen Wert stehen. Die Bezeichnung ändert der Import nie: Der Haken „SEO-Produktname
+als Bezeichnung“ ist entfernt (Entscheidung des Nutzers 11.12.2026); eine Spalte SEO-Produktname wird nicht verwendet."""
 from django.db import transaction
 
 from .leistung_import import ImportFehler, datei_lesen, kopfname, text
@@ -8,7 +9,6 @@ from .models import Artikel
 
 SPALTEN = {
     "nummer": ("artikel", "artikelnummer", "artikelnr", "nummer", "nr", "artnr"),
-    "bezeichnung": ("seoproduktname", "produktname"),
     "meta_titel": ("metatitel", "metatitle"),
     "meta_description": ("metadescription", "metabeschreibung"),
     "meta_keywords": ("metakeywords",),
@@ -17,9 +17,8 @@ SPALTEN = {
     "hinweis": ("hinweis",),
 }
 SEO_FELDER = ("meta_titel", "meta_description", "meta_keywords", "keywords", "kurzbeschreibung")
-NAMEN = {"bezeichnung": "Bezeichnung", "meta_titel": "Metatitel", "meta_description": "Meta-Description",
+NAMEN = {"meta_titel": "Metatitel", "meta_description": "Meta-Description",
          "meta_keywords": "Meta-Keywords", "keywords": "Suchbegriffe", "kurzbeschreibung": "Kurzbeschreibung"}
-MAX_BEZEICHNUNG = Artikel._meta.get_field("bezeichnung").max_length
 
 
 def spalten_finden(kopf) -> dict:
@@ -32,15 +31,14 @@ def spalten_finden(kopf) -> dict:
     return {f: i for f, i in spalten.items() if i is not None}
 
 
-def planen(dateiname: str, inhalt: bytes, bezeichnung: bool = False) -> dict:
-    """Liest die Datei und vergleicht mit den Artikeln, ohne etwas zu speichern. bezeichnung: SEO-Produktname übernehmen."""
+def planen(dateiname: str, inhalt: bytes) -> dict:
+    """Liest die Datei und vergleicht mit den Artikeln, ohne etwas zu speichern."""
     zeilen = datei_lesen(dateiname, inhalt)
     if not zeilen:
         raise ImportFehler("Die Datei ist leer.")
     spalten = spalten_finden(zeilen[0])
-    felder = [f for f in (("bezeichnung",) if bezeichnung else ()) + SEO_FELDER if f in spalten]
-    plan = {"aenderungen": [], "unveraendert": 0, "fehler": [], "hinweise": [], "felder": [NAMEN[f] for f in felder],
-            "bezeichnung_moeglich": "bezeichnung" in spalten}
+    felder = [f for f in SEO_FELDER if f in spalten]
+    plan = {"aenderungen": [], "unveraendert": 0, "fehler": [], "hinweise": [], "felder": [NAMEN[f] for f in felder]}
     gesehen = set()
     for nr, zeile in enumerate(zeilen[1:], start=2):
         if not any(text(w) for w in zeile):
@@ -70,8 +68,6 @@ def planen(dateiname: str, inhalt: bytes, bezeichnung: bool = False) -> dict:
         neu = {}
         for feld in felder:
             wert = zelle(feld)
-            if feld == "bezeichnung":
-                wert = " ".join(wert.split())[:MAX_BEZEICHNUNG]
             if wert and wert != getattr(artikel, feld):
                 neu[feld] = wert
         if neu:

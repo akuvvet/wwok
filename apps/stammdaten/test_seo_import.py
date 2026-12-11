@@ -40,7 +40,7 @@ class SeoImportTest(TestCase):
         self.assertIn("Leistung", plan["fehler"][0])
         self.assertIn("11111", plan["fehler"][1])
         self.assertEqual(plan["hinweise"], ["20950: EK liegt über VK – Preis prüfen"])
-        self.assertNotIn("bezeichnung", plan["aenderungen"][0]["neu"])  # ohne Haken bleibt die Bezeichnung
+        self.assertNotIn("bezeichnung", plan["aenderungen"][0]["neu"])  # die Bezeichnung bleibt immer
         self.a.refresh_from_db()
         self.assertEqual(self.a.meta_titel, "bisher")
 
@@ -54,10 +54,21 @@ class SeoImportTest(TestCase):
         self.assertIsNone(self.a.kategorie_id)  # Kategorie-Spalte wird nicht verwendet
         self.assertEqual(seo_import.planen("seo.csv", self.inhalt)["unveraendert"], 2)  # zweiter Lauf: nichts mehr zu tun
 
-    def test_bezeichnung_nur_auf_wunsch_und_leere_zellen_lassen_wert_stehen(self):
-        seo_import.ausfuehren(seo_import.planen("seo.csv", datei(zeile("20950", titel="")), bezeichnung=True))
+    def test_bezeichnung_nie_und_leere_zellen_lassen_wert_stehen(self):
+        # Haken „SEO-Produktname als Bezeichnung“ entfernt (Entscheidung des Nutzers 11.12.2026): die Bezeichnung bleibt immer
+        seo_import.ausfuehren(seo_import.planen("seo.csv", datei(zeile("20950", titel=""))))
         self.a.refresh_from_db()
-        self.assertEqual((self.a.bezeichnung, self.a.meta_titel), ("Neuer Name", "bisher"))
+        self.assertEqual((self.a.bezeichnung, self.a.meta_titel), ("Netzteil alt", "bisher"))
+
+    def test_seite_ohne_haken_bezeichnung(self):
+        self.client.force_login(get_user_model().objects.create_superuser("chef2", password="x" * 14))
+        url = reverse("admin:stammdaten_artikel_seo_import")
+        self.assertNotContains(self.client.get(url), 'name="bezeichnung"')
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.post(url, {"datei": SimpleUploadedFile("SEO.csv", self.inhalt), "bezeichnung": "1"})
+        self.client.post(url, {"bestaetigen": "1", "bezeichnung": "1", "daten": base64.b64encode(self.inhalt).decode(), "dateiname": "SEO.csv"})
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.bezeichnung, "Netzteil alt")  # auch ein mitgeschicktes Feld ändert nichts
 
     def test_ohne_nummernspalte_fehler(self):
         with self.assertRaises(seo_import.ImportFehler):

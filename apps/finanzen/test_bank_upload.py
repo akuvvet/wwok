@@ -163,6 +163,92 @@ class BankUploadTest(TestCase):
         Zahlungskonto.objects.create(mandant=self.zone, art="bank", bezeichnung="ZONE-Konto", iban="DE75512108001245126199")
         kopf = "IBAN;Betrag;Buchungstag;Begünstigter/Absender - Name;Verwendungszweckzeile 1\n"
         zeilen = ("DE89 3704 0044 0532 0130 00;10,00;07.12.2026;Kunde A;zweites eigenes Konto\n"
-                  "DE75512108001245126199;20,00;07.12.2026;Kunde B;Konto des anderen Mandanten\n")
-        self.senden((kopf + zeilen).encode("cp1252"))
-        self.assertEqual(dict(Bankumsatz.objects.values_list("name", "iban")), {"Kunde A": "", "Kunde B": "DE75512108001245126199"})
+                  "DE02120300000000202051;20,00;07.12.2026;Kunde B;erstes eigenes Konto\n")
+        self.assertEqual(self.senden((kopf + zeilen).encode("cp1252")).status_code, 200)
+        self.assertEqual(dict(Bankumsatz.objects.values_list("name", "iban")), {"Kunde A": "", "Kunde B": ""})
+
+    # ---- Konto der Datei muss zum Mandanten gehören (11.12.2026: ZONE-Auszüge landeten bei OKAY) ----
+    STARMONEY = "IBAN;Betrag;Buchungstag;Begünstigter/Absender - Name;Verwendungszweckzeile 1\n"
+
+    def konten(self):
+        from apps.kern.models import Zahlungskonto
+        Mandant.objects.filter(pk=self.okay.pk).update(iban="DE02120300000000202051")
+        Zahlungskonto.objects.create(mandant=self.zone, art="bank", bezeichnung="ZONE-Konto", iban="DE75 5121 0800 1245 1261 99")
+
+    def zone_datei(self, *zeilen):
+        zeilen = zeilen or ("-130,00;07.12.2026;Finanzamt;Rate", "296,31;07.12.2026;Kunde B;Danke")
+        return (self.STARMONEY + "".join(f"DE75512108001245126199;{z}\n" for z in zeilen)).encode("cp1252")
+
+    def test_auszug_der_anderen_firma_wird_abgelehnt_und_bleibt_fuer_sie_liegen(self):
+        self.konten()
+        antwort = self.senden(self.zone_datei())
+        self.assertEqual(antwort.status_code, 409)
+        self.assertIn("6199", antwort.json()["fehler"])
+        self.assertFalse(Bankumsatz.objects.exists())
+        self.assertEqual(self.senden(self.zone_datei(), "ZONE", ZONE).json()["neu"], 2)
+        self.assertEqual(set(Bankumsatz.objects.values_list("mandant__kurzname", "iban")), {("ZONE", "")})
+
+    def test_konto_das_nirgends_eingetragen_ist_wird_abgelehnt(self):
+        self.konten()
+        datei = (self.STARMONEY + "DE44500105175407324931;10,00;07.12.2026;Kunde;Danke\n").encode("cp1252")
+        self.assertEqual(self.senden(datei).status_code, 409)
+        self.assertFalse(Bankumsatz.objects.exists())
+
+    def test_datei_ohne_eigenes_konto_wird_wie_bisher_angenommen(self):
+        self.konten()  # Spalte IBAN ohne Spalte der Gegenseite: IBAN des Zahlers, auch wenn es ein Konto der anderen Firma ist
+        datei = (KOPF + "01.12.2026;ZONE Handel;DE75512108001245126199;Umbuchung;50,00\n").encode("cp1252")
+        self.assertEqual(self.senden(datei).status_code, 200)
+        self.assertEqual(Bankumsatz.objects.get().iban, "DE75512108001245126199")
+
+    def test_camt_mit_fremdem_konto_wird_abgelehnt(self):
+        self.konten()
+        fremd = CAMT.replace(b"<Stmt>", b"<Stmt><Acct><Id><IBAN>DE75512108001245126199</IBAN></Id></Acct>")
+        self.assertEqual(self.senden(fremd).status_code, 409)
+        self.assertEqual(self.senden(fremd, "ZONE", ZONE).status_code, 200)
+        eigen = CAMT.replace(b"<Stmt>", b"<Stmt><Acct><Id><IBAN>DE02120300000000202051</IBAN></Id></Acct>")
+        self.assertEqual(self.senden(eigen).status_code, 200)
+
+    def test_import_von_hand_meldet_fremdes_konto(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.konten()
+        chef = get_user_model().objects.create_superuser("chef", password="x")
+        self.client.force_login(chef)
+        sitzung = self.client.session
+        sitzung["mandant_id"] = self.okay.pk
+        sitzung.save()
+        antwort = self.client.post(reverse("finanzen:bank"), {"datei": SimpleUploadedFile("a.csv", self.zone_datei())}, follow=True)
+        self.assertContains(antwort, "nicht eingetragen")
+        self.assertFalse(Bankumsatz.objects.exists())
+
+    def test_falsch_eingelesene_umsaetze_ziehen_zum_richtigen_mandanten_um(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from . import bank
+        # so war es vor der Prüfung: ZONE-Datei bei OKAY eingelesen, das eigene Konto als IBAN des Zahlers gespeichert
+        Mandant.objects.filter(pk=self.okay.pk).update(iban="DE02120300000000202051")
+        for name, betrag, zweck in (("Finanzamt", "-130.00", "Rate"), ("Kunde B", "296.31", "Danke"), ("Kunde B", "296.31", "Danke"),
+                                    ("Kunde C", "5.00", "schon bei ZONE"), ("Kunde D", "7.00", "zugeordnet")):
+            Bankumsatz.objects.create(mandant=self.okay, buchungsdatum=date(2026, 12, 7), betrag=Decimal(betrag), name=name,
+                                      iban="DE75512108001245126199", zweck=zweck, pruefsumme=f"{name}{zweck}{Bankumsatz.objects.count()}",
+                                      status=Bankumsatz.IGNORIERT if betrag.startswith("-") else Bankumsatz.OFFEN)
+        Bankumsatz.objects.filter(name="Kunde D").update(status=Bankumsatz.ZUGEORDNET)
+        echt = Bankumsatz.objects.create(mandant=self.okay, buchungsdatum=date(2026, 12, 7), betrag=Decimal("9.00"), name="echter Kunde",
+                                         iban="DE89370400440532013000", zweck="bleibt", pruefsumme="echt")
+        self.konten()
+        self.senden(self.zone_datei("5,00;07.12.2026;Kunde C;schon bei ZONE"), "ZONE", ZONE)
+        aus = StringIO()
+        call_command("bankumsatz_umziehen", von="OKAY", nach="ZONE", stdout=aus)  # nur zählen
+        self.assertIn("5 Umsätze", aus.getvalue())
+        self.assertEqual(Bankumsatz.objects.filter(mandant=self.okay).count(), 6)
+        call_command("bankumsatz_umziehen", von="OKAY", nach="ZONE", ausfuehren=True, stdout=aus)
+        self.assertEqual(set(Bankumsatz.objects.filter(mandant=self.okay).values_list("name", flat=True)), {"Kunde D", "echter Kunde"})
+        zone = Bankumsatz.objects.filter(mandant=self.zone)
+        self.assertEqual(sorted(zone.values_list("name", "iban")), [("Finanzamt", ""), ("Kunde B", ""), ("Kunde B", ""), ("Kunde C", "")])
+        self.assertEqual(zone.get(name="Finanzamt").status, Bankumsatz.IGNORIERT)  # wie bei einem frischen Import
+        # derselbe Auszug kommt später noch einmal für ZONE: nichts doppelt
+        ergebnis = self.senden(self.zone_datei("-130,00;07.12.2026;Finanzamt;Rate", "296,31;07.12.2026;Kunde B;Danke",
+                                               "296,31;07.12.2026;Kunde B;Danke"), "ZONE", ZONE).json()
+        self.assertEqual((ergebnis["neu"], ergebnis["doppelt"]), (0, 3))
+        self.assertEqual(bank.umziehen(self.okay, self.zone, ausfuehren=True)["umgezogen"], 0)
+        echt.refresh_from_db()
+        self.assertEqual(echt.mandant, self.okay)
