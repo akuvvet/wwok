@@ -34,6 +34,12 @@
     #content.colMS > #content-related { grid-column:2; grid-row:3; max-height:none; min-height:0; margin:0; position:static; }
   }
   #nav-sidebar { overflow-y:auto; }
+  /* Seitenmenü und Inhalt gehören sichtbar zusammen (Wunsch des Nutzers 11.12.2026): der geöffnete Eintrag in der
+     Mandantenfarbe mit Balken wie die aktiven Reiter rechts; das Menü behält beim Seitenwechsel seine Position (Skript unten) */
+  #nav-sidebar .current-model, #nav-sidebar .current-model th, #nav-sidebar .current-model td { background:color-mix(in srgb, var(--primary) 16%, var(--body-bg)); }
+  #nav-sidebar .current-model th { box-shadow:inset 4px 0 0 var(--primary); }
+  #nav-sidebar .current-model th a { font-weight:700; color:var(--body-fg); }
+  #nav-sidebar .current-app caption { box-shadow:inset 4px 0 0 color-mix(in srgb, var(--primary) 55%, #fff); }
   #wwok-brotleiste { flex:none; display:flex; align-items:center; background:var(--breadcrumbs-bg); }
   #wwok-brotleiste > nav { flex:1; min-width:0; }
   #wwok-brotleiste .wwok-knoepfe { display:flex; align-items:center; gap:8px; margin:0 40px 0 12px; }
@@ -59,6 +65,24 @@
   #changelist .paginator.wwok-seiten { font-size:14px; padding:10px 0; }
   .wwok-seiten .wwok-pro-seite { display:flex; gap:6px; align-items:center; margin-left:8px; }
 </style>
+<script data-wwok-seitenmenue>
+  // Seitenmenü der Verwaltung: springt beim Klick auf einen Eintrag nicht mehr nach oben. Die Position wird beim Verlassen
+  // der Seite gemerkt und auf der nächsten wiederhergestellt; liegt der geöffnete Eintrag dann außerhalb, rückt er in die Mitte.
+  document.addEventListener('DOMContentLoaded', function () {
+    var menue = document.getElementById('nav-sidebar');
+    if (!menue) return;
+    var SCHLUESSEL = 'wwok-seitenmenue-position';
+    try { var alt = parseInt(sessionStorage.getItem(SCHLUESSEL), 10); if (alt > 0) menue.scrollTop = alt; } catch (e) {}
+    var aktiv = menue.querySelector('.current-model') || menue.querySelector('.current-app');
+    if (aktiv) {
+      var m = menue.getBoundingClientRect(), a = aktiv.getBoundingClientRect();
+      if (a.top < m.top || a.bottom > m.bottom) menue.scrollTop += a.top - m.top - (m.height - a.height) / 2;
+    }
+    function merken() { try { sessionStorage.setItem(SCHLUESSEL, String(Math.round(menue.scrollTop))); } catch (e) {} }
+    window.addEventListener('pagehide', merken);
+    menue.addEventListener('click', merken, true);
+  });
+</script>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
     // Knöpfe „Importieren“ / „… hinzufügen“ rechts in die Suchleiste der Liste (ohne Suchleiste bleiben sie über der Liste)

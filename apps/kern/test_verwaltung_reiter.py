@@ -33,6 +33,13 @@ class VerwaltungReiterTest(TestCase):
         self.assertGreater(html.count('<caption>'), 1)  # Bereiche stehen ohne JavaScript untereinander
         self.assertIn("wwokBereichsreiter.suchmodus(!!q)", html)  # Suche zeigt Treffer aus allen Bereichen
 
+    def test_seitenmenue_haelt_position_und_hebt_den_offenen_eintrag_hervor(self):
+        html = self.client.get(reverse("admin:kern_mandant_changelist")).content.decode()
+        self.assertIn("<script data-wwok-seitenmenue>", html)
+        self.assertIn("sessionStorage.setItem(SCHLUESSEL", html)  # Position bleibt beim Seitenwechsel
+        self.assertRegex(html, r"#nav-sidebar \.current-model th \{ box-shadow:inset 4px 0 0 var\(--primary\); \}")
+        self.assertRegex(html, r'<tr class="model-mandant current-model">')  # der geöffnete Eintrag ist markiert
+
     def test_listen_bekommen_keine_reiter(self):
         html = self.client.get(reverse("admin:kern_mandant_changelist")).content.decode()
         self.assertIn("classList.contains('change-form')", html)
