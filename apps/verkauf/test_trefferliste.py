@@ -32,7 +32,7 @@ class TrefferlisteTest(TestCase):
         r = self.client.get(reverse("verkauf:beleg", args=[beleg.pk]))
         self.assertContains(r, 'id="trefferliste" data-keine-ansicht role="listbox" aria-label="Artikel-Treffer" data-vk="VK2"')
         self.assertNotContains(r, "· beim Lieferanten")  # alter Fließtext der Trefferzeile
-        self.assertContains(r, "['Lager', 'zahl']")
+        self.assertContains(r, "['Lager', 'zahl', 'lager']")
 
     def test_tabelle_mit_stern_zeigt_alle_eigenen_artikel_mit_ek(self):
         st = self.st
