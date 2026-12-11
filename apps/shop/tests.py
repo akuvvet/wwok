@@ -50,6 +50,11 @@ class FakeClient(ShopwareClient):
         self.seit = seit
         return {"data": self._bestellungen if seite == 1 else [], "total": len(self._bestellungen)}
 
+    def bestellstatus_setzen(self, bestell_id, aktion):
+        if getattr(self, "status_fehler", None):
+            raise self.status_fehler
+        self.statuswechsel = getattr(self, "statuswechsel", []) + [(bestell_id, aktion)]
+
     def produkt_ids(self, nummern):
         return {n: self.produkte[n] for n in nummern if n in self.produkte}
 
