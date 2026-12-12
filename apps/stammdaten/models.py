@@ -1381,7 +1381,7 @@ class Systemvorlage(Zeitstempel):
                                   verbose_name="Kategorie des Systemartikels")
     namensmuster = models.CharField(
         "Bezeichnung (Muster)", max_length=255, default="{name}: {CPU} / {RAM} / {SSD} / {GPU} / {OS}",
-        help_text="Platzhalter: {name} und die Plätze {GEHAEUSE} {NETZTEIL} {MAINBOARD} {CPU} {KUEHLER} {RAM} {SSD} {GPU} {OS}. "
+        help_text="Platzhalter: {name} und die Plätze {GEHAEUSE} {NETZTEIL} {MAINBOARD} {CPU} {KUEHLER} {RAM} {SSD} {GPU} {OS} {OFFICE}. "
                   "Ein Platz steht mit dem Anfang seiner Bezeichnung (bis zum ersten Komma) drin; leere Platzhalter entfallen samt Trenner.")
     preisart = models.CharField("Preisbildung", max_length=10, choices=Preisart.choices, default=Preisart.AUFSCHLAG)
     preiswert = models.DecimalField("Wert", max_digits=10, decimal_places=2, default=Decimal("15"),
@@ -1432,6 +1432,7 @@ class Systemplatz(Zeitstempel):
         SSD = "SSD", "SSD M.2"
         GPU = "GPU", "Grafikkarte"
         OS = "OS", "Betriebssystem"
+        OFFICE = "OFFICE", "Office/Software"
         SONSTIGES = "SONSTIGES", "Sonstiges"
 
     vorlage = models.ForeignKey(Systemvorlage, on_delete=models.CASCADE, related_name="plaetze")
@@ -1452,6 +1453,10 @@ class Systemplatz(Zeitstempel):
     mindestbestand = models.PositiveIntegerField("Mindestbestand beim Lieferanten", default=5)
     fest = models.BooleanField("fest (nie tauschen)", default=False,
                                help_text="Der gewählte Artikel bleibt; fällt er aus, geht das System offline (z. B. Gehäuse wegen der Shopbilder).")
+    artikel = models.ForeignKey(
+        Artikel, on_delete=models.PROTECT, null=True, blank=True, related_name="systemplaetze", limit_choices_to={"typ": Artikeltyp.A},
+        verbose_name="eigener Artikel (Typ A)",
+        help_text="Für Software wie Windows oder Office: dieser Lagerartikel kommt immer in das System, die Kriterien gelten dann nicht.")
 
     class Meta:
         verbose_name = "Platz"
@@ -1467,6 +1472,8 @@ class Systemplatz(Zeitstempel):
             raise ValidationError({"ek_max": "„EK bis“ muss mindestens „EK ab“ sein."})
         if not self.menge:
             raise ValidationError({"menge": "Die Menge muss mindestens 1 sein."})
+        if self.artikel_id and self.artikel.typ != Artikeltyp.A:
+            raise ValidationError({"artikel": "Nur Lagerartikel (Typ A)."})
 
     @property
     def kategorien_liste(self) -> list:

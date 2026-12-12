@@ -803,9 +803,10 @@ class PreislistenartikelAdmin(admin.ModelAdmin):
 class SystemplatzInline(admin.StackedInline):
     model = m.Systemplatz
     extra = 0
-    fields = [("art", "aktiv", "menge", "reihenfolge", "fest"), ("lieferanten_kategorien", "stichwoerter"), ("ausschluss", "hersteller"),
+    fields = [("art", "aktiv", "menge", "reihenfolge", "fest"), "artikel", ("lieferanten_kategorien", "stichwoerter"), ("ausschluss", "hersteller"),
               ("ek_min", "ek_max", "mindestbestand"), "gewaehlt"]
     readonly_fields = ["gewaehlt"]
+    raw_id_fields = ["artikel"]
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         feld = super().formfield_for_dbfield(db_field, request, **kwargs)
@@ -815,7 +816,10 @@ class SystemplatzInline(admin.StackedInline):
 
     @admin.display(description="gewählt")
     def gewaehlt(self, obj):
-        k = obj.komponenten.select_related("preislistenartikel__lieferant").first() if obj.pk else None
+        k = obj.komponenten.select_related("preislistenartikel__lieferant", "komponente").first() if obj.pk else None
+        if k is not None and k.komponente is not None:
+            ek = k.komponente.ek_errechnet
+            return f"[eigener Artikel] {k.komponente.nummer} – {k.komponente.bezeichnung}" + (f" · EK {ek:.2f} €" if ek is not None else " · ohne EK")
         if k is None or k.preislistenartikel is None:
             return "–"
         p = k.preislistenartikel
