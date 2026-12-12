@@ -1,6 +1,7 @@
 """Vorläufige Pflegemasken über den Django-Admin – bis die eigenen Masken stehen."""
 from django.contrib import admin, messages
 from django.db.models import F
+from django.forms.models import BaseInlineFormSet
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
@@ -800,8 +801,14 @@ class PreislistenartikelAdmin(admin.ModelAdmin):
 
 # ---- Komplettsysteme aus Preislistenartikeln (Version 0.62.0) ---------------------------------------------------------
 
+class SystemplatzFormset(BaseInlineFormSet):
+    def get_unique_error_message(self, unique_check):
+        return "Jeden Platz gibt es je Vorlage nur einmal – bitte beim neuen Platz eine andere Art wählen oder ihn entfernen."
+
+
 class SystemplatzInline(admin.StackedInline):
     model = m.Systemplatz
+    formset = SystemplatzFormset
     extra = 0
     fields = [("art", "aktiv", "menge", "reihenfolge", "fest"), "artikel", ("lieferanten_kategorien", "stichwoerter"), ("ausschluss", "hersteller"),
               ("ek_min", "ek_max", "mindestbestand"), "gewaehlt"]

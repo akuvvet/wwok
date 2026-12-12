@@ -334,6 +334,42 @@ class SystemVerwaltungTest(SystemBasis):
         self.assertContains(r, "vollständig")
         self.assertContains(r, "Wechsel (Protokoll)")
 
+    def _formular(self, extra=None, loeschen=None):
+        daten = {"name": self.v.name, "aktiv": "on", "im_shop": "on", "namensmuster": self.v.namensmuster, "preisart": "aufschlag",
+                 "preiswert": "10", "montage": self.montage.pk, "ein_lieferant": "on",
+                 "wechsel-TOTAL_FORMS": "0", "wechsel-INITIAL_FORMS": "0"}
+        plaetze = list(self.v.plaetze.all())
+        for i, pl in enumerate(plaetze):
+            daten.update({f"plaetze-{i}-id": pl.pk, f"plaetze-{i}-vorlage": self.v.pk, f"plaetze-{i}-art": pl.art, f"plaetze-{i}-aktiv": "on",
+                          f"plaetze-{i}-menge": pl.menge, f"plaetze-{i}-reihenfolge": pl.reihenfolge,
+                          f"plaetze-{i}-lieferanten_kategorien": pl.lieferanten_kategorien, f"plaetze-{i}-stichwoerter": pl.stichwoerter,
+                          f"plaetze-{i}-mindestbestand": pl.mindestbestand, **({f"plaetze-{i}-fest": "on"} if pl.fest else {}),
+                          **({f"plaetze-{i}-DELETE": "on"} if pl == loeschen else {})})
+        n = len(plaetze)
+        if extra:
+            daten.update({f"plaetze-{n}-{k}": v for k, v in extra.items()})
+            n += 1
+        daten.update({"plaetze-TOTAL_FORMS": str(n), "plaetze-INITIAL_FORMS": str(len(plaetze)), "_continue": "1"})
+        return self.client.post(reverse("admin:stammdaten_systemvorlage_change", args=[self.v.pk]), daten)
+
+    def test_platz_loeschen(self):
+        self.grundausstattung()
+        self.zusammen()
+        r = self._formular(loeschen=self.ram)
+        self.assertEqual(r.status_code, 302, r.content.decode()[:3000])
+        self.assertFalse(Systemplatz.objects.filter(pk=self.ram.pk).exists())
+        self.v.refresh_from_db()
+        self.assertNotIn(self.r1, [k.preislistenartikel for k in self.v.artikel.komponenten.all()])  # Komponente mit entfernt
+
+    def test_doppelter_platz_verstaendliche_meldung(self):
+        r = self._formular(extra={"art": ART.CPU, "aktiv": "on", "menge": "1", "reihenfolge": "0", "mindestbestand": "5", "vorlage": self.v.pk})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Jeden Platz gibt es je Vorlage nur einmal")
+
+    def test_loeschen_deutlich(self):
+        r = self.client.get(reverse("admin:stammdaten_systemvorlage_change", args=[self.v.pk]))
+        self.assertContains(r, "wird beim Sichern gelöscht")
+
     def test_gruppenkomponente_braucht_genau_eins(self):
         from django.db import IntegrityError, transaction
         self.grundausstattung()
