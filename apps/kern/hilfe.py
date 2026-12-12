@@ -486,7 +486,7 @@ HILFE = (
     _h("komplettsysteme", "Wie lasse ich PC-Systeme automatisch aus Lieferantenartikeln zusammenstellen?",
        "komplettsystem, pc system, systemvorlage, pc-systeme, konfigurator, einsteiger pc, gaming pc, automatisch zusammenstellen, komponenten tauschen, lieferantenartikel system",
        [_weg("Vorlage anlegen", "Verwaltung → Stammdaten → PC-Systeme (Vorlagen) → hinzufügen → Name, Preisbildung und Montage → Sichern → Reiter Plätze: je Platz Kategorie des Lieferanten oder Pflicht-Stichwörter (z. B. AM5, DDR5), EK-Spanne und Mindestbestand → Sichern",
-             "Der Systemartikel (Typ G) entsteht beim ersten vollständigen Zusammenstellen; seine Komponenten sind Preislistenartikel. Grafikkarte ist beim Anlegen aus, das Gehäuse fest."),
+             "Der Systemartikel (Typ G) entsteht beim ersten vollständigen Zusammenstellen; seine Komponenten sind Preislistenartikel. Grafikkarte ist beim Anlegen aus, das Gehäuse fest. Software wie Windows oder Office: im Platz Betriebssystem bzw. Office/Software einen eigenen Artikel (Typ A) wählen, dann gelten keine Kriterien."),
         _weg("Ausgefallene Teile", "Nichts zu tun: beim Sichern, nach jedem Preislistenimport und im Shop-Takt ersetzt wwok nicht mehr lieferbare Teile → Reiter „Wechsel (Protokoll)“ zeigt, was getauscht wurde",
              "„Sichern und neu zusammenstellen“ wählt alle nicht festen Plätze neu nach dem günstigsten Angebot.")],
        "admin:stammdaten_systemvorlage_changelist", "Verwaltung → PC-Systeme"),

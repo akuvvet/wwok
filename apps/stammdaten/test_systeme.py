@@ -340,3 +340,70 @@ class SystemVerwaltungTest(SystemBasis):
         g = Artikel.objects.create(nummer="G9", typ="G", bezeichnung="x", steuersatz=self.st)
         with transaction.atomic(), self.assertRaises(IntegrityError):
             GruppenKomponente.objects.create(gruppe=g)
+
+
+class EigenerArtikelTest(SystemBasis):
+    """Software (Windows, Office) als eigener Lagerartikel Typ A (Wunsch des Nutzers 12.12.2026)."""
+
+    def setUp(self):
+        super().setUp()
+        self.grundausstattung()
+        self.win = Artikel.objects.create(nummer="A100", typ="A", bezeichnung="Windows 11 Home, ESD", steuersatz=self.st, ek_manuell=D("80"))
+        self.office = Artikel.objects.create(nummer="A101", typ="A", bezeichnung="Office 2024 Home, ESD", steuersatz=self.st,
+                                             ek_manuell=D("60"))
+        self.os = Systemplatz.objects.create(vorlage=self.v, art=ART.OS, artikel=self.win, reihenfolge=20)  # ohne Kriterien
+        self.v.namensmuster = "{name}: {CPU} / {OS} / {OFFICE}"
+        self.v.save()
+
+    def test_a_artikel_als_komponente_ohne_kriterien(self):
+        Systemplatz.objects.create(vorlage=self.v, art=ART.OFFICE, artikel=self.office, reihenfolge=21)
+        e = self.zusammen()
+        self.assertTrue(e["vollstaendig"], e["meldung"])
+        a = self.v.artikel
+        k = a.komponenten.get(platz=self.os)
+        self.assertEqual((k.komponente, k.preislistenartikel), (self.win, None))
+        self.assertTrue(a.komponenten.filter(komponente=self.office, platz__art=ART.OFFICE).exists())
+        self.assertEqual(e["ek"], D("420"))  # 280 + 80 + 60
+        self.assertEqual(a.bezeichnung, "Einsteiger AMD: AMD Ryzen 5 8600G AM5 / Windows 11 Home / Office 2024 Home")
+        self.assertTrue(Systemwechsel.objects.filter(vorlage=self.v, platz="Betriebssystem", neu__startswith="A100").exists())
+        # zweiter Lauf: nichts ändert sich
+        self.assertEqual(self.zusammen()["wechsel"], 0)
+
+    def test_wechsel_von_preisliste_auf_eigenen_artikel(self):
+        self.os.artikel = None
+        self.os.lieferanten_kategorien = "Software"
+        self.os.save()
+        os_p = self.p("Windows 11 Pro OEM", "Software", "120")
+        self.zusammen()
+        self.assertTrue(self.v.artikel.komponenten.filter(preislistenartikel=os_p).exists())
+        self.os.artikel = self.win
+        self.os.save()
+        self.zusammen()
+        self.assertFalse(self.v.artikel.komponenten.filter(preislistenartikel=os_p).exists())
+        self.assertTrue(self.v.artikel.komponenten.filter(komponente=self.win, platz=self.os).exists())
+        w = Systemwechsel.objects.filter(vorlage=self.v, platz="Betriebssystem").latest("pk")
+        self.assertIn("Windows 11 Pro OEM", w.alt)
+
+    def test_ohne_ek_oder_inaktiv_offline(self):
+        self.win.ek_manuell = None
+        self.win.save()
+        e = self.zusammen()
+        self.assertFalse(e["vollstaendig"])
+        self.assertIn("A100 ohne EK", e["meldung"])
+        self.assertFalse(self.v.artikel.online)
+        self.win.ek_manuell, self.win.nicht_aktiv = D("80"), True
+        self.win.save()
+        self.assertIn("inaktiv", self.zusammen()["meldung"])
+
+    def test_beleg_und_shopbestand_nutzen_lager(self):
+        from apps.shop import services
+        from apps.shop.models import Shop
+        self.zusammen()
+        shop = Shop.objects.create(mandant=self.m, name="Webshop", url="https://shop.example.test", client_id="abc")
+        self.assertEqual(services.meldebestand(shop, self.v.artikel), 0)  # kein Windows am Lager
+
+    def test_nur_typ_a_erlaubt(self):
+        from django.core.exceptions import ValidationError
+        self.os.artikel = self.montage  # Leistung
+        with self.assertRaises(ValidationError):
+            self.os.full_clean()

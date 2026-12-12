@@ -11,6 +11,8 @@ die Preislistenartikel sind – ein eigener Artikel (A) entsteht wie immer erst 
 - „möglichst alles von einem Lieferanten“: Unter den neu zu wählenden Plätzen gewinnt der Lieferant, der zusammen mit den schon
   gewählten Teilen die meisten Plätze abdeckt (bei Gleichstand der günstigere); was er nicht hat, kommt vom günstigsten anderen.
 - Ohne Platz Grafikkarte braucht die CPU eine eingebaute Grafik: Modelle mit „F“/„KF“ (z. B. 7500F, 14400F) fallen weg.
+- Plätze mit eigenem Artikel (Typ A, z. B. Windows oder Office aus dem Sortiment, Wunsch des Nutzers 12.12.2026) nehmen immer diesen
+  Artikel; Kriterien und Tausch entfallen, EK wie am Artikel, Bestand im Shop wie bei jeder Gruppe aus dem Lager.
 - Findet sich für einen Platz nichts oder liegt die Summe über dem EK-Budget, geht das System offline (die bisherigen Teile bleiben stehen).
 - Preis: Summe der Komponenten-EK mit Aufschlag, Marge oder Pauschale, dazu der VK1 der Montage-Leistung; ,99-Rundung wie unter
   Globale Aufschläge. Der Preis steht fest in VK1 bis VK3.
@@ -148,10 +150,12 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
         vorlage = Systemvorlage.objects.select_for_update().select_related("montage", "kategorie", "artikel").get(pk=vorlage.pk)
         if not vorlage.aktiv:
             return abschalten(vorlage)
-        plaetze = list(vorlage.plaetze.filter(aktiv=True))
+        alle_plaetze = list(vorlage.plaetze.filter(aktiv=True).select_related("artikel"))
+        plaetze = [p for p in alle_plaetze if not p.artikel_id]  # Preislistenplätze
+        eigene = [p for p in alle_plaetze if p.artikel_id]  # fester A-Artikel (Software)
         ohne_kriterien = [p.get_art_display() for p in plaetze if not p.kategorien_liste and not p.stichwoerter_liste]
-        if ohne_kriterien or not plaetze:  # ohne Kategorie oder Stichwort träfe jeder Preislistenartikel
-            meldung = ("Kriterien fehlen (Kategorie oder Pflicht-Stichwort): " + ", ".join(ohne_kriterien)) if plaetze \
+        if ohne_kriterien or not alle_plaetze:  # ohne Kategorie oder Stichwort träfe jeder Preislistenartikel
+            meldung = ("Kriterien fehlen (Kategorie oder Pflicht-Stichwort): " + ", ".join(ohne_kriterien)) if alle_plaetze \
                 else "keine Plätze eingeschaltet"
             if vorlage.artikel_id and vorlage.artikel.online:
                 vorlage.artikel.online = False
@@ -160,7 +164,7 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
             vorlage.save(update_fields=["vollstaendig", "meldung", "letzter_lauf"])
             return {"vollstaendig": False, "meldung": meldung, "wechsel": 0, "ek": None, "vk": None}
         artikel = vorlage.artikel or _artikel_anlegen(vorlage)
-        ohne_gpu = not any(p.art == Systemplatz.Art.GPU for p in plaetze)
+        ohne_gpu = not any(p.art == Systemplatz.Art.GPU for p in alle_plaetze)
         bisher = {k.platz_id: k for k in artikel.komponenten.filter(platz__isnull=False, preislistenartikel__isnull=False)
                   .select_related("preislistenartikel__lieferant")}
         wahl, offen, fehlt, gruende = {}, {}, [], {}
@@ -198,18 +202,37 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
             vergeben.add(neu.pk)
             if alt is None or alt.pk != neu.pk:
                 _merken(vorlage, platz.get_art_display(), alt, neu, gruende.get(platz.pk, ""))
+        # eigene Artikel (Typ A): immer dieser Artikel; ein Wechsel (anderer Artikel oder vorher Preislistenartikel) steht im Protokoll
+        vorhanden = list(artikel.komponenten.select_related("komponente", "preislistenartikel"))
+        ek_eigen = Decimal("0")
+        for platz in eigene:
+            a = platz.artikel
+            if not any(k.platz_id == platz.pk and k.komponente_id == a.pk for k in vorhanden):
+                vorher = next((k for k in vorhanden if k.platz_id == platz.pk), None)
+                _merken(vorlage, platz.get_art_display(), vorher.preislistenartikel or vorher.komponente if vorher else None,
+                        f"{a.nummer} – {a.bezeichnung}", "eigener Artikel (Typ A)")
+            ek = a.ek_errechnet
+            if ek is None:
+                fehlt.append(f"{platz.get_art_display()}: {a.nummer} ohne EK")
+            else:
+                ek_eigen += ek * platz.menge
+            if a.nicht_aktiv:
+                fehlt.append(f"{platz.get_art_display()}: {a.nummer} ist inaktiv")
         # Komponenten schreiben: nur Änderungen, damit das Änderungsprotokoll stimmt
         soll = []
-        for nr, platz in enumerate(plaetze, start=1):
+        for nr, platz in enumerate(alle_plaetze, start=1):
+            if platz.artikel_id:
+                soll.append(("a", platz.artikel_id, platz, Decimal(platz.menge), nr))
+                continue
             p = wahl.get(platz.pk)
             if p is not None:
                 soll.append(("p", p.pk, platz, Decimal(platz.menge), nr))
         if vorlage.montage_id:
-            soll.append(("a", vorlage.montage_id, None, Decimal("1"), len(plaetze) + 1))
-        vorhanden = list(artikel.komponenten.all())
+            soll.append(("a", vorlage.montage_id, None, Decimal("1"), len(alle_plaetze) + 1))
         wechsel = 0
         for art, pk, platz, menge, nr in soll:
-            k = next((k for k in vorhanden if (k.preislistenartikel_id if art == "p" else k.komponente_id) == pk), None)
+            k = next((k for k in vorhanden if (k.preislistenartikel_id if art == "p" else k.komponente_id) == pk
+                      and (art == "p" or k.platz_id == (platz.pk if platz else None))), None)
             if k is None:
                 GruppenKomponente.objects.create(gruppe=artikel, preislistenartikel_id=pk if art == "p" else None,
                                                  komponente_id=pk if art == "a" else None, platz=platz, menge=menge, reihenfolge=nr)
@@ -226,12 +249,12 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
             k.delete()
             wechsel += 1
         # EK, Preis, Bezeichnung, online
-        ek_ware = sum((wahl[pl.pk].ek * pl.menge for pl in plaetze if wahl.get(pl.pk) is not None), Decimal("0"))
+        ek_ware = sum((wahl[pl.pk].ek * pl.menge for pl in plaetze if wahl.get(pl.pk) is not None), ek_eigen)
         if vorlage.ek_budget is not None and ek_ware > vorlage.ek_budget:
             fehlt.append(f"EK {ek_ware:.2f} € über Budget {vorlage.ek_budget:.2f} €")
         vk = preis(vorlage, ek_ware) if not fehlt else None
         vollstaendig = not fehlt
-        name = bezeichnung(vorlage, {pl.art: wahl.get(pl.pk) for pl in plaetze})
+        name = bezeichnung(vorlage, {pl.art: (pl.artikel if pl.artikel_id else wahl.get(pl.pk)) for pl in alle_plaetze})
         geaendert = []
         for feld, wert in (("bezeichnung", name), ("online", vollstaendig and vorlage.im_shop),
                            *((("kategorie_id", vorlage.kategorie_id),) if vorlage.kategorie_id else ()),
