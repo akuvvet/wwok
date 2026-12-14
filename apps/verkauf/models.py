@@ -1358,9 +1358,9 @@ class Beleg(Zeitstempel):
         if self.art != Belegart.AUFTRAG:
             return []
         offen, frei, eigen, liste = self.offene_mengen(), {}, {}, []
-        for p in self.positionen.select_related("artikel"):  # eigene Reservierung je Artikel (inkl. Unterpositionen)
+        for p in self.positionen.select_related("artikel", "gruppe"):  # eigene Reservierung je Artikel (inkl. Unterpositionen)
             if p.artikel_id and p.artikel.typ == Artikeltyp.A:  # ohne Haken „R“ reserviert die Position nichts
-                eigen[p.artikel_id] = eigen.get(p.artikel_id, Decimal("0")) + (p.offen_menge if p.reservieren else Decimal("0"))
+                eigen[p.artikel_id] = eigen.get(p.artikel_id, Decimal("0")) + (p.offen_menge if p.haelt_reservierung else Decimal("0"))
         for p in self.positionen.filter(gruppe__isnull=True).select_related("artikel"):
             if p.pk not in offen or not p.artikel_id or p.artikel.typ != Artikeltyp.A:
                 continue
@@ -2116,6 +2116,11 @@ class Position(Zeitstempel):
         "reservieren", default=True,
         help_text="Spalte R der Bestellung: Ohne Haken hält die Position keinen Lagerbestand fest (sie wartet auf den Wareneingang); "
                   "der Bestand ist für andere Bestellungen frei.")
+    # Gruppen „alles oder nichts“ (Entscheidung des Nutzers 14.12.2026): am Gruppenkopf, von wwok gesetzt (lager.models.gruppen_reservierung)
+    gruppe_wartet = models.BooleanField(
+        "Gruppe wartet", default=False, editable=False,
+        help_text="Nur am Gruppenkopf einer Bestellung/Proforma: Es fehlt mindestens eine Komponente, deshalb reserviert keine.")
+    gruppe_fehlt = models.CharField("fehlende Komponenten", max_length=255, blank=True, editable=False)
 
     class Meta:
         verbose_name = "Position"
@@ -2123,6 +2128,11 @@ class Position(Zeitstempel):
         # Die Gruppe steht vor ihren Unterpositionen, auch wenn eine ältere Position nachträglich in sie verschoben wurde
         # Unterpositionen nach ihrer Reihenfolge in der Gruppe (unterpos), dann nach Anlage
         ordering = ["pos", models.F("gruppe").asc(nulls_first=True), "unterpos", "id"]
+
+    @property
+    def haelt_reservierung(self) -> bool:
+        """Hält die Position Lagerbestand fest? Haken „R“ und nicht in einer wartenden Gruppe."""
+        return self.reservieren and not (self.gruppe_id and self.gruppe.gruppe_wartet)
 
     @property
     def uebernommen(self) -> Decimal:
