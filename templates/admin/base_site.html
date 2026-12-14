@@ -74,6 +74,14 @@
   .wwok-loeschhinweis { color:#ba2121; font-weight:600; margin-left:8px; }
   .inline-related h3 .inline-deletelink { width:auto !important; height:auto !important; text-indent:0 !important; background:none !important;
     padding:2px 10px; border:1px solid #ba2121; border-radius:4px; color:#ba2121 !important; font-weight:600; float:right; }
+  /* PC-Systeme: Plätze auf- und zuklappbar (Wunsch des Nutzers 14.12.2026) */
+  .wwok-klappbar > h3 { cursor:pointer; user-select:none; }
+  .wwok-klappbar > h3::before { content:"▾"; display:inline-block; width:1.2em; color:var(--link-fg, #417690); }
+  .wwok-klappbar.wwok-zu > h3::before { content:"▸"; }
+  .wwok-klappbar.wwok-zu > fieldset { display:none; }
+  .wwok-kurz { font-weight:normal; color:var(--body-quiet-color, #666); margin-left:8px; display:inline-block; max-width:calc(100% - 260px);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
+  .wwok-klapp-leiste { margin:6px 0 10px; display:flex; gap:8px; }
 </style>
 <script data-wwok-seitenmenue>
   // Seitenmenü der Verwaltung: springt beim Klick auf einen Eintrag nicht mehr nach oben. Die Position wird beim Verlassen
@@ -183,6 +191,44 @@
 </script>
 {% endblock %}
 {% block extrahead %}{{ block.super }}
+<script data-wwok-klappen>
+  // Gestapelte Unterlisten mit vielen Einträgen (PC-Systeme → Plätze): Kopfzeile klappt den Eintrag auf und zu. Gesicherte Einträge
+  // starten zugeklappt mit Kurzinfo (gewählter Artikel), neue und fehlerhafte offen.
+  document.addEventListener('DOMContentLoaded', function () {
+    var GRUPPEN = ['#plaetze-group'];
+    GRUPPEN.forEach(function (sel) {
+      var gruppe = document.querySelector(sel); if (!gruppe) return;
+      function einrichten(block) {
+        if (block.classList.contains('wwok-klappbar') || block.classList.contains('empty-form')) return;
+        var kopf = block.querySelector(':scope > h3'); if (!kopf) return;
+        block.classList.add('wwok-klappbar');
+        var gesichert = block.classList.contains('has_original'), fehler = block.querySelector('.errorlist, .errors');
+        if (gesichert && !fehler) block.classList.add('wwok-zu');
+        var titel = kopf.querySelector('.inline_label'), teile = titel ? titel.textContent.split(': ') : [];
+        if (teile.length > 1) titel.textContent = teile[teile.length - 1];  // „Vorlage: Gehäuse“ → „Gehäuse“
+        var wahl = block.querySelector('.field-gewaehlt .readonly'), an = block.querySelector('input[name$="-aktiv"]');
+        var kurz = document.createElement('span'); kurz.className = 'wwok-kurz';
+        if (wahl) kurz.title = wahl.textContent.trim();
+        kurz.textContent = an && !an.checked ? '– aus –' : (wahl && wahl.textContent.trim() !== '–' ? wahl.textContent.trim() : '');
+        var marke = kopf.querySelector('span.delete, .inline-deletelink');
+        kopf.insertBefore(kurz, marke ? marke.closest('span') || marke : null);
+        kopf.addEventListener('click', function (e) {
+          if (e.target.closest('span.delete, .inline-deletelink, a, input, label')) return;
+          block.classList.toggle('wwok-zu');
+        });
+      }
+      gruppe.querySelectorAll('.inline-related').forEach(einrichten);
+      document.addEventListener('formset:added', function (e) { if (e.target && e.target.closest(sel)) einrichten(e.target); });
+      var leiste = document.createElement('div'); leiste.className = 'wwok-klapp-leiste';
+      [['Alle aufklappen', false], ['Alle zuklappen', true]].forEach(function (k) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'button'; b.textContent = k[0];
+        b.addEventListener('click', function () { gruppe.querySelectorAll('.wwok-klappbar').forEach(function (x) { x.classList.toggle('wwok-zu', k[1]); }); });
+        leiste.appendChild(b);
+      });
+      var titel = gruppe.querySelector('h2'); (titel || gruppe.firstElementChild).after(leiste);
+    });
+  });
+</script>
 <script data-wwok-loeschen>
   // Unterlisten: zum Löschen markierte Einträge ausgrauen und „wird beim Sichern gelöscht“ zeigen; ⊗ heißt „Entfernen“
   document.addEventListener('DOMContentLoaded', function () {

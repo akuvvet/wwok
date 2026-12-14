@@ -1419,6 +1419,8 @@ class Systemvorlage(Zeitstempel):
                 raise ValidationError({"artikel": "Dieser Gruppenartikel hat schon eigene Komponenten. Bitte leer lassen "
                                                   "(wwok legt einen neuen an) oder einen Gruppenartikel ohne Komponenten wählen."})
         # Muster: nur bekannte Platzhalter, sonst stünde z. B. „{Ryzen 3}“ wörtlich in der Bezeichnung (Fall 25010, 14.12.2026)
+        if "{" in (self.name or "") or "}" in (self.name or ""):
+            raise ValidationError({"name": "Der Name ist reiner Text ohne Platzhalter; {CPU}, {OS} … gehören ins Feld „Bezeichnung (Muster)“."})
         erlaubt = ["name", *Systemplatz.Art.values]
         unbekannt = [p for p in re.findall(r"\{([^{}]*)\}", self.namensmuster or "") if p not in erlaubt]
         if unbekannt:
