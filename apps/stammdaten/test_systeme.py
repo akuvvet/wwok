@@ -369,6 +369,7 @@ class SystemVerwaltungTest(SystemBasis):
     def test_loeschen_deutlich(self):
         r = self.client.get(reverse("admin:stammdaten_systemvorlage_change", args=[self.v.pk]))
         self.assertContains(r, "wird beim Sichern gelöscht")
+        self.assertContains(r, "Alle zuklappen")
 
     def test_gruppenkomponente_braucht_genau_eins(self):
         from django.db import IntegrityError, transaction
@@ -458,3 +459,10 @@ class NamensmusterTest(SystemBasis):
     def test_bekannte_platzhalter_und_fester_text_erlaubt(self):
         self.v.namensmuster = "Home & Surf PC: {name} {CPU} / {RAM} / {SSD} / {OS} / {OFFICE}"
         self.v.full_clean()
+
+    def test_name_ohne_platzhalter(self):
+        from django.core.exceptions import ValidationError
+        self.v.name = "PC-System Home and Surf {CPU} / {OS}"
+        with self.assertRaises(ValidationError) as f:
+            self.v.full_clean()
+        self.assertIn("name", f.exception.message_dict)
