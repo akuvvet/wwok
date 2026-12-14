@@ -293,7 +293,10 @@ def beleg_detail(request, beleg_id):
     beleg = beleg_holen(request, beleg_id)
     beleg.arbeitsstand_beenden()  # Altdaten: ein früher offener Arbeitsstand wird still beendet, der aktuelle Stand gilt
     vorgang.aktiv_melden(beleg)  # vorläufiger Beleg: Aufruf zählt als Aktivität
-    positionen = list(beleg.positionen.select_related("artikel", "preisliste_artikel__lieferant"))
+    if beleg.art in ("AB", "PF") and beleg.positionen.filter(gruppe__isnull=False).exists():
+        from apps.lager.models import gruppen_reservierung
+        gruppen_reservierung(beleg.mandant)  # Anzeige „wartet auf …“ immer aktuell
+    positionen = list(beleg.positionen.select_related("artikel", "preisliste_artikel__lieferant", "gruppe"))
     letzte = {} if beleg.art == Belegart.GUTSCHRIFT else letzte_preise(
         beleg.mandant, beleg.kunde, [p.artikel_id for p in positionen], [p.preisliste_artikel_id for p in positionen], ohne_beleg=beleg.pk)
     for p in positionen:  # Warnung, wenn der verfügbare Bestand nicht reicht
@@ -305,10 +308,11 @@ def beleg_detail(request, beleg_id):
         if p.artikel_id and p.artikel.typ == "A" and pruefen:
             frei = bestand(beleg.mandant, p.artikel) - reserviert(beleg.mandant, p.artikel)
             if beleg.art == "AB":
-                if p.reservieren:
+                if p.haelt_reservierung:
                     frei += p.offen_menge  # die eigene Reservierung nicht doppelt zählen
             elif beleg.vorgaenger_id and beleg.vorgaenger.art == "AB":  # der Rückstand der Bestellung blockiert ihre Teillieferung nicht
-                frei += sum((q.offen_menge for q in beleg.vorgaenger.positionen.filter(artikel=p.artikel, reservieren=True)), Decimal("0"))
+                frei += sum((q.offen_menge for q in beleg.vorgaenger.positionen.filter(artikel=p.artikel, reservieren=True)
+                                                     .exclude(gruppe__gruppe_wartet=True)), Decimal("0"))
             if frei < (p.offen_menge if beleg.art == "AB" else p.menge):
                 p.knapp = max(frei, Decimal("0"))  # angezeigt wird nie ein Minusbestand
         # Bezeichnung in Rot: der Bestand reicht nicht, oder (Bestellung) Preislistenartikel, der noch nicht im Lager ist

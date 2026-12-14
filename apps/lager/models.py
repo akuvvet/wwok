@@ -4,6 +4,7 @@ Lager: Bestandsbewegungen pro Mandant (Pflichtenheft Abschnitt 8, Lager).
 Der Bestand ist die Summe aller Bewegungen; Bewegungen sind unveränderlich (Historie mit Datum,
 Menge, Grund und Beleg). Reserviert sind Mengen aus Kundenbestellungen, die noch keinen Folgebeleg haben.
 """
+import logging
 from decimal import Decimal
 
 from django.conf import settings
@@ -79,8 +80,79 @@ def reservierende_positionen(mandant, mit_wartenden=False):
     """Positionen, die Bestand reservieren: Kundenbestellungen und nicht stornierte Proforma-Rechnungen.
     Positionen ohne Haken „R“ (Position.reservieren) halten nichts fest: sie warten auf den Wareneingang."""
     from apps.verkauf.models import Belegart, Position, stornierte_proformas
-    return Position.objects.filter(beleg__mandant=mandant, beleg__art__in=(Belegart.AUFTRAG, Belegart.PROFORMA),
-                                   **({} if mit_wartenden else {"reservieren": True}))       .exclude(beleg__in=stornierte_proformas())
+    qs = Position.objects.filter(beleg__mandant=mandant, beleg__art__in=(Belegart.AUFTRAG, Belegart.PROFORMA),
+                                 **({} if mit_wartenden else {"reservieren": True})).exclude(beleg__in=stornierte_proformas())
+    # Gruppen „alles oder nichts“: Komponenten einer wartenden Gruppe halten nichts fest (Bedarf bleiben sie für den Bestellvorschlag)
+    return qs if mit_wartenden else qs.exclude(gruppe__gruppe_wartet=True)
+
+
+def gruppen_reservierung(mandant) -> int:
+    """Gruppen in Bestellungen/Proformas reservieren „alles oder nichts“ (Entscheidung des Nutzers 14.12.2026): Solange eine
+    Komponente fehlt, hält keine Komponente der Gruppe Bestand fest (z. B. bleibt Windows für andere Kunden frei); sind alle
+    verfügbar, reservieren alle zusammen. Reihenfolge: ältere Bestellung zuerst. Einzelpositionen reservieren wie bisher und gehen
+    vor. Komponenten aus der Preisliste (P) haben keinen Lagerbestand und zählen als fehlend; ohne Haken „R“ zählt eine Komponente
+    nicht mit (von Hand gewinnt). Setzt gruppe_wartet/gruppe_fehlt am Gruppenkopf; Rückgabe: Anzahl geänderter Gruppen."""
+    from apps.verkauf.models import Belegart, Position, mit_offener_menge, stornierte_proformas
+    basis = Position.objects.filter(beleg__mandant=mandant, beleg__art__in=(Belegart.AUFTRAG, Belegart.PROFORMA)) \
+        .exclude(beleg__in=stornierte_proformas())
+    koepfe = list(basis.filter(gruppe__isnull=True, unterpositionen__isnull=False).distinct()
+                  .select_related("beleg").order_by("beleg__belegdatum", "beleg_id", "pos", "pk"))
+    if not koepfe:
+        return 0
+    unter = {}
+    for u in mit_offener_menge(basis.filter(gruppe__in=koepfe)).select_related("artikel").order_by("unterpos", "pk"):
+        unter.setdefault(u.gruppe_id, []).append(u)
+    artikel_ids = {u.artikel_id for liste in unter.values() for u in liste if u.artikel_id and u.artikel.typ == "A"}
+    einzeln = mit_offener_menge(basis.filter(gruppe__isnull=True, reservieren=True, artikel_id__in=artikel_ids))
+    vorweg = {z["artikel_id"]: z["s"] for z in einzeln.filter(offen__gt=0).order_by().values("artikel_id").annotate(s=models.Sum("offen"))}
+    frei = {}
+    for a in Artikel.objects.filter(pk__in=artikel_ids):
+        frei[a.pk] = bestand(mandant, a) - (vorweg.get(a.pk) or Decimal("0"))
+    geaendert = 0
+    for kopf in koepfe:
+        bedarf, fehlt, namen = {}, [], {}
+        for u in unter.get(kopf.pk, []):
+            if u.offen <= 0 or not u.reservieren:
+                continue
+            if u.artikel_id is None:
+                if u.preisliste_artikel_id:  # Preislistenartikel: noch nicht eingegangen
+                    fehlt.append(u.bezeichnung)
+                continue
+            if u.artikel.typ != "A":  # Leistungen u. a. ohne Lager
+                continue
+            bedarf[u.artikel_id] = bedarf.get(u.artikel_id, Decimal("0")) + u.offen
+            namen.setdefault(u.artikel_id, u.bezeichnung)
+        fehlt += [namen[a] for a, menge in bedarf.items() if frei.get(a, Decimal("0")) < menge]
+        if not fehlt:
+            for a, menge in bedarf.items():
+                frei[a] -= menge
+        wartet, text = bool(fehlt), ", ".join(fehlt)[:255]
+        if kopf.gruppe_wartet != wartet or kopf.gruppe_fehlt != text:
+            Position.objects.filter(pk=kopf.pk).update(gruppe_wartet=wartet, gruppe_fehlt=text)  # ohne Signale/Neuberechnung
+            geaendert += 1
+    return geaendert
+
+
+def gruppen_reservierung_vormerken(mandant_id):
+    """Nach Lagerbewegung oder Änderung einer Bestellung: einmal je Mandant am Ende der Transaktion neu verteilen
+    (schon vorgemerkt = steht noch in der Liste der on_commit-Aufrufe; ein Rollback entfernt ihn dort mit)."""
+    if not mandant_id:
+        return
+    verbindung = transaction.get_connection()
+    if any(getattr(eintrag[1], "wwok_gruppen_mandant", None) == mandant_id and not getattr(eintrag[1], "wwok_erledigt", False)
+           for eintrag in verbindung.run_on_commit):
+        return
+
+    def ausfuehren():
+        ausfuehren.wwok_erledigt = True
+        try:
+            m = Mandant.objects.filter(pk=mandant_id).first()
+            if m is not None:
+                gruppen_reservierung(m)
+        except Exception:  # noqa: BLE001 – darf das Speichern nie stören; der Shop-Takt und die Bestellansicht holen es nach
+            logging.getLogger(__name__).exception("Gruppen-Reservierung für Mandant %s fehlgeschlagen", mandant_id)
+    ausfuehren.wwok_gruppen_mandant = mandant_id
+    transaction.on_commit(ausfuehren)
 
 
 def reserviert(mandant, artikel, mit_wartenden=False) -> Decimal:

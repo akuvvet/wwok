@@ -19,6 +19,11 @@ class Command(BaseCommand):
             from apps.stammdaten.systeme import alle_zusammenstellen
             for v, e in alle_zusammenstellen():
                 self.stdout.write(f"System {v.name}: {e['meldung']}")
+            # Gruppen „alles oder nichts“ neu verteilen (fängt Änderungen ohne Signal ab, z. B. Sammelaktualisierungen)
+            from apps.kern.models import Mandant
+            from apps.lager.models import gruppen_reservierung
+            for m in Mandant.objects.all():
+                gruppen_reservierung(m)
         for shop in Shop.objects.filter(aktiv=True):
             try:
                 if not nur_bestand:
