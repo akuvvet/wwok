@@ -7,6 +7,7 @@ Ansprechpartner, letzter EK.
 """
 import logging
 import os
+import re
 import uuid
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -1417,6 +1418,14 @@ class Systemvorlage(Zeitstempel):
             if fremd.exists() and not Systemvorlage.objects.filter(pk=self.pk, artikel_id=self.artikel_id).exists():
                 raise ValidationError({"artikel": "Dieser Gruppenartikel hat schon eigene Komponenten. Bitte leer lassen "
                                                   "(wwok legt einen neuen an) oder einen Gruppenartikel ohne Komponenten wählen."})
+        # Muster: nur bekannte Platzhalter, sonst stünde z. B. „{Ryzen 3}“ wörtlich in der Bezeichnung (Fall 25010, 14.12.2026)
+        erlaubt = ["name", *Systemplatz.Art.values]
+        unbekannt = [p for p in re.findall(r"\{([^{}]*)\}", self.namensmuster or "") if p not in erlaubt]
+        if unbekannt:
+            raise ValidationError({"namensmuster": (
+                "Unbekannte Platzhalter: " + ", ".join("{" + p + "}" for p in unbekannt) + ". Erlaubt sind nur "
+                + " ".join("{" + p + "}" for p in erlaubt) + " (genau so geschrieben); festen Text ohne geschweifte Klammern schreiben, "
+                "z. B. „Home & Surf PC: {CPU} / {OS}“.")})
 
 
 class Systemplatz(Zeitstempel):
