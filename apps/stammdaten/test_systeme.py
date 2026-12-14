@@ -443,3 +443,18 @@ class EigenerArtikelTest(SystemBasis):
         self.os.artikel = self.montage  # Leistung
         with self.assertRaises(ValidationError):
             self.os.full_clean()
+
+
+class NamensmusterTest(SystemBasis):
+    def test_unbekannte_platzhalter_abgelehnt(self):
+        from django.core.exceptions import ValidationError
+        self.v.namensmuster = "{PC-System AMD Ryzen 3 Home}: {Ryzen 3} / {Win 11}"
+        with self.assertRaises(ValidationError) as f:
+            self.v.full_clean()
+        text = str(f.exception.message_dict["namensmuster"])
+        self.assertIn("{Ryzen 3}", text)
+        self.assertIn("{CPU}", text)
+
+    def test_bekannte_platzhalter_und_fester_text_erlaubt(self):
+        self.v.namensmuster = "Home & Surf PC: {name} {CPU} / {RAM} / {SSD} / {OS} / {OFFICE}"
+        self.v.full_clean()
