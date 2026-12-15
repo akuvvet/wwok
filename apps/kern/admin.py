@@ -280,7 +280,7 @@ class MandantAdmin(admin.ModelAdmin):
         if not obj or not obj.pk:
             return "– nach dem ersten Speichern verfügbar –"
         return format_html('<a class="button" href="{}" target="_blank" rel="noopener">Vorschau öffnen</a> '
-                           '<span class="help">Zeigt eine Beispielmail mit Unterschrift, Logo und Firmenfuß (gespeicherter Stand).</span>',
+                           '<span class="help">Zeigt eine Beispielmail mit der Visitenkarte (Unterschrift, Logo, Kontakt, Pflichtangaben) (gespeicherter Stand).</span>',
                            reverse("admin:kern_mandant_mailvorschau", args=[obj.pk]))
 
     def get_urls(self):
