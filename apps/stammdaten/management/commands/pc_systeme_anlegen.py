@@ -15,7 +15,8 @@ from apps.stammdaten import systeme
 from apps.stammdaten.models import Artikel, Artikeltyp, Kategorie, Lieferant, Steuersatz, Systemplatz, Systemvorlage
 from apps.stammdaten.pc_systeme_api import SYSTEME
 
-REIHENFOLGE = ["GEHAEUSE", "NETZTEIL", "MAINBOARD", "CPU", "KUEHLER", "RAM", "SSD", "GPU", "OS"]
+MUSTER = "{name}"  # Bezeichnung = Name („PC System AMD Ryzen 5 5600 RTX 5060“); die Teile stehen als Liste darunter
+REIHENFOLGE = ["GEHAEUSE","NETZTEIL", "MAINBOARD", "CPU", "KUEHLER", "RAM", "SSD", "GPU", "OS"]
 
 
 class Probelauf(Exception):
@@ -39,16 +40,27 @@ def _kategorie(name):
 
 
 def anlegen(lieferant, windows, stdout=None) -> list:
-    """Legt fehlende Vorlagen an und stellt sie zusammen. Rückgabe: Liste (Vorlage, Ergebnis oder None bei vorhanden)."""
+    """Legt fehlende Vorlagen an und stellt sie zusammen; Vorlagen mit dem früheren Namen („Gaming-PC Ryzen 5 – 03“) werden auf den
+    neuen Namen umbenannt (Wunsch des Nutzers 15.12.2026), sonst bleibt Vorhandenes unverändert.
+    Rückgabe: Liste (Vorlage, Ergebnis); Ergebnis None = unverändert vorhanden, sonst mit „umbenannt“ bei Umbenennung."""
     ergebnis = []
     for d in SYSTEME:
-        vorhanden = Systemvorlage.objects.filter(name=d["name"]).first()
+        vorhanden = (Systemvorlage.objects.filter(name=d["name"]).first()
+                     or Systemvorlage.objects.filter(name=d["alter_name"]).first())
         if vorhanden:
-            ergebnis.append((vorhanden, None))
+            if vorhanden.name == d["name"] and vorhanden.namensmuster == MUSTER:
+                ergebnis.append((vorhanden, None))
+                continue
+            vorhanden.name, vorhanden.namensmuster = d["name"], MUSTER
+            vorhanden.full_clean()
+            vorhanden.save(update_fields=["name", "namensmuster"])
+            e = systeme.zusammenstellen(vorhanden)  # neue Bezeichnung am Systemartikel; die gewählten Teile bleiben
+            vorhanden.refresh_from_db()
+            ergebnis.append((vorhanden, {**e, "umbenannt": True}))
             continue
         v = Systemvorlage(name=d["name"], aktiv=True, im_shop=False, kategorie=_kategorie(d["kategorie"]),
                           preisart=Systemvorlage.Preisart.MARGE, preiswert=Decimal("20"), lieferant=lieferant, ein_lieferant=True,
-                          namensmuster="{name}: {CPU} / {GPU} / {RAM} / {SSD} / {OS}")
+                          namensmuster=MUSTER)
         v.full_clean()
         v.save()
         for art, (kat, stich, aus, ek_min, ek_max) in d["plaetze"].items():
@@ -99,7 +111,8 @@ class Command(BaseCommand):
                 continue
             if e["vk"] is not None:
                 brutto = (e["vk"] * (1 + satz)).quantize(Decimal("0.01"))
-                self.stdout.write(f"{nr:>8}  {v.name}: {brutto:>8.2f} € brutto (Ziel {ziele[v.name]} €) · {e['meldung']}")
+                was = "umbenannt · " if e.get("umbenannt") else ""
+                self.stdout.write(f"{nr:>8}  {v.name}: {was}{brutto:>8.2f} € brutto (Ziel {ziele[v.name]} €) · {e['meldung']}")
             else:
                 fehlt += 1
                 self.stdout.write(self.style.WARNING(f"{nr:>8}  {v.name}: {e['meldung']}"))
