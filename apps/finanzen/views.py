@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.stammdaten.models import Kunde
-from apps.kern.rechte import nur_admin
+from apps.kern.rechte import ist_admin, nur_admin
 from apps.kern.seiten import blaettern
 from apps.verkauf.mail import SAMMELVERSAND_MAX, MailFehler
 from apps.verkauf.models import Beleg, Belegart
@@ -667,7 +667,8 @@ def datev_export(request):
 @mit_mandant
 def lastschrift(request):
     """Offene Rechnungen zum Einzug per SEPA-Basis-Lastschrift auswählen."""
-    gezogen = set(Lastschrift.objects.filter(mandant=request.mandant, aufgehoben=False).values_list("beleg_id", flat=True))
+    # je Rechnung die laufende Lastschrift: ihr Datum steht in der Tabelle, solange es steht, lässt sich keine Datei erzeugen
+    gezogen = {ls.beleg_id: ls for ls in Lastschrift.objects.filter(mandant=request.mandant, aufgehoben=False).order_by("erstellt_am")}
     zeilen, heute = [], timezone.localdate()
     for z in services.offene_rechnungen(request.mandant):
         if z["offen"] <= 0:  # Überzahlung lässt sich nicht einziehen
@@ -675,12 +676,13 @@ def lastschrift(request):
         if not z["beleg"].kunde.lastschrift:  # nur Kunden mit Haken „Lastschrift“ (Wunsch des Nutzers 10.12.2026)
             continue
         z["fehlt"] = lastschriftmodul.mandat_fehlt(z["beleg"].kunde)
-        z["gezogen"] = z["beleg"].pk in gezogen
+        z["lastschrift"] = gezogen.get(z["beleg"].pk)
+        z["gezogen"] = z["lastschrift"] is not None
         z["ist_faellig"] = z["faellig"] <= heute  # fällig: rot (Wunsch des Nutzers 10.12.2026)
         zeilen.append(z)
     morgen = date.today() + timedelta(days=1)
     return render(request, "finanzen/lastschrift.html", {
-        "zeilen": zeilen, "einzug": morgen.isoformat(),
+        "zeilen": zeilen, "einzug": morgen.isoformat(), "darf_zuruecksetzen": ist_admin(request.user),
         "historie": Lastschrift.objects.filter(mandant=request.mandant).select_related("beleg__kunde", "zahlung")[:50],
         "glaeubiger_fehlt": not request.mandant.glaeubiger_id or not request.mandant.iban})
 
@@ -698,7 +700,8 @@ def lastschrift_export(request):
             raise ValueError("Beim Kunden ist „Lastschrift“ nicht angehakt: " + ", ".join(ohne))
         bereits = set(Lastschrift.objects.filter(beleg__in=belege, aufgehoben=False).values_list("beleg__nummer", flat=True))
         if bereits:
-            raise ValueError("Schon eingezogen: " + ", ".join(sorted(bereits)))
+            raise ValueError("Für diese Rechnungen wurde schon eine Lastschriftdatei erzeugt: " + ", ".join(sorted(bereits))
+                             + ". Zum erneuten Erzeugen zuerst das Datum in der Spalte „SEPA erzeugt“ zurücksetzen.")
         zeilen = [(b, services.offen(b), lastschriftmodul.sequenz(b.kunde, request.mandant)) for b in belege]
         daten, msg_id = lastschriftmodul.erzeuge(request.mandant, zeilen, einzug)
     except (SepaFehler, ValueError) as fehler:

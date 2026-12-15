@@ -4,7 +4,8 @@ from django.contrib.auth.admin import UserAdmin as BasisUserAdmin
 
 from django import forms
 from django.core.exceptions import PermissionDenied
-from django.http import HttpResponseRedirect
+from django.http import HttpResponse, HttpResponseRedirect
+from django.urls import path, reverse
 from django.utils.html import format_html
 
 from .layout import aussehen_zuruecksetzen, hausfarbe
@@ -178,7 +179,7 @@ class MandantAdmin(admin.ModelAdmin):
     inlines = [ZahlungskontoInline, PlattformkontoInline]
     form = MandantForm
     list_display = ["kurzname", "firmenname", "ort", "aktiv"]
-    readonly_fields = ["erechnung_bereit", "shopware_shops", "logo_vorschau", "aussehen_zuruecksetzen_knopf", "smtp_passwort_status", "testmail_knopf", "angelegt_am", "geaendert_am", "geaendert_von"]
+    readonly_fields = ["erechnung_bereit", "shopware_shops", "logo_vorschau", "aussehen_zuruecksetzen_knopf", "smtp_passwort_status", "testmail_knopf", "mailvorschau_knopf", "angelegt_am", "geaendert_am", "geaendert_von"]
     actions = ["aussehen_zuruecksetzen"]
 
     @admin.display(description="E-Rechnung")
@@ -274,6 +275,35 @@ class MandantAdmin(admin.ModelAdmin):
             return "nicht lesbar – bitte neu eintragen (der Schlüssel der Anwendung wurde geändert)"
         return "nicht hinterlegt"
 
+    @admin.display(description="Aussehen der Mails")
+    def mailvorschau_knopf(self, obj):
+        if not obj or not obj.pk:
+            return "– nach dem ersten Speichern verfügbar –"
+        return format_html('<a class="button" href="{}" target="_blank" rel="noopener">Vorschau öffnen</a> '
+                           '<span class="help">Zeigt eine Beispielmail mit Unterschrift, Logo und Firmenfuß (gespeicherter Stand).</span>',
+                           reverse("admin:kern_mandant_mailvorschau", args=[obj.pk]))
+
+    def get_urls(self):
+        eigene = [path("<path:object_id>/mailvorschau/", self.admin_site.admin_view(self.mailvorschau), name="kern_mandant_mailvorschau")]
+        return eigene + super().get_urls()
+
+    def mailvorschau(self, request, object_id):
+        """Beispielmail im Browser: so sieht jede Mail dieses Mandanten für den angemeldeten Benutzer aus."""
+        import base64
+
+        from apps.verkauf.mail import BELEG_TEXT  # verkauf baut auf kern auf, daher erst hier
+        from apps.verkauf.mail_html import benutzername, logo_daten, mail_html
+
+        mandant = self.get_object(request, object_id)
+        if mandant is None or not self.has_view_or_change_permission(request, mandant):
+            raise PermissionDenied
+        text = (BELEG_TEXT % "die Rechnung").format(
+            anrede="Sehr geehrter Herr Mustermann", nummer="RE2026-000000", zahlungstext="Zahlbar innerhalb von 14 Tagen ohne Abzug.",
+            benutzer=benutzername(request.user) or mandant.firmenname)
+        daten, art = logo_daten(mandant)
+        quelle = f"data:image/{art};base64,{base64.b64encode(daten).decode()}" if daten else ""
+        return HttpResponse(mail_html(mandant, text, request.user, quelle))
+
     @admin.display(description="Testen")
     def testmail_knopf(self, obj):
         if not obj or not obj.pk:
@@ -283,17 +313,20 @@ class MandantAdmin(admin.ModelAdmin):
             '<span class="help">Sendet mit den gespeicherten Einstellungen an die eigene Adresse '
             '(sonst an die Absenderadresse). Geänderte Felder vorher speichern.</span>')
     fieldsets = [
-        ("Firma", {"fields": ["kurzname", "firmenname", "logo", "logo_vorschau", "strasse", "plz", "ort", "land", "telefon", "email", "aktiv"]}),
+        ("Firma", {"fields": ["kurzname", "firmenname", "logo", "logo_vorschau", "strasse", "plz", "ort", "land", "telefon", "email",
+                              "internet", "inhaber", "aktiv"]}),
         ("Artikel und Preise", {"fields": ["standard_vk"]}),
         ("Aussehen", {"fields": ["farbe", "flaechenmodus", "farbe_kopf", "farbe_leiste", "farbe_karte", "aussehen_zuruecksetzen_knopf"],
                       "description": "Layoutfarbe = Akzent (Links, Knöpfe, aktive Menüzeile). Flächenfarben = Hintergrund von Kopfbereich, "
                                      "Seitenleiste und Karten – neutral, in gleicher Tonart oder je Bereich frei gewählt."}),
-        ("Steuer und Bank", {"fields": ["ust_id", "steuernummer", "iban", "bic", "glaeubiger_id", "erechnung_bereit"]}),
+        ("Steuer und Bank", {"fields": ["ust_id", "steuernummer", "eori", "bankname", "iban", "bic", "glaeubiger_id", "erechnung_bereit"]}),
         ("E-Mail-Versand", {"fields": ["smtp_host", "smtp_port", "smtp_sicherheit", "smtp_benutzer", "smtp_passwort_status",
                                        "smtp_passwort_neu", "smtp_passwort_loeschen", "absender_email", "absender_name",
-                                       "kopie_an", "testmail_knopf"],
+                                       "kopie_an", "datenschutz_url", "testmail_knopf", "mailvorschau_knopf"],
                             "description": "Zugang zum Mail-Postfach dieses Mandanten. Alle Angaben einschließlich Passwort "
-                                           "werden hier eingetragen; mit „Testmail senden“ lässt sich der Versand prüfen."}),
+                                           "werden hier eingetragen; mit „Testmail senden“ lässt sich der Versand prüfen. "
+                                           "Jede Mail trägt die Unterschrift des Benutzers, das Logo und den Firmenfuß "
+                                           "(Angaben aus „Firma“ und „Steuer und Bank“; leere Angaben entfallen)."}),
         ("DATEV und Konten", {"fields": ["datev_berater", "datev_mandant", "datev_zahlungen", "konto_erloes_19", "konto_erloes_7", "konto_erloes_0",
                                          "konto_eg_lieferung", "konto_eg_leistung", "konto_ausfuhr", "konto_bank", "konto_kasse", "konto_skonto", "kostenstellen_konten"]}),
         ("Online-Shops (Shopware)", {"fields": ["shopware_shops"],

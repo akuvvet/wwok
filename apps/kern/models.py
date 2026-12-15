@@ -52,6 +52,13 @@ class Mandant(Zeitstempel):
     steuernummer = models.CharField("Steuernummer", max_length=30, blank=True)
     telefon = models.CharField("Telefon", max_length=50, blank=True)
     email = models.EmailField("E-Mail", blank=True)
+    # Angaben für den Firmenfuß der E-Mails (apps/verkauf/mail_html.py); leere Angaben entfallen dort
+    internet = models.CharField("Internet", max_length=200, blank=True, help_text="z. B. www.beispiel.de – erscheint im Fuß jeder E-Mail.")
+    inhaber = models.CharField("Inhaber", max_length=100, blank=True, help_text="Erscheint im Fuß jeder E-Mail.")
+    eori = models.CharField("EORI-Nummer", max_length=20, blank=True, help_text="Erscheint im Fuß jeder E-Mail.")
+    bankname = models.CharField("Bank", max_length=60, blank=True, help_text="Name der Bank zur IBAN, z. B. Commerzbank – erscheint im Fuß jeder E-Mail.")
+    datenschutz_url = models.URLField("Datenschutzinformation (Adresse)", blank=True,
+                                      help_text="Link „Datenschutzinformation“ im Fuß jeder E-Mail, z. B. https://www.beispiel.de/datenschutz")
     iban = models.CharField("IBAN", max_length=34, blank=True)
     bic = models.CharField("BIC", max_length=11, blank=True)
     glaeubiger_id = models.CharField("Gläubiger-ID (SEPA)", max_length=35, blank=True)
@@ -158,6 +165,12 @@ class Mandant(Zeitstempel):
         from .geheim import entschluesseln
 
         return entschluesseln(self.smtp_passwort_geheim) or os.environ.get(f"SMTP_PASSWORD_{self.kurzname.upper()}", "")
+
+    @property
+    def iban_lesbar(self):
+        """IBAN in Viererblöcken (DE02 3424 …)."""
+        roh = "".join((self.iban or "").split())
+        return " ".join(roh[i:i + 4] for i in range(0, len(roh), 4))
 
     @property
     def flaechen_css(self):

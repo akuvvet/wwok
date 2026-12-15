@@ -95,6 +95,55 @@ class LastschriftTest(TestCase):
         r = self.export([zweite])
         self.assertEqual(ET.fromstring(r.content).find(".//p:SeqTp", NS).text, "FRST")  # aufgehobene zählt nicht
 
+    def test_sepa_datum_steht_in_der_tabelle_und_sperrt_erneutes_erzeugen(self):
+        """Wunsch des Nutzers 15.12.2026: Datum der erzeugten Lastschrift in der Tabelle; solange es steht, keine zweite Datei."""
+        r = self.client.get(reverse("finanzen:lastschrift"))
+        self.assertContains(r, ">SEPA erzeugt</th>")
+        self.assertContains(r, f'name="auswahl" value="{self.re.pk}"')
+        self.assertNotContains(r, "sepa-zurueck-")
+        self.export([self.re])
+        ls = Lastschrift.objects.get()
+        r = self.client.get(reverse("finanzen:lastschrift"))
+        zeile = next(z for z in r.context["zeilen"] if z["beleg"].pk == self.re.pk)
+        self.assertEqual(zeile["lastschrift"], ls)
+        self.assertNotContains(r, f'name="auswahl" value="{self.re.pk}"')  # nicht mehr anhakbar
+        heute = date.today().strftime("%d.%m.%Y")
+        self.assertContains(r, f'form="sepa-zurueck-{ls.pk}"')  # Datum ist der Knopf zum Zurücksetzen …
+        self.assertContains(r, f"SEPA-Datum {heute} für {self.re.nummer} zurücksetzen?")  # … mit Rückfrage
+        r = self.client.post(reverse("finanzen:lastschrift_export"), {"auswahl": [self.re.pk], "einzug": self.morgen}, follow=True)
+        self.assertContains(r, "schon eine Lastschriftdatei erzeugt")
+        self.assertEqual(Lastschrift.objects.count(), 1)
+
+    def test_sepa_datum_zuruecksetzen_erlaubt_erneutes_erzeugen(self):
+        self.export([self.re])
+        ls = Lastschrift.objects.get()
+        seite = self.client.get(reverse("finanzen:lastschrift")).content.decode()
+        formular = seite.split(f'id="sepa-zurueck-{ls.pk}"')[1].split("</form>")[0]
+        self.assertIn(reverse("finanzen:lastschrift_aufheben", args=[ls.pk]), formular)
+        self.assertIn('name="grund" value="SEPA-Datum zurückgesetzt', formular)
+        self.client.post(reverse("finanzen:lastschrift_aufheben", args=[ls.pk]),
+                         {"grund": "SEPA-Datum zurückgesetzt – Lastschrift wird neu erzeugt"})
+        ls.refresh_from_db()
+        self.assertTrue(ls.aufgehoben)
+        r = self.client.get(reverse("finanzen:lastschrift"))
+        self.assertContains(r, f'name="auswahl" value="{self.re.pk}"')  # wieder anhakbar, Datum ist weg
+        self.assertNotContains(r, "sepa-zurueck-")
+        self.assertEqual(self.export([self.re]).status_code, 200)
+        self.assertEqual(Lastschrift.objects.filter(aufgehoben=False).count(), 1)
+
+    def test_sepa_datum_ohne_adminrecht_nur_anzeige(self):
+        self.export([self.re])
+        ls = Lastschrift.objects.get()
+        self.client.force_login(get_user_model().objects.create_user("mitarbeiter", password="x" * 14))
+        s = self.client.session
+        s["mandant_id"] = self.m.pk
+        s.save()
+        r = self.client.get(reverse("finanzen:lastschrift"))
+        self.assertContains(r, date.today().strftime("%d.%m.%Y"))
+        self.assertNotContains(r, "sepa-zurueck-")
+        self.client.post(reverse("finanzen:lastschrift_aufheben", args=[ls.pk]), {"grund": "x"})
+        self.assertFalse(Lastschrift.objects.get().aufgehoben)
+
     def test_aufheben_ohne_grund_wird_abgelehnt(self):
         self.export([self.re])
         ls = Lastschrift.objects.get()

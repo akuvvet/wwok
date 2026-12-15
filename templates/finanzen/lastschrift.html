@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titel %}Lastschrift-Einzug – wwok{% endblock %}
 {% block inhalt %}
-<style>.faellig, .faellig strong { color:var(--warn); font-weight:600; }</style>
+<style>.faellig, .faellig strong { color:var(--warn); font-weight:600; } .sepa-datum { padding:2px 8px; }</style>
 <div class="karte">
   <h1>Zahlungen Kunden: Lastschrift-Einzug · Mandant {{ request.mandant }}</h1>
   <p class="zeile"><a class="knopf leise" href="{% url 'finanzen:bank' %}">Bankabgleich</a>
@@ -15,7 +15,7 @@
      eine Rücklastschrift im Kontoauszug storniert sie wieder und hebt die Lastschrift auf.</p>
   <form method="post" action="{% url 'finanzen:lastschrift_export' %}">{% csrf_token %}
     <div class="scroll"><table>
-      <thead><tr><th></th><th>Rechnung</th><th>Kunde</th><th>Datum</th><th>Fällig</th><th class="zahl">offen</th><th>Mandat</th></tr></thead>
+      <thead><tr><th></th><th>Rechnung</th><th>Kunde</th><th>Datum</th><th>Fällig</th><th class="zahl">offen</th><th title="Datum, an dem die Lastschriftdatei für diese Rechnung erzeugt wurde. Solange es steht, lässt sich keine weitere Datei erzeugen.">SEPA erzeugt</th><th>Mandat</th></tr></thead>
       <tbody>
       {% for z in zeilen %}<tr>
         <td>{% if not z.fehlt and not z.gezogen %}<input type="checkbox" name="auswahl" value="{{ z.beleg.pk }}">{% endif %}</td>
@@ -23,13 +23,18 @@
         <td>{{ z.beleg.kunde.name1 }}</td><td>{{ z.beleg.belegdatum|date:"d.m.Y" }}</td>
         <td{% if z.ist_faellig %} class="faellig" title="fällig"{% endif %}>{{ z.faellig|date:"d.m.Y" }}</td>
         <td class="zahl{% if z.ist_faellig %} faellig{% endif %}"><strong>{{ z.offen|floatformat:"2g" }}</strong></td>
-        <td>{% if z.gezogen %}<span class="marke">bereits eingezogen</span>{% elif z.fehlt %}<span style="color:var(--warn)">fehlt: {{ z.fehlt }}</span>{% else %}{{ z.beleg.kunde.sepa_mandatsreferenz }}{% endif %}</td></tr>
-      {% empty %}<tr><td colspan="7">Keine offenen Rechnungen von Kunden mit Haken „Lastschrift“ (Kunde → Steuer &amp; Bank).</td></tr>{% endfor %}
+        <td>{% if z.lastschrift %}{% if darf_zuruecksetzen %}<button type="submit" class="leise sepa-datum" form="sepa-zurueck-{{ z.lastschrift.pk }}" title="Klicken, um das Datum zurückzusetzen – danach lässt sich die Lastschrift erneut erzeugen"
+            data-frage="SEPA-Datum {{ z.lastschrift.erstellt_am|date:'d.m.Y' }} für {{ z.beleg.nummer }} zurücksetzen? Danach kann die Lastschrift für diese Rechnung erneut erzeugt werden.{% if z.lastschrift.zahlung_id %} Die dazu gebuchte Zahlung wird storniert.{% endif %}">{{ z.lastschrift.erstellt_am|date:"d.m.Y" }}</button>{% else %}<span title="Zurücksetzen nur mit Berechtigung „Admin“">{{ z.lastschrift.erstellt_am|date:"d.m.Y" }}</span>{% endif %}{% else %}<span style="opacity:.5">–</span>{% endif %}</td>
+        <td>{% if z.fehlt %}<span style="color:var(--warn)">fehlt: {{ z.fehlt }}</span>{% else %}{{ z.beleg.kunde.sepa_mandatsreferenz }}{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="8">Keine offenen Rechnungen von Kunden mit Haken „Lastschrift“ (Kunde → Steuer &amp; Bank).</td></tr>{% endfor %}
       </tbody></table></div>
     <p class="zeile" style="margin-top:10px">
       <span><label>Einzugsdatum (mindestens morgen)</label><input type="date" name="einzug" value="{{ einzug }}" required></span>
       <button type="submit">Lastschriftdatei (pain.008) erzeugen</button></p>
   </form>
+  {# Zurücksetzen des SEPA-Datums: eigene Formulare außerhalb des Exportformulars, die Datumsknöpfe in der Tabelle verweisen darauf #}
+  {% if darf_zuruecksetzen %}{% for z in zeilen %}{% if z.lastschrift %}<form method="post" id="sepa-zurueck-{{ z.lastschrift.pk }}" action="{% url 'finanzen:lastschrift_aufheben' z.lastschrift.pk %}" hidden>{% csrf_token %}
+    <input type="hidden" name="grund" value="SEPA-Datum zurückgesetzt – Lastschrift wird neu erzeugt"></form>{% endif %}{% endfor %}{% endif %}
 </div>
 {% if historie %}
 <div class="karte">
