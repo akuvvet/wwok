@@ -215,11 +215,24 @@ def bilder_speichern(artikel, plan):
             neu.save()
 
 
-def artikel_tabs(form, mandantform, komponenten, fehler=False, bilder=None, bilderfehler=False):
+def systemteile(artikel) -> list:
+    """Preislistenteile (P) eines Komplettsystems zur Ansicht im Reiter „Komponenten“ (Wunsch des Nutzers 15.12.2026);
+    gepflegt werden sie über die Systemvorlage, nicht in der Maske."""
+    if artikel is None or not artikel.pk:
+        return []
+    return [{"platz": k.platz.get_art_display() if k.platz_id else "", "nummer": k.preislistenartikel.nummer,
+             "bezeichnung": k.preislistenartikel.bezeichnung, "lieferant": k.preislistenartikel.lieferant.kurz,
+             "bestand": k.preislistenartikel.bestand, "menge": k.menge, "ek": k.preislistenartikel.ek}
+            for k in artikel.komponenten.filter(preislistenartikel__isnull=False)
+            .select_related("preislistenartikel__lieferant", "platz").order_by("reihenfolge", "pk")]
+
+
+def artikel_tabs(form, mandantform, komponenten, fehler=False, bilder=None, bilderfehler=False, artikel=None):
     """Artikel-Registerkarten; Komponenten (nur Typ G) und Bilder stehen nach den Preisen."""
     tabs = baue_tabs("artikel", form, [], mandantform)
+    vorlage = getattr(artikel, "systemvorlage", None) if artikel is not None and artikel.pk else None
     tabs.insert(2, {"id": "komponenten", "titel": "Komponenten", "felder": [], "form": None, "formset": None, "extra": None,
-                    "komponenten": komponenten, "fehler": fehler})
+                    "komponenten": komponenten, "fehler": fehler, "systemteile": systemteile(artikel), "systemvorlage": vorlage})
     bilder = bilder or []
     tabs.insert(3, {"id": "bilder", "titel": "Bilder", "felder": [], "form": None, "formset": None, "extra": None,
                     "daten": bilder, "anzahl": len(bilder), "max": MAX_BILDER, "max_bytes": MAX_BILD_BYTES,
@@ -508,7 +521,7 @@ def artikel_bearbeiten(request, pk=None):
     antwort = render(request, "stammdaten/modal.html", {
         "titel": f"Artikel {instanz.nummer} – {instanz.bezeichnung}" if pk else "Neuer Artikel",
         "tabs": artikel_tabs(form, mandantform, komponenten, bool(form.non_field_errors()),
-                             bilder_daten(instanz, bilder_kopie), bool(bildfehler)), "form": form, "neu": not pk, "warnung": warnung,
+                             bilder_daten(instanz, bilder_kopie), bool(bildfehler), artikel=instanz if pk else None), "form": form, "neu": not pk, "warnung": warnung,
         "trotzdem_text": "Trotzdem speichern",
         "aktion": request.path, "kunde": False, "mandant": mandant, "kopie_von": vorlage, "kopie_bilder": bool(bilder_kopie),
         "kopie_von_pl": pl_eintrag, "kopie_artikel": instanz if pk else None, "we_para": we_para})
