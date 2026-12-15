@@ -57,7 +57,9 @@ def anlegen(lieferant, windows, stdout=None) -> list:
             p.full_clean()
             p.save()
         Systemplatz.objects.create(vorlage=v, art=Systemplatz.Art.OS, reihenfolge=REIHENFOLGE.index("OS"), artikel=windows)
-        ergebnis.append((v, systeme.zusammenstellen(v)))
+        e = systeme.zusammenstellen(v)
+        v.refresh_from_db()  # der Systemartikel (G-Nummer) entsteht beim Zusammenstellen an einer frisch geladenen Vorlage
+        ergebnis.append((v, e))
     return ergebnis
 
 
