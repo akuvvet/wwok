@@ -44,15 +44,30 @@ class RechnungMehrereWareneingaengeTest(TestCase):
         self.assertContains(seite, self.b.nummer, count=2)  # Bestell-Nr. bei beiden Wareneingängen
         self.assertContains(seite, 'id="we-summe"')
         self.assertContains(seite, 'data-netto="10.00"')
-        self.client.post(url, {"wareneingang": [self.we1.pk, self.we2.pk]})
+        antwort = self.client.post(url, {"wareneingang": [self.we1.pk, self.we2.pk]}, follow=True)
+        # nach dem Speichern ist die Rechnung abgeschlossen: es erscheint die Rechnungsübersicht mit dem Ergebnis
+        self.assertRedirects(antwort, reverse("einkauf:rechnungen"))
+        self.assertContains(antwort, f"Verknüpfung für Rechnung {self.lr.rechnungsnummer} gespeichert – passt zur Rechnung.")
         self.assertEqual(set(self.lr.wareneingaenge.values_list("pk", flat=True)), {self.we1.pk, self.we2.pk})
         a = self.lr.abgleich()
         self.assertEqual((a["wareneingang_netto"], a["ok"]), (D("20.00"), True))
         self.assertContains(self.client.get(url), "passt zur Rechnung")
 
     def test_nur_eine_teillieferung_zeigt_abweichung(self):
-        self.client.post(reverse("einkauf:rechnung", args=[self.lr.pk]), {"wareneingang": [self.we1.pk]})
+        antwort = self.client.post(reverse("einkauf:rechnung", args=[self.lr.pk]), {"wareneingang": [self.we1.pk]}, follow=True)
         self.assertTrue(self.lr.abgleich()["offen"])
+        self.assertRedirects(antwort, reverse("einkauf:rechnungen"))
+        self.assertContains(antwort, "gespeichert – Abweichung")
+
+    def test_vergebener_wareneingang_bleibt_auf_der_rechnung(self):
+        andere = Lieferantenrechnung.objects.create(mandant=self.m, lieferant=self.lf, rechnungsnummer="R-ANDERE",
+                                                    datum=timezone.localdate(), faellig=timezone.localdate(),
+                                                    netto=D("10"), brutto=D("11.90"))
+        andere.wareneingaenge.add(self.we1)
+        url = reverse("einkauf:rechnung", args=[self.lr.pk])
+        antwort = self.client.post(url, {"wareneingang": [self.we1.pk, self.we2.pk]})
+        self.assertRedirects(antwort, url, fetch_redirect_response=False)  # Hinweis steht auf der Rechnung, nicht in der Übersicht
+        self.assertEqual(set(self.lr.wareneingaenge.values_list("pk", flat=True)), {self.we2.pk})
 
     def test_beim_erfassen_direkt_verknuepfen(self):
         liste = self.client.get(reverse("einkauf:rechnung_wareneingaenge"), {"lieferant": self.lf.pk}).json()["wareneingaenge"]
