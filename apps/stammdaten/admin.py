@@ -857,13 +857,13 @@ class SystemvorlageAdmin(admin.ModelAdmin):
     list_display = ["name", "aktiv", "im_shop", "artikel", "vollstaendig", "meldung", "letzter_lauf"]
     list_filter = ["aktiv", "im_shop", "vollstaendig"]
     search_fields = ["name", "artikel__nummer"]
-    autocomplete_fields = ["artikel", "montage"]
+    autocomplete_fields = ["artikel", "montage", "lieferant"]
     readonly_fields = ["stand", "letzter_lauf", "knopf"]
     inlines = [SystemplatzInline, SystemwechselInline]
     actions = ["pruefen", "neu_zusammenstellen"]
     fieldsets = [
         ("Vorlage", {"fields": ["name", ("aktiv", "im_shop"), "artikel", "kategorie", "namensmuster"]}),
-        ("Preis", {"fields": [("preisart", "preiswert"), "montage", "ek_budget", "ein_lieferant"]}),
+        ("Preis", {"fields": [("preisart", "preiswert"), "montage", "ek_budget", "ein_lieferant", "lieferant"]}),
         ("Stand", {"fields": ["stand", "letzter_lauf", "knopf"]}),
     ]
 
