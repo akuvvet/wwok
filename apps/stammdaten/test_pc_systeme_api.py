@@ -102,12 +102,40 @@ class PcSystemeAnlegenTest(TestCase):
         self.assertEqual(Systemvorlage.objects.count(), 40)
         self.assertEqual(Artikel.objects.filter(typ="G").count(), 40)
 
+    def test_bezeichnung_ist_der_kurze_name(self):
+        self.befehl()
+        for v in Systemvorlage.objects.select_related("artikel"):
+            self.assertTrue(v.name.startswith("PC System "), v.name)
+            self.assertEqual(v.artikel.bezeichnung, v.name)
+        self.assertTrue(Systemvorlage.objects.filter(name="PC System AMD Ryzen 5 5600 RTX 5060").exists())
+
+    def test_alte_namen_werden_umbenannt_teile_und_nummern_bleiben(self):
+        self.befehl()
+        vorher = {}
+        for d in SYSTEME:  # Stand wie nach dem ersten Lauf auf dem Server (Version 0.62.10)
+            v = Systemvorlage.objects.get(name=d["name"])
+            Systemvorlage.objects.filter(pk=v.pk).update(name=d["alter_name"], namensmuster="{name}: {CPU} / {GPU} / {RAM} / {SSD} / {OS}")
+            systeme.zusammenstellen(v)
+            v.refresh_from_db()
+            self.assertTrue(v.artikel.bezeichnung.startswith(d["alter_name"]))
+            vorher[v.pk] = (v.artikel.nummer, sorted(v.artikel.komponenten.values_list("preislistenartikel_id", flat=True), key=str))
+        text = self.befehl()
+        self.assertEqual(text.count("umbenannt"), 40)
+        self.assertEqual(Systemvorlage.objects.count(), 40)
+        for v in Systemvorlage.objects.select_related("artikel"):
+            self.assertEqual(v.artikel.bezeichnung, v.name)
+            self.assertFalse(v.artikel.online)
+            self.assertEqual(vorher[v.pk], (v.artikel.nummer, sorted(v.artikel.komponenten.values_list("preislistenartikel_id", flat=True),
+                                                                      key=str)))
+        self.assertNotIn("umbenannt", self.befehl())  # dritter Lauf: nichts mehr zu tun
+
     def test_zielpreise_liegen_in_den_vorgaben(self):
         spannen = {"R5": (815, 1490), "R7": (1149, 2350), "I5": (1090, 1490), "I7": (1590, 2890)}
         for d in SYSTEME:
             lo, hi = spannen[d["klasse"]]
             self.assertTrue(lo * 0.97 <= d["ziel"] <= hi * 1.01, d["name"])
         self.assertEqual(len({d["name"] for d in SYSTEME}), 40)
+        self.assertTrue(all(len(d["name"]) <= 100 for d in SYSTEME))
 
     def test_unbekannter_windows_artikel(self):
         from django.core.management.base import CommandError
