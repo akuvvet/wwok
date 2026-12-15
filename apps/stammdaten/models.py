@@ -1394,6 +1394,10 @@ class Systemvorlage(Zeitstempel):
                                     help_text="Liegt die Summe der Komponenten darüber, geht das System offline. Leer = ohne Grenze.")
     ein_lieferant = models.BooleanField("möglichst alles von einem Lieferanten", default=True,
                                         help_text="Wegen Versandkosten und gemeinsamer Lieferung; sonst günstigster EK je Teil.")
+    lieferant = models.ForeignKey("Lieferant", on_delete=models.PROTECT, null=True, blank=True, related_name="systemvorlagen",
+                                  verbose_name="nur Preisliste von",
+                                  help_text="Gesetzt: alle Plätze nehmen nur Artikel aus der Preisliste dieses Lieferanten (z. B. API). "
+                                            "Leer = alle Lieferanten.")
     vollstaendig = models.BooleanField("vollständig", default=False, editable=False)
     meldung = models.CharField("letzte Meldung", max_length=500, blank=True, editable=False)
     letzter_lauf = models.DateTimeField("zuletzt zusammengestellt", null=True, blank=True, editable=False)

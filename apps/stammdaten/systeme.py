@@ -37,6 +37,8 @@ TRENNER = r"[/|,;–-]"
 def kandidaten_qs(platz):
     """Preislistenartikel, die die Kriterien des Platzes erfüllen (ohne die CPU-Grafik-Regel)."""
     qs = Preislistenartikel.objects.filter(bestand__gte=platz.mindestbestand, ek__gt=0, lieferant__gesperrt=False)
+    if platz.vorlage.lieferant_id:  # „nur Preisliste von“ (z. B. API, Wunsch des Nutzers 15.12.2026)
+        qs = qs.filter(lieferant_id=platz.vorlage.lieferant_id)
     if platz.kategorien_liste:
         bedingung = Q()
         for k in platz.kategorien_liste:
@@ -71,8 +73,9 @@ def kandidaten(platz, ohne_gpu: bool) -> list:
 def passt(platz, p, ohne_gpu: bool) -> bool:
     if p is None:
         return False
-    if platz.fest:  # fest: nur lieferbar muss er sein
-        return (p.bestand or 0) >= platz.mindestbestand and not p.lieferant.gesperrt
+    if platz.fest:  # fest: nur lieferbar muss er sein (und vom vorgegebenen Lieferanten kommen)
+        return ((p.bestand or 0) >= platz.mindestbestand and not p.lieferant.gesperrt
+                and (not platz.vorlage.lieferant_id or p.lieferant_id == platz.vorlage.lieferant_id))
     return not _cpu_ohne_grafik(platz, ohne_gpu, p) and kandidaten_qs(platz).filter(pk=p.pk).exists()
 
 
