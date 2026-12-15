@@ -137,6 +137,27 @@ class PcSystemeAnlegenTest(TestCase):
         self.assertEqual(len({d["name"] for d in SYSTEME}), 40)
         self.assertTrue(all(len(d["name"]) <= 100 for d in SYSTEME))
 
+    def test_maske_zeigt_die_teile_im_reiter_komponenten(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.kern.models import Mandant
+        m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.befehl()
+        v = Systemvorlage.objects.get(name="PC System AMD Ryzen 5 5600 RTX 5060")
+        self.client.force_login(get_user_model().objects.create_superuser("chef", "c@example.test", "x" * 14))
+        s = self.client.session
+        s["mandant_id"] = m.pk
+        s.save()
+        r = self.client.get(reverse("stammdaten:artikel_bearbeiten", args=[v.artikel.pk]))
+        self.assertEqual(r.status_code, 200)
+        text = r.content.decode()
+        self.assertIn("hier nur zur Ansicht", text)
+        for k in v.artikel.komponenten.filter(preislistenartikel__isnull=False).select_related("preislistenartikel"):
+            self.assertIn(k.preislistenartikel.bezeichnung, text)
+        self.assertIn("Ryzen 5 5600 retail", text)
+        self.assertIn("5060 8GB retail", text)
+
     def test_unbekannter_windows_artikel(self):
         from django.core.management.base import CommandError
         with self.assertRaises(CommandError):
