@@ -44,7 +44,7 @@
           {% endif %}
           <button type="submit" name="aktion" value="ignorieren" class="leise" data-frage="Diesen Umsatz ignorieren?">Ignorieren</button>
         </form>
-        {% if u.vorschlag %}<small style="color:var(--warn)">Vorschlag: Betrag übersteigt den offenen Betrag – prüfen und buchen</small>{% endif %}
+        {% if u.vorschlag %}<small style="color:var(--warn)">Vorschlag: Rechnungsnummer gefunden, der Betrag passt nicht genau – prüfen und buchen</small>{% endif %}
         {% if u.lieferanten_auswahl %}
         <form method="post" action="{% url 'finanzen:bank_zuordnen' u.pk %}" class="zeile" style="margin-top:4px">{% csrf_token %}
           <select name="lieferantenzahlung" aria-label="Lieferantenrechnung" title="Abbuchung als Zahlung einer Lieferantenrechnung buchen; ist der Betrag kleiner als der offene Betrag, wird eine Teilzahlung gebucht">

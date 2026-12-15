@@ -1287,11 +1287,17 @@ def rechnung_detail(request, rechnung_id):
         frei = Wareneingang.objects.filter(pk__in=ids, mandant=request.mandant, lieferant=r.lieferant).exclude(
             rechnungen__in=Lieferantenrechnung.objects.exclude(pk=r.pk)) \
             .filter(Q(ersatz_fuer__isnull=True) | Q(pk__in=bisher))  # ein WE je Rechnung; Ersatz aus einer Rücksendung gehört zu keiner
-        if frei.count() < len(set(ids)):
-            messages.warning(request, "Wareneingänge, die schon zu einer anderen Rechnung gehören, wurden nicht verknüpft.")
+        unvollstaendig = frei.count() < len(set(ids))
         r.wareneingaenge.set(frei)
-        messages.success(request, "Verknüpfung gespeichert.")
-        return redirect("einkauf:rechnung", rechnung_id=r.pk)
+        if unvollstaendig:  # hier gibt es noch etwas zu klären: auf der Rechnung bleiben
+            messages.warning(request, "Wareneingänge, die schon zu einer anderen Rechnung gehören, wurden nicht verknüpft.")
+            messages.success(request, "Verknüpfung gespeichert.")
+            return redirect("einkauf:rechnung", rechnung_id=r.pk)
+        # Damit ist die Rechnung fertig bearbeitet: zurück zur Übersicht (Wunsch des Nutzers 15.12.2026)
+        a = r.abgleich()
+        ergebnis = "" if not a["verknuepft"] else " – passt zur Rechnung" if a["ok"] else f" – Abweichung {a['differenz']} €"
+        messages.success(request, f"Verknüpfung für Rechnung {r.rechnungsnummer} gespeichert{ergebnis}.")
+        return redirect("einkauf:rechnungen")
     verknuepft = set(r.wareneingaenge.values_list("pk", flat=True))
     kandidaten = services.freie_wareneingaenge(request.mandant, r.lieferant, r)
     return render(request, "einkauf/rechnung.html", {

@@ -178,6 +178,43 @@ def finde_rechnungen(mandant, zweck: str) -> list:
     return gefunden
 
 
+KURZ_STELLEN = 5  # so viele Ziffern braucht eine Rechnungsnummer ohne „RE2026-“, damit sie allein im Text zählt
+IBAN_IM_TEXT = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
+
+
+def _kurzmuster(nummer: str):
+    """Suchmuster für die Zählnummer allein: Kunden schreiben statt RE2026-519098 oft nur „519098“, „Re. 519098“ oder
+    „R2026-519098“. Führende Nullen dürfen fehlen, wenn mindestens KURZ_STELLEN Ziffern bleiben (RE2026-00012: nur „00012“)."""
+    teil = (nummer or "").rsplit("-", 1)[-1]
+    if not teil.isdigit():
+        return None
+    kurz = teil.lstrip("0")
+    if len(kurz) >= KURZ_STELLEN:
+        return re.compile(rf"(?<![0-9])0*{kurz}(?![0-9])")
+    return re.compile(rf"(?<![0-9]){teil}(?![0-9])") if len(teil) >= KURZ_STELLEN else None
+
+
+def finde_kurz(mandant, zweck: str, abgleich=None) -> list:
+    """Offene Rechnungen, deren Zählnummer ohne „RE2026-“ im Text steht: [(Beleg, offener Betrag)] in der Reihenfolge des
+    Textes. Nur ein Hinweis – gebucht wird damit allein bei genau passendem Betrag (zuordnen_automatisch)."""
+    text = IBAN_IM_TEXT.sub(" ", (zweck or "").upper())
+    if not re.search(rf"\d{{{KURZ_STELLEN}}}", text):
+        return []
+    offene = getattr(abgleich, "kundenrechnungen", None)
+    if offene is None:  # je Import nur einmal laden
+        offene = [(z["beleg"], _kurzmuster(z["beleg"].nummer)) for z in services.offene_rechnungen(mandant) if z["offen"] > 0]
+        if abgleich is not None:
+            abgleich.kundenrechnungen = offene
+    treffer = []
+    for beleg, muster in offene:
+        stelle = muster.search(text) if muster else None
+        if stelle:
+            offen = services.offen(beleg)  # frisch: ein früherer Umsatz desselben Imports kann schon gebucht haben
+            if offen > 0:
+                treffer.append((stelle.start(), beleg.pk, beleg, offen))
+    return [(b, o) for _, _, b, o in sorted(treffer, key=lambda t: t[:2])]
+
+
 def finde_rechnung(mandant, zweck: str):
     treffer = finde_rechnungen(mandant, zweck)
     return treffer[0] if treffer else None
@@ -369,7 +406,18 @@ def zuordnen_automatisch(umsatz, benutzer=None, abgleich=None) -> bool:
         lastschriften_buchen(umsatz, lastschriften, benutzer)
         return True
     belege = finde_rechnungen(umsatz.mandant, umsatz.zweck)
-    if not belege:  # keine Kundenrechnung: vielleicht zahlt ein Lieferant eine Gutschrift aus
+    if not belege:
+        # nur die Zählnummer im Text (Entscheidung des Nutzers 15.12.2026): gebucht wird allein bei genau passendem Betrag –
+        # alle genannten Rechnungen zusammen oder genau eine davon; sonst Vorschlag
+        kurz = finde_kurz(umsatz.mandant, umsatz.zweck, abgleich)
+        genau = [b for b, offen in kurz if offen == umsatz.betrag]
+        if kurz and sum(offen for _, offen in kurz) == umsatz.betrag:
+            zuordnen(umsatz, [b for b, _ in kurz], benutzer)
+            return True
+        if len(genau) == 1:
+            zuordnen(umsatz, genau, benutzer)
+            return True
+        # keine Kundenrechnung: vielleicht zahlt ein Lieferant eine Gutschrift aus
         sicher = [g for g, nr_im_text in gutschrift_treffer(umsatz) if nr_im_text]
         if len(sicher) == 1:
             try:
@@ -377,6 +425,9 @@ def zuordnen_automatisch(umsatz, benutzer=None, abgleich=None) -> bool:
             except ValueError:  # z. B. Restguthaben inzwischen verrechnet: bleibt offen zur Prüfung
                 return False
             return True
+        if kurz and umsatz.vorschlag_id != kurz[0][0].pk:
+            umsatz.vorschlag = kurz[0][0]
+            umsatz.save(update_fields=["vorschlag"])
         return False
     umsatz.vorschlag = belege[0]
     teile, rest = aufteilen(umsatz.betrag, belege)
@@ -417,11 +468,12 @@ def vorschlaege_nachbuchen(mandant, benutzer=None) -> int:
     anzahl = 0
     offene = Bankumsatz.objects.filter(mandant=mandant, status=Bankumsatz.OFFEN).order_by("buchungsdatum", "id")
     # erst Eingänge, dann Rücklastschriften, die auf ihre Gutschrift gewartet haben
-    for umsatz in list(offene.filter(betrag__gt=0)) + list(offene.filter(betrag__lt=0, vorschlag__isnull=False)):
-        if zuordnen_automatisch(umsatz, benutzer):
-            anzahl += 1
     from . import bank_lieferanten
-    return anzahl + bank_lieferanten.nachbuchen(mandant, benutzer, auch_offene=True)
+    abgleich = bank_lieferanten.Abgleich(mandant)
+    for umsatz in list(offene.filter(betrag__gt=0)) + list(offene.filter(betrag__lt=0, vorschlag__isnull=False)):
+        if zuordnen_automatisch(umsatz, benutzer, abgleich):
+            anzahl += 1
+    return anzahl + bank_lieferanten.nachbuchen(mandant, benutzer, abgleich, auch_offene=True)
 
 
 def _gebunden(umsatz) -> bool:
