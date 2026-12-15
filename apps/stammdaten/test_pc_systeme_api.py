@@ -94,7 +94,9 @@ class PcSystemeAnlegenTest(TestCase):
             self.assertTrue(teile.filter(komponente=self.win).exists())
         self.assertEqual(Systemvorlage.objects.filter(kategorie__name="AMD Ryzen 5").count(), 10)
         self.assertEqual(Systemvorlage.objects.filter(plaetze__art=ART.GPU).count(), 38)  # zwei Office-PCs mit APU
-        self.assertIn("Artikelnummern: ", text)
+        nummern = sorted(Artikel.objects.filter(typ="G").values_list("nummer", flat=True))
+        zeile = next(z for z in text.splitlines() if z.startswith("Artikelnummern: "))
+        self.assertEqual(sorted(zeile.removeprefix("Artikelnummern: ").split(", ")), nummern)  # echte G-Nummern, kein „–“
         # zweiter Lauf: nichts doppelt
         self.befehl()
         self.assertEqual(Systemvorlage.objects.count(), 40)
