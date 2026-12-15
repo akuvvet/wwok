@@ -3,7 +3,7 @@ import os
 import re
 from string import Formatter
 
-from django.core.mail import EmailMessage, get_connection
+from django.core.mail import EmailMultiAlternatives, get_connection
 from django.utils import timezone
 
 from apps.kern.models import Mandant
@@ -15,7 +15,9 @@ ARTIKEL = {Belegart.ANGEBOT: "unser Angebot", Belegart.AUFTRAG: "die Bestellbest
            Belegart.LIEFERSCHEIN: "den Lieferschein", Belegart.RECHNUNG: "die Rechnung",
            Belegart.GUTSCHRIFT: "die Gutschrift", Belegart.NACHLIEFERSCHEIN: "den Nachlieferschein",
            Belegart.PROFORMA: "die Proforma-Rechnung", Belegart.PROFORMA_STORNO: "den Storno zur Proforma-Rechnung"}
-GRUSS = "Mit freundlichen Grüßen\n{firma}"
+# Unterschrift ist der angemeldete Benutzer (Wunsch des Nutzers 15.12.2026); der Firmenfuß mit Logo kommt beim Senden dazu (mail_html.py)
+GRUSS = "Mit freundlichen Grüßen\n{benutzer}"
+ALTER_GRUSS = "Mit freundlichen Grüßen\n{firma}"
 BELEG_TEXT = "{anrede},\n\nanbei erhalten Sie %s {nummer}.\n{zahlungstext}\n\nBei Fragen melden Sie sich gerne.\n\n" + GRUSS
 
 # Standardtexte: Erstbefüllung der Mailvorlagen und Rückfall bei fehlender Zeile oder fehlerhaften Klammern
@@ -60,6 +62,7 @@ PLATZHALTER = {
     Mailart.REPARATUR_LAEUFT: REPARATUR_WERTE,
     Mailart.REPARATUR_FERTIG: REPARATUR_WERTE,
 }
+PLATZHALTER = {art: werte + ("benutzer",) for art, werte in PLATZHALTER.items()}  # {benutzer} gilt in jeder Vorlage
 PFLICHT = {Mailart.ESD: ("keys",)}  # ohne diesen Platzhalter wäre die Mail nutzlos
 FORMATFEHLER = (ValueError, IndexError, KeyError, AttributeError, TypeError)
 
@@ -129,6 +132,10 @@ def bezahlt_betrag(beleg):
 
 def ausfuellen(mandant, art, werte: dict):
     """Betreff und Text aus der Mailvorlage des Mandanten (oder dem Standard) mit eingesetzten Platzhaltern."""
+    from apps.kern.middleware import aktueller_benutzer
+    from .mail_html import benutzername
+    werte = {**werte}
+    werte.setdefault("benutzer", benutzername(aktueller_benutzer()) or mandant.firmenname)
     vorlage = Mailvorlage.objects.filter(mandant=mandant, art=art).first()
     betreff, text = (vorlage.betreff, vorlage.text) if vorlage else STANDARD[art]
     try:
@@ -214,12 +221,14 @@ def senden_an(mandant, an: str, betreff: str, text: str, pdf: bytes = None, date
     protokoll = MailVersand(beleg=beleg, mandant=mandant, bezug=bezug, an=", ".join(empfaenger), betreff=betreff,
                             text=text, benutzer=benutzer)
     try:
-        nachricht = EmailMessage(
+        nachricht = EmailMultiAlternatives(
             subject=betreff, body=text, to=empfaenger, bcc=[mandant.kopie_an] if mandant.kopie_an else [],
             from_email=f"{mandant.absender_name or mandant.firmenname} <{mandant.absender_email}>",
             connection=verbindung(mandant))
         if pdf:
             nachricht.attach(dateiname, pdf, "application/pdf")
+        from .mail_html import html_anhaengen
+        html_anhaengen(nachricht, mandant, text, benutzer)  # gestaltete Fassung mit Logo und Firmenfuß; der reine Text bleibt enthalten
         nachricht.send()
         protokoll.erfolgreich = True
     except Exception as fehler:  # Protokoll auch bei Fehlern, Meldung an die Maske
