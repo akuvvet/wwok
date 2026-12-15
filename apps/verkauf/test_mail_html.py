@@ -61,26 +61,22 @@ class MailHtmlTest(TestCase):
         for art in Mailart:
             self.assertEqual(vorlage_fehler(art, "Betreff", "{keys} Text {benutzer}" if art == Mailart.ESD else "Text {benutzer}"), "", art)
 
-    def test_html_hat_text_fetten_namen_und_firmenfuss(self):
-        html = mail_html(self.m, "Sehr geehrte Frau Beispiel,\n\n<b>Text</b> siehe https://example.test/x\n\nMit freundlichen Grüßen\nA. Kunze",
-                         self.benutzer)
-        self.assertIn("Sehr geehrte Frau Beispiel,", html)
-        self.assertIn("&lt;b&gt;Text&lt;/b&gt;", html)  # Eingaben werden nie als HTML übernommen
+    def test_visitenkarte(self):
+        html = mail_html(self.m, "Hallo <b>, siehe https://example.test/x\n\nMit freundlichen Grüßen\nA. Kunze\n\nPS: Nachsatz", self.benutzer)
         self.assertIn('<a href="https://example.test/x"', html)
-        self.assertIn('<strong style="font-size:17px">A. Kunze</strong>', html)
-        self.assertIn('src="cid:logo"', html)
-        self.assertIn("background:#83bb2a", html)  # Linie in der Mandantenfarbe
-        for wert in ("ZONE Testhandel", "Musterstr. 9 - 12345 Musterstadt", "+49 000 111", "www.zone.example", "Erika Muster",
-                     "DE000000000", "1/2/3", "DE0000", "Testbank", "DE02 1203 0000 0000 2020 51",
-                     'href="https://www.zone.example/datenschutz"', 'href="mailto:a.kunze@zone.example"'):
+        self.assertIn("PS: Nachsatz", html)  # nur die Namenszeile wandert in die Karte
+        self.assertEqual(html.count("A. Kunze"), 1)  # der Name steht nur in der Karte, nicht doppelt
+        self.assertIn("Hallo &lt;b&gt;,", html)
+        for wert in ('href="tel:+49000111"', 'href="mailto:a.kunze@zone.example"', 'href="https://www.zone.example"', "border-left:5px solid #83bb2a",
+                     "Inhaber Erika Muster", "USt-ID DE000000000", "EORI DE0000", "Testbank DE02 1203 0000 0000 2020 51",
+                     'href="https://www.zone.example/datenschutz"', 'src="cid:logo"'):
             self.assertIn(wert, html)
-
-    def test_leere_angaben_entfallen(self):
-        Mandant.objects.filter(pk=self.m.pk).update(inhaber="", eori="", datenschutz_url="", internet="")
+        Mandant.objects.filter(pk=self.m.pk).update(telefon="", internet="", inhaber="", datenschutz_url="")
         self.m.refresh_from_db()
-        html = mail_html(self.m, "Text", None, "")
-        for wort in ("Inhaber", "EORI", "Datenschutzinformation", "Internet", "<img"):
+        html = mail_html(self.m, "Hallo", None, "")
+        for wort in ("tel:", "Inhaber", "Datenschutzinformation", "<img"):
             self.assertNotIn(wort, html)
+        self.assertIn("ZONE Testhandel", html)
 
     def test_eigene_adresse_nur_in_der_domain_des_mandanten(self):
         self.assertEqual(kontakt_email(self.m, self.benutzer), "a.kunze@zone.example")
@@ -122,6 +118,7 @@ class MailHtmlTest(TestCase):
         self.assertContains(r, "C. Chef")
         self.assertContains(r, 'src="data:image/png;base64,')
         self.assertContains(r, "ZONE Testhandel")
+        self.assertContains(r, "border-radius:999px")  # Kontaktknöpfe der Visitenkarte
         self.client.logout()
         self.assertEqual(self.client.get(reverse("admin:kern_mandant_mailvorschau", args=[self.m.pk])).status_code, 302)
 
@@ -142,3 +139,27 @@ class MailvorlageMigrationTest(TestCase):
         self.assertEqual(standard.text, "Hallo\n\nMit freundlichen Grüßen\n{benutzer}")
         self.assertEqual(eigen.text, "Hallo\n\nViele Grüße\n{firma}")
         self.assertTrue(mahnung.text.endswith("{firma}"))
+
+
+@override_settings(MEDIA_ROOT=MEDIEN)
+class LogoInhaberMigrationTest(TestCase):
+    def test_fuellt_nur_leere_angaben(self):
+        import importlib
+
+        from django.apps import apps as registry
+        migration = importlib.import_module("apps.kern.migrations.0016_mandant_logo_inhaber")
+        okay = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        zone = Mandant.objects.create(kurzname="ZONE", firmenname="ZONE Handel", inhaber="Schon Eingetragen")
+        zone.logo.save("eigen.png", SimpleUploadedFile("eigen.png", png()))
+        andere = Mandant.objects.create(kurzname="DRITTE", firmenname="Dritte Firma")
+        migration.einspielen(registry, None)
+        for m in (okay, zone, andere):
+            m.refresh_from_db()
+        self.assertEqual(okay.inhaber, "Oguz Özdemir")
+        self.assertTrue(okay.logo.name.endswith(".jpg"))
+        with okay.logo.open("rb") as datei:
+            self.assertEqual(datei.read(2), b"\xff\xd8")  # JPEG
+        self.assertEqual(zone.inhaber, "Schon Eingetragen")  # vorhandene Angaben bleiben
+        self.assertIn("eigen", zone.logo.name)
+        self.assertEqual((andere.inhaber, bool(andere.logo)), ("", False))
+        self.assertTrue((migration.LOGOS / "zone.jpg").exists())
