@@ -109,7 +109,7 @@ def _gb(text):
 
 
 def _kurz_cpu(t):
-    m = re.search(r"Ryzen\s+([3579])\s+(?:PRO\s+)?(\d{4}\w*)", t, re.I)
+    m = re.search(r"Ryzen\s+([3579])\b[^,]{0,25}?\b(\d{4}[A-Z0-9]*)\b", t, re.I)  # auch „Ryzen 3 Box 4 Core 3200G“
     if m:
         return f"AMD Ryzen {m.group(1)} {m.group(2).upper()}"
     m = re.search(r"Ultra\s+([3579])\s+(\d{3}\w*)(\s+Plus\b)?", t, re.I)
