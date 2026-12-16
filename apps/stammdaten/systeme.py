@@ -99,9 +99,81 @@ def kurzname(p) -> str:
     return (p.bezeichnung.split(",")[0].strip() or p.bezeichnung)[:60]
 
 
+def _gb(text):
+    """Größe in GB/TB („500GB“, „1TB“); ein Kit „2x8GB“ zählt zusammen, wenn keine Gesamtgröße dasteht."""
+    m = re.search(r"(?<![x×\d])(\d+(?:[.,]\d+)?)\s*(GB|TB)\b", text, re.I)
+    if m:
+        return f"{m.group(1)}{m.group(2).upper()}"
+    m = re.search(r"(\d+)\s*[x×]\s*(\d+)\s*GB\b", text, re.I)
+    return f"{int(m.group(1)) * int(m.group(2))}GB" if m else ""
+
+
+def _kurz_cpu(t):
+    m = re.search(r"Ryzen\s+([3579])\s+(?:PRO\s+)?(\d{4}\w*)", t, re.I)
+    if m:
+        return f"AMD Ryzen {m.group(1)} {m.group(2).upper()}"
+    m = re.search(r"Ultra\s+([3579])\s+(\d{3}\w*)(\s+Plus\b)?", t, re.I)
+    if m:
+        return f"Intel Core Ultra {m.group(1)} {m.group(2).upper()}{' Plus' if m.group(3) else ''}"
+    m = re.search(r"\bi([3579])[\s-]+(\d{4,5}\w*)", t, re.I)
+    return f"Intel Core i{m.group(1)}-{m.group(2).upper()}" if m else ""
+
+
+def _kurz_ram(t):
+    m = re.search(r"DDR(\d)", t, re.I)
+    return f"DDR{m.group(1)} {_gb(t)}".strip() if m else ""
+
+
+def _kurz_ssd(t):
+    return f"SSD {_gb(t)}" if _gb(t) else ""
+
+
+ZUSATZ = {"TI": "Ti", "SUPER": "SUPER", "XT": "XT", "GRE": "GRE"}
+
+
+def _kurz_gpu(t):
+    m = re.search(r"\b(RTX|GTX|RX)\s*-?\s*(\d{4})\s*-?\s*(Ti|XT|GRE|SUPER)?(?![a-z])", t, re.I)
+    if m:
+        chip, zahl, zus = m.group(1).upper(), m.group(2), m.group(3)
+    else:
+        m = re.search(r"(?<!\d)([2-9]0[5-9]0)\s*(Ti|XT|GRE|SUPER)?(?![a-z\d])", t, re.I)
+        if not m:
+            return ""
+        zahl, zus = m.group(1), m.group(2)
+        chip = "RX" if re.search(r"Radeon|\bRX", t, re.I) or zahl[0] in "6789" else "RTX"
+    teile = [chip, zahl, ZUSATZ.get((zus or "").upper(), "")]
+    speicher = re.search(r"(?<![x×\d])(\d+)\s*GB\b", t, re.I)
+    if speicher:
+        teile.append(f"{speicher.group(1)}GB")
+    return " ".join(x for x in teile if x)
+
+
+def _kurz_os(t):
+    m = re.search(r"Win(?:dows)?\s*(\d+)\s*(Pro|Professional|Home|Education|Enterprise)?", t, re.I)
+    if not m:
+        return ""
+    stufe = {"professional": "Pro", "pro": "Pro"}.get((m.group(2) or "").lower(), (m.group(2) or "").title())
+    return f"Win {m.group(1)} {stufe}".strip()
+
+
+def _kurz_office(t):
+    return "Office" if re.search(r"Office|Microsoft 365|M365", t, re.I) else ""
+
+
+KURZFORM = {"CPU": _kurz_cpu, "RAM": _kurz_ram, "SSD": _kurz_ssd, "GPU": _kurz_gpu, "OS": _kurz_os, "OFFICE": _kurz_office}
+
+
+def kurzform(art: str, p) -> str:
+    """Kurzform eines Teils für den Namen (Wunsch des Nutzers 16.12.2026): „AMD Ryzen 5 5500“, „DDR4 16GB“, „SSD 500GB“,
+    „RTX 5060 8GB“, „Win 11 Pro“, „Office“. Lässt sich nichts ablesen, steht der Anfang der Bezeichnung da."""
+    f = KURZFORM.get(art)
+    return (f(p.bezeichnung or "") if f else "") or kurzname(p)
+
+
 def bezeichnung(vorlage, wahl: dict) -> str:
-    """Bezeichnung aus dem Muster; leere Platzhalter entfallen samt Trenner."""
-    werte = {"name": vorlage.name, **{art: kurzname(p) for art, p in wahl.items() if p is not None}}
+    """Bezeichnung aus dem Muster; leere Platzhalter entfallen samt Trenner. {CPU} = Anfang der Bezeichnung, {CPU_KURZ} = Kurzform."""
+    werte = {"name": vorlage.name, **{art: kurzname(p) for art, p in wahl.items() if p is not None},
+             **{f"{art}_KURZ": kurzform(art, p) for art, p in wahl.items() if p is not None}}
     leer = "\x00"
     text = re.sub(r"\{(\w+)\}", lambda m: werte.get(m.group(1), leer), vorlage.namensmuster or "{name}")
     text = re.sub(rf"\s*{TRENNER}\s*{leer}", "", text)

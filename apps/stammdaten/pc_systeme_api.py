@@ -81,13 +81,19 @@ KATEGORIE = {"R5": "AMD Ryzen 5", "R7": "AMD Ryzen 7", "I5": "Intel Core-i5", "I
 NAME = {"R5": "Ryzen 5", "R7": "Ryzen 7", "I5": "Intel Core i5", "I7": "Intel Core i7"}
 
 
-def _s(klasse, nr, cpu, board, ram, ssd, gpu, netzteil, gehaeuse, kuehler, ziel, titel):
+MUSTER = "PC System {CPU_KURZ}%s / {RAM_KURZ} / {SSD_KURZ} / {GPU_KURZ} / {OS_KURZ} / {OFFICE_KURZ}"
+
+
+def _s(klasse, nr, cpu, board, ram, ssd, gpu, netzteil, gehaeuse, kuehler, ziel, titel, zusatz=""):
     """Ein System; ziel = geplanter Preis brutto bei den API-Preisen vom 15.12.2026 (nur zur Kontrolle).
     titel = Bezeichnung des Systemartikels („PC System …“, Wunsch des Nutzers 15.12.2026: kurzer Name wie „PC System AMD Home Plus“,
-    die Teile stehen als Liste darunter). Teile werden nur innerhalb desselben Modells und derselben Größe getauscht – der Name bleibt wahr."""
+    die Teile stehen als Liste darunter). titel bleibt der Name der Vorlage.
+    Bezeichnung des Artikels ab 16.12.2026 aus den Teilen (Wunsch des Nutzers): „PC System AMD Ryzen 5 5500 / DDR4 16GB / SSD 500GB /
+    RTX 5060 8GB / Win 11 Pro“; wechselt ein Teil, folgt der Name. zusatz unterscheidet sonst gleich lautende Systeme (z. B. „B760“)."""
     art = "Gaming-PC" if gpu else "Office-PC"
     return {"klasse": klasse, "name": f"PC System {titel}", "alter_name": f"{art} {NAME[klasse]} – {nr:02d}",
             "kategorie": KATEGORIE[klasse], "ziel": ziel,
+            "muster": MUSTER % (f" {zusatz}" if zusatz else ""),
             "plaetze": {"GEHAEUSE": GEHAEUSE[gehaeuse], "NETZTEIL": NETZTEIL[netzteil], "MAINBOARD": MAINBOARD[board], "CPU": CPU[cpu],
                         "KUEHLER": KUEHLER[kuehler], "RAM": RAM[ram], "SSD": SSD[ssd], **({"GPU": GPU[gpu]} if gpu else {})}}
 
@@ -117,7 +123,7 @@ SYSTEME = [
     _s("R7", 10, "5700X", "b550", "d4_32", "1tb", "9070xt", "750", "mesh", "36s", 2323, "AMD Ryzen 7 5700X RX 9070 XT"),
     # Intel i5: 1.090 … 1.490 €
     _s("I5", 1, "12400F", "h610d4", "d4_16", "1tb", "3050_6", "550", "einfach", "36s", 1091, "Intel Core i5-12400F RTX 3050"),
-    _s("I5", 2, "12400F", "b760d4", "d4_16", "1tb", "3050_6", "650", "mesh", "36s", 1155, "Intel Core i5-12400F RTX 3050 Plus"),
+    _s("I5", 2, "12400F", "b760d4", "d4_16", "1tb", "3050_6", "650", "mesh", "36s", 1155, "Intel Core i5-12400F RTX 3050 Plus", "B760"),
     _s("I5", 3, "14400F", "b760d4", "d4_16", "1tb", "3050_8", "650", "einfach", "36s", 1209, "Intel Core i5-14400F RTX 3050 8GB"),
     _s("I5", 4, "12400F", "h610d4", "d4_32", "1tb", "3050_6", "550", "einfach", "36s", 1233, "Intel Core i5-12400F RTX 3050 32GB RAM"),
     _s("I5", 5, "225F", "b860", "d5_16", "1tb", "3050_6", "650", "einfach", "36s", 1244, "Intel Core Ultra 5 225F RTX 3050 DDR5"),

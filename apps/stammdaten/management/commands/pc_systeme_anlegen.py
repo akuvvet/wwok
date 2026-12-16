@@ -3,7 +3,7 @@
     python manage.py pc_systeme_anlegen --probe   # nur zeigen, nichts speichern
     python manage.py pc_systeme_anlegen           # anlegen und zusammenstellen
 
-Vorhandene Vorlagen (gleicher Name) bleiben unverändert. „im Shop anbieten“ bleibt aus; der Systemartikel ist offline.
+Vorhandene Vorlagen (gleicher Name) bekommen nur das aktuelle Bezeichnungsmuster (Teile, Nummer und Preis bleiben). „im Shop anbieten“ bleibt aus; der Systemartikel ist offline.
 """
 from decimal import Decimal
 
@@ -15,7 +15,6 @@ from apps.stammdaten import systeme
 from apps.stammdaten.models import Artikel, Artikeltyp, Kategorie, Lieferant, Steuersatz, Systemplatz, Systemvorlage
 from apps.stammdaten.pc_systeme_api import SYSTEME
 
-MUSTER = "{name}"  # Bezeichnung = Name („PC System AMD Ryzen 5 5600 RTX 5060“); die Teile stehen als Liste darunter
 REIHENFOLGE = ["GEHAEUSE","NETZTEIL", "MAINBOARD", "CPU", "KUEHLER", "RAM", "SSD", "GPU", "OS"]
 
 
@@ -48,10 +47,10 @@ def anlegen(lieferant, windows, stdout=None) -> list:
         vorhanden = (Systemvorlage.objects.filter(name=d["name"]).first()
                      or Systemvorlage.objects.filter(name=d["alter_name"]).first())
         if vorhanden:
-            if vorhanden.name == d["name"] and vorhanden.namensmuster == MUSTER:
+            if vorhanden.name == d["name"] and vorhanden.namensmuster == d["muster"]:
                 ergebnis.append((vorhanden, None))
                 continue
-            vorhanden.name, vorhanden.namensmuster = d["name"], MUSTER
+            vorhanden.name, vorhanden.namensmuster = d["name"], d["muster"]
             vorhanden.full_clean()
             vorhanden.save(update_fields=["name", "namensmuster"])
             e = systeme.zusammenstellen(vorhanden)  # neue Bezeichnung am Systemartikel; die gewählten Teile bleiben
@@ -60,7 +59,7 @@ def anlegen(lieferant, windows, stdout=None) -> list:
             continue
         v = Systemvorlage(name=d["name"], aktiv=True, im_shop=False, kategorie=_kategorie(d["kategorie"]),
                           preisart=Systemvorlage.Preisart.MARGE, preiswert=Decimal("20"), lieferant=lieferant, ein_lieferant=True,
-                          namensmuster=MUSTER)
+                          namensmuster=d["muster"])
         v.full_clean()
         v.save()
         for art, (kat, stich, aus, ek_min, ek_max) in d["plaetze"].items():
@@ -105,17 +104,18 @@ class Command(BaseCommand):
         nummern, fehlt = [], 0
         for v, e in liste:
             nr = v.artikel.nummer if v.artikel_id else "–"
+            titel = v.artikel.bezeichnung if v.artikel_id else v.name
             if e is None:
-                self.stdout.write(f"{nr:>8}  {v.name}: schon vorhanden, unverändert")
+                self.stdout.write(f"{nr:>8}  {titel}: schon vorhanden, unverändert")
                 nummern.append(nr)
                 continue
             if e["vk"] is not None:
                 brutto = (e["vk"] * (1 + satz)).quantize(Decimal("0.01"))
                 was = "umbenannt · " if e.get("umbenannt") else ""
-                self.stdout.write(f"{nr:>8}  {v.name}: {was}{brutto:>8.2f} € brutto (Ziel {ziele[v.name]} €) · {e['meldung']}")
+                self.stdout.write(f"{nr:>8}  {titel}: {was}{brutto:>8.2f} € brutto (Ziel {ziele[v.name]} €) · {e['meldung']}")
             else:
                 fehlt += 1
-                self.stdout.write(self.style.WARNING(f"{nr:>8}  {v.name}: {e['meldung']}"))
+                self.stdout.write(self.style.WARNING(f"{nr:>8}  {titel}: {e['meldung']}"))
             nummern.append(nr)
         self.stdout.write("")
         self.stdout.write("Artikelnummern: " + ", ".join(nummern))
