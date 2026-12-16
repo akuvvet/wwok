@@ -1383,7 +1383,9 @@ class Systemvorlage(Zeitstempel):
     namensmuster = models.CharField(
         "Bezeichnung (Muster)", max_length=255, default="{name}: {CPU} / {RAM} / {SSD} / {GPU} / {OS}",
         help_text="Platzhalter: {name} und die Plätze {GEHAEUSE} {NETZTEIL} {MAINBOARD} {CPU} {KUEHLER} {RAM} {SSD} {GPU} {OS} {OFFICE}. "
-                  "Ein Platz steht mit dem Anfang seiner Bezeichnung (bis zum ersten Komma) drin; leere Platzhalter entfallen samt Trenner.")
+                  "Ein Platz steht mit dem Anfang seiner Bezeichnung (bis zum ersten Komma) drin, mit _KURZ als Kurzform ({CPU_KURZ} = „AMD Ryzen 5 5500“, "
+                  "{RAM_KURZ} = „DDR4 16GB“, {SSD_KURZ} = „SSD 500GB“, {GPU_KURZ} = „RTX 5060 8GB“, {OS_KURZ} = „Win 11 Pro“, {OFFICE_KURZ} = „Office“); "
+                  "leere Platzhalter entfallen samt Trenner.")
     preisart = models.CharField("Preisbildung", max_length=10, choices=Preisart.choices, default=Preisart.AUFSCHLAG)
     preiswert = models.DecimalField("Wert", max_digits=10, decimal_places=2, default=Decimal("15"),
                                     help_text="Prozent bzw. Euro netto, je nach Preisbildung; gilt auf die Summe der Komponenten-EK.")
@@ -1425,7 +1427,7 @@ class Systemvorlage(Zeitstempel):
         # Muster: nur bekannte Platzhalter, sonst stünde z. B. „{Ryzen 3}“ wörtlich in der Bezeichnung (Fall 25010, 14.12.2026)
         if "{" in (self.name or "") or "}" in (self.name or ""):
             raise ValidationError({"name": "Der Name ist reiner Text ohne Platzhalter; {CPU}, {OS} … gehören ins Feld „Bezeichnung (Muster)“."})
-        erlaubt = ["name", *Systemplatz.Art.values]
+        erlaubt = ["name", *Systemplatz.Art.values, *(f"{a}_KURZ" for a in Systemplatz.Art.values)]
         unbekannt = [p for p in re.findall(r"\{([^{}]*)\}", self.namensmuster or "") if p not in erlaubt]
         if unbekannt:
             raise ValidationError({"namensmuster": (
