@@ -192,6 +192,8 @@ class KurzformTest(TestCase):
     def test_cpu(self):
         self.assertEqual(self.k("CPU", "AMD Ryzen 5 5600XT 4,7GHz AM4 35MB Cache"), "AMD Ryzen 5 5600XT")
         self.assertEqual(self.k("CPU", "AMD Ryzen 5 8500G 5,0GHz AM5 22MB Cache Tray"), "AMD Ryzen 5 8500G")
+        self.assertEqual(self.k("CPU", "AMD AM4 Ryzen 3 Box 4 Core 3200G 3,6GHz 65W"), "AMD Ryzen 3 3200G")  # Fall 25010, 16.12.2026
+        self.assertEqual(self.k("CPU", "AMD Ryzen 7 PRO 5750G 3,8GHz AM4 Tray"), "AMD Ryzen 7 5750G")
         self.assertEqual(self.k("CPU", "Intel Core i5 12400F LGA1700 18MB Cache 2,5GHz retail"), "Intel Core i5-12400F")
         self.assertEqual(self.k("CPU", "Intel Core i7-14700K 3,4GHz"), "Intel Core i7-14700K")
         self.assertEqual(self.k("CPU", "Intel Core Ultra 5 225F LGA1851 20MB Cache 3,3GHz retail"), "Intel Core Ultra 5 225F")
