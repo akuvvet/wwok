@@ -1,7 +1,7 @@
 """
 Katalogartikel: Preislistenartikel (Typ P) im Shop anbieten, ohne vorher einen eigenen Artikel anzulegen.
 
-- Die Katalogregeln des Shops wählen aus (Lieferant, Kategorie und Hersteller laut Preisliste, Ausschluss-Stichwörter,
+- Die Katalogregeln des Shops wählen aus (Lieferant, Kategorie und Hersteller laut Preisliste, Ein- und Ausschluss-Stichwörter,
   Mindestbestand beim Lieferanten, EK-Spanne). Gibt es dieselbe Herstellernummer mehrmals, gilt der günstigste EK.
 - Eigene Artikel gehen vor: Steht ein Artikel mit dieser Herstellernummer online, gibt es keinen Katalogartikel dazu.
 - Produktnummer im Shop ist die Herstellernummer. Preis = EK + Aufschlag der Regel (mindestens EK + Mindest-Rohertrag,
@@ -10,6 +10,7 @@ Katalogartikel: Preislistenartikel (Typ P) im Shop anbieten, ohne vorher einen e
 - Fällt ein Artikel aus der Auswahl (Bestand zu klein, nicht mehr in der Preisliste, Regel aus), wird er im Shop deaktiviert.
 - Eine Bestellung darauf kommt als P-Position in die Kundenbestellung; der eigene Artikel entsteht wie immer im Wareneingang.
 """
+import re
 import time
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -40,6 +41,11 @@ def brutto(netto, prozent) -> Decimal:
     return (netto * (1 + prozent / 100)).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def hersteller_schluessel(name: str) -> str:
+    """Herstellername zum Vergleichen: klein, ohne Leerzeichen, Punkte, Bindestriche (G.Skill = GSKILL = g-skill)."""
+    return re.sub(r"[\s.\-_]", "", (name or "").casefold())
+
+
 def treffer(regel):
     """Preislistenartikel, auf die die Regel zutrifft (ohne Abgleich mit anderen Regeln und eigenen Artikeln)."""
     qs = Preislistenartikel.objects.filter(lieferant=regel.lieferant, bestand__gte=regel.mindestbestand, ek__gt=0) \
@@ -50,9 +56,17 @@ def treffer(regel):
             bedingung |= Q(kategorie__icontains=k)
         qs = qs.filter(bedingung)
     if regel.hersteller_liste:
+        gesucht = [hersteller_schluessel(h) for h in regel.hersteller_liste]
+        gesucht = [g for g in gesucht if g]
+        namen = Preislistenartikel.objects.filter(lieferant=regel.lieferant).values_list("hersteller", flat=True).distinct()
+        qs = qs.filter(hersteller__in=[n for n in namen if any(hersteller_schluessel(n).startswith(g) for g in gesucht)])
+    if regel.einschluss_liste:
         bedingung = Q()
-        for h in regel.hersteller_liste:
-            bedingung |= Q(hersteller__iexact=h)
+        for teile in regel.einschluss_liste:
+            alle = Q()
+            for teil in teile:
+                alle &= Q(bezeichnung__icontains=teil)
+            bedingung |= alle
         qs = qs.filter(bedingung)
     for wort in regel.ausschluss_liste:
         qs = qs.exclude(bezeichnung__icontains=wort)
