@@ -1,4 +1,5 @@
 """Vorläufige Pflegemasken über den Django-Admin – bis die eigenen Masken stehen."""
+from django import forms
 from django.contrib import admin, messages
 from django.db.models import F
 from django.forms.models import BaseInlineFormSet
@@ -7,7 +8,7 @@ from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.templatetags.static import static
 from django.urls import path, reverse
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from apps.kern.seiten import BlaetternAdminMixin
@@ -811,7 +812,7 @@ class SystemplatzInline(admin.StackedInline):
     formset = SystemplatzFormset
     extra = 0
     fields = [("art", "aktiv", "menge", "reihenfolge", "fest"), "artikel", ("lieferanten_kategorien", "stichwoerter"), ("ausschluss", "hersteller"),
-              ("ek_min", "ek_max", "mindestbestand"), "gewaehlt"]
+              ("ek_min", "ek_max", "mindestbestand"), "wahlliste", "gewaehlt"]
     readonly_fields = ["gewaehlt"]
     raw_id_fields = ["artikel"]
 
@@ -858,14 +859,26 @@ class SystemvorlageAdmin(admin.ModelAdmin):
     list_filter = ["aktiv", "im_shop", "vollstaendig"]
     search_fields = ["name", "artikel__nummer"]
     autocomplete_fields = ["artikel", "montage", "lieferant"]
-    readonly_fields = ["stand", "letzter_lauf", "knopf"]
+    readonly_fields = ["stand", "letzter_lauf", "knopf", "varianten_anzeige"]
     inlines = [SystemplatzInline, SystemwechselInline]
     actions = ["pruefen", "neu_zusammenstellen"]
     fieldsets = [
         ("Vorlage", {"fields": ["name", ("aktiv", "im_shop"), "artikel", "kategorie", "namensmuster"]}),
         ("Preis", {"fields": [("preisart", "preiswert"), "montage", "ek_budget", "ein_lieferant", "lieferant"]}),
-        ("Stand", {"fields": ["stand", "letzter_lauf", "knopf"]}),
+        ("Stand", {"fields": ["stand", "letzter_lauf", "knopf", "varianten_anzeige"]}),
     ]
+
+    @admin.display(description="Gehäuse im Shop (Varianten)")
+    def varianten_anzeige(self, obj):
+        if not obj.pk or not obj.artikel_id:
+            return "–"
+        from .systeme import varianten
+        liste = varianten(obj.artikel)
+        if not liste:
+            return "keine – beim Platz Gehäuse eine Gehäuseauswahl eintragen (nur teurere, lieferbare Gehäuse zählen)"
+        return format_html_join(mark_safe("<br>"), "{}{} · Bestand {}", (
+            (v["name"], " (Standard)" if v["schluessel"] == "S" else f" · Aufpreis {v['aufpreis']:.2f} € netto", v["bestand"])
+            for v in liste))
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "kategorie":
@@ -909,3 +922,31 @@ class SystemvorlageAdmin(admin.ModelAdmin):
         for v in queryset:
             e = zusammenstellen(v, neu_waehlen=True)
             (messages.success if e["vollstaendig"] else messages.warning)(request, f"{v.name}: {e['meldung']}")
+
+
+class WahllisteForm(forms.ModelForm):
+    class Meta:
+        model = m.Wahlliste
+        fields = ["name", "artikel"]
+
+    def clean_artikel(self):
+        artikel = self.cleaned_data["artikel"]
+        if len(artikel) > m.MAX_WAHL:
+            raise forms.ValidationError(f"Höchstens {m.MAX_WAHL} Gehäuse je Auswahl.")
+        return artikel
+
+
+@admin.register(m.Wahlliste)
+class WahllisteAdmin(admin.ModelAdmin):
+    form = WahllisteForm
+    list_display = ["name", "anzahl", "vorlagen"]
+    search_fields = ["name"]
+    autocomplete_fields = ["artikel"]
+
+    @admin.display(description="Gehäuse")
+    def anzahl(self, obj):
+        return obj.artikel.count()
+
+    @admin.display(description="genutzt in")
+    def vorlagen(self, obj):
+        return ", ".join(sorted({p.vorlage.name for p in obj.plaetze.select_related("vorlage")})) or "–"

@@ -19,7 +19,8 @@ from apps.stammdaten.models import Anschriftart, Ansprechpartner, Artikel, Kateg
 from apps.stammdaten.preise import stufenpreis
 from apps.verkauf.models import Beleg, Belegart, Position
 
-from .models import ShopArtikel, ShopBestellung, ShopKategorie, SyncProtokoll
+from .models import ShopArtikel, ShopBestellung, ShopKategorie, ShopVariante, SyncProtokoll
+from . import varianten
 from .shopware import BILDTYPEN, STANDARD_WAEHRUNG_EUR, ShopFehler, ShopwareClient
 
 CENT = Decimal("0.01")
@@ -152,7 +153,11 @@ def bestellung_importieren(shop, b: dict):
             continue
         produktnummer = g(z, "payload", "productNumber")
         artikel = Artikel.objects.filter(nummer=produktnummer).first() if produktnummer else None
-        katalog = None
+        katalog, variante = None, None
+        if artikel is None and produktnummer:  # Variante eines PC-Systems (wählbares Gehäuse)
+            variante = ShopVariante.objects.filter(shop=shop, nummer=produktnummer).select_related("artikel", "gehaeuse").first()
+            if variante is not None:
+                artikel = variante.artikel
         if artikel is None:
             from .katalog import katalogartikel_fuer  # Katalogartikel: Preislistenartikel ohne eigenen Artikel
             katalog = katalogartikel_fuer(shop, produktnummer)
@@ -170,10 +175,16 @@ def bestellung_importieren(shop, b: dict):
         kopf = Position.objects.create(
             beleg=beleg, typ=artikel.typ if artikel else "L", artikel=artikel, bezeichnung=str(z.get("label") or produktnummer)[:255],
             menge=dez(z.get("quantity") or 1), einzelpreis=shop_netto(z.get("unitPrice"), steuer, steuerstatus), steuer_prozent=steuer,
-            zusatztext="" if artikel else f"Artikelnummer im Shop: {produktnummer}", preis_fest=gruppe)
+            zusatztext=(f"Gehäuse: {variante.name}" if variante and variante.gehaeuse_id else "") if artikel
+            else f"Artikelnummer im Shop: {produktnummer}", preis_fest=gruppe)
         if gruppe:
+            from apps.stammdaten.systeme import gehaeuse_tausch
             from apps.verkauf.gruppen import unterpositionen_anlegen
-            unterpositionen_anlegen(kopf, artikel, kunde, mit_preis=False, steuer=steuer)
+            tausch = gehaeuse_tausch(artikel, variante.gehaeuse) if variante and variante.gehaeuse_id else {}
+            if variante and variante.gehaeuse_id:
+                hinweise.append(f"Komplettsystem {artikel.nummer} mit Gehäuse {variante.gehaeuse.nummer}"
+                                + ("" if tausch else " – Gehäuse nicht getauscht, bitte prüfen"))
+            unterpositionen_anlegen(kopf, artikel, kunde, mit_preis=False, steuer=steuer, tausch=tausch)
             if artikel.komponenten.filter(preislistenartikel__isnull=False).exists():
                 hinweise.append(f"Komplettsystem {artikel.nummer}: Komponenten bei den Lieferanten bestellen")
     versandkosten = g(lieferung, "shippingCosts", "totalPrice", standard=g(b, "shippingCosts", "totalPrice", standard=0))
@@ -595,6 +606,12 @@ def abgleichen(shop, client=None, alle=False) -> dict:
             ShopArtikel.objects.filter(pk__in=[z.pk for z in entfallen]).update(gemeldeter_kundenpreis=None, gemeldete_regel="")
         except ShopFehler as fehler:  # gemeldeter Preis bleibt stehen, der nächste Abgleich versucht es erneut
             SyncProtokoll.objects.create(shop=shop, art="abgleich", erfolgreich=False, meldung=f"Kundenpreise nicht entfernt: {fehler}"[:500])
+    for a in artikel:  # Varianten der PC-Systeme (wählbares Gehäuse): Bestand und Aufpreis je Variante
+        if a.typ == "G" and ids.get(a.nummer):
+            try:
+                varianten.senden(shop, client, a, ids[a.nummer], regel_ok)
+            except ShopFehler as fehler:
+                SyncProtokoll.objects.create(shop=shop, art="abgleich", erfolgreich=False, meldung=f"Varianten {a.nummer}: {fehler}"[:500])
     shop.letzter_abgleich = jetzt
     shop.save(update_fields=["letzter_abgleich"])
     ergebnis = {"gesendet": len(payload), "nicht_im_shop": nicht_im_shop, "geprueft": len(artikel), "deaktiviert": len(deaktiviert), "kundenpreis_belegt": len(belegt)}
@@ -1071,6 +1088,10 @@ def artikeldaten_senden(shop, client=None, alle=False, nummer="", zeitlimit=ZEIT
         try:
             with transaction.atomic():
                 ergebnis[_artikel_senden(shop, client, a, zuordnungen.get(a.pk), ids.get(a.nummer), lauf, alle)] += 1
+                if a.typ == "G":  # PC-System mit Gehäuseauswahl: Varianten unter dem Hauptprodukt
+                    z = ShopArtikel.objects.filter(shop=shop, artikel=a).first()
+                    if z is not None:
+                        ergebnis["varianten"] = ergebnis.get("varianten", 0) + varianten.senden(shop, client, a, z.produkt_id, lauf["regel_ok"])
         except ShopFehler as fehler:
             ergebnis["fehler"].append(f"{a.nummer}: {fehler}")
             lauf["kategorien"].fertig.clear()  # die Transaktion des Artikels ist zurückgerollt: Zuordnungen neu ermitteln

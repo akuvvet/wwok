@@ -394,3 +394,96 @@ def lieferbar(gruppe):
         if k.menge:
             mengen.append((Decimal(k.preislistenartikel.bestand or 0) / k.menge).to_integral_value(rounding="ROUND_FLOOR"))
     return max(min(mengen), Decimal("0")) if mengen else None
+
+
+# ---- Gehäuseauswahl im Shop (Varianten, Version 0.62.23) ----------------------------------------------------------
+
+def _listung(gehaeuse, vorlage, platz):
+    """Günstigster lieferbarer Preislisteneintrag eines Gehäuseartikels; mit „nur Preisliste von“ zuerst bei diesem Lieferanten."""
+    qs = gehaeuse.preislisteneintraege.filter(ek__gt=0, lieferant__gesperrt=False, bestand__gte=platz.mindestbestand).order_by("ek", "pk")
+    if vorlage.lieferant_id:
+        return qs.filter(lieferant_id=vorlage.lieferant_id).first() or qs.first()
+    return qs.first()
+
+
+def _gehaeuseplatz(gruppe):
+    vorlage = Systemvorlage.objects.filter(artikel_id=gruppe.pk, aktiv=True).select_related("montage").first()
+    if vorlage is None:
+        return None, None
+    platz = vorlage.plaetze.filter(art=Systemplatz.Art.GEHAEUSE, aktiv=True, wahlliste__isnull=False).select_related("wahlliste").first()
+    return vorlage, platz
+
+
+def _eigener_bestand(artikel, mandant=None) -> Decimal:
+    """Lagerbestand eines eigenen Gehäuseartikels (Typ A) minus Reservierungen; ohne Mandant über alle Mandanten (Anzeige)."""
+    from apps.lager.models import Lagerbewegung, reserviert
+    if mandant is not None:
+        from apps.lager.models import bestand
+        return bestand(mandant, artikel) - reserviert(mandant, artikel)
+    from django.db.models import Sum
+    return Lagerbewegung.objects.filter(artikel=artikel).aggregate(s=Sum("menge"))["s"] or Decimal("0")
+
+
+def varianten(gruppe, mandant=None) -> list:
+    """Wählbare Gehäuse eines PC-Systems (Entscheidung des Nutzers 17.12.2026): erst das Standardgehäuse (schluessel „S“,
+    Aufpreis 0), dann höchstens 6 Gehäuse der Auswahl, die teurer sind (nur Aufpreise), nach Preis.
+    Aufpreis = Systempreis mit dem gewählten Gehäuse − Systempreis mit dem Standard, beide nach der Regel der Vorlage.
+    Bestand = kleinster Lieferantenbestand der Teile mit diesem Gehäuse. Führt kein Lieferant das Gehäuse, zählt der eigene
+    Gehäuseartikel (Typ A) mit seinem Lagerbestand und seinem EK (Wunsch des Nutzers 17.12.2026).
+    Leer ohne Auswahl oder ohne passendes Gehäuse."""
+    from .models import MAX_WAHL
+    from .preise import stufenpreis
+    vorlage, platz = _gehaeuseplatz(gruppe)
+    if platz is None:
+        return []
+    komps = list(gruppe.komponenten.select_related("preislistenartikel__artikel", "komponente"))
+    std = next((k for k in komps if k.platz_id == platz.pk and k.preislistenartikel_id), None)
+    if std is None or not std.menge:
+        return []
+    ek_teile = sum((k.preislistenartikel.ek * k.menge for k in komps if k.preislistenartikel_id), Decimal("0"))
+    vk_eigen = sum(((stufenpreis(k.komponente, 1) or Decimal("0")) * k.menge for k in komps if k.komponente_id and k.platz_id),
+                   Decimal("0"))
+    basis = preis(vorlage, ek_teile, vk_eigen)
+    if basis is None:
+        return []
+    rest = [k for k in komps if k.preislistenartikel_id and k.pk != std.pk and k.menge]
+
+    def bestand_mit(menge_gehaeuse):
+        mengen = [(Decimal(k.preislistenartikel.bestand or 0) / k.menge).to_integral_value(rounding="ROUND_FLOOR") for k in rest]
+        mengen.append((Decimal(menge_gehaeuse or 0) / std.menge).to_integral_value(rounding="ROUND_FLOOR"))
+        return max(min(mengen), Decimal("0"))
+
+    std_p = std.preislistenartikel
+    standard = {"schluessel": "S", "gehaeuse": None, "listung": std_p, "aufpreis": Decimal("0"), "bestand": bestand_mit(std_p.bestand),
+                "name": (std_p.artikel.bezeichnung if std_p.artikel_id else kurzname(std_p))[:255]}
+    wahl = []
+    for g in platz.wahlliste.artikel.order_by("nummer")[:MAX_WAHL]:
+        if g.pk == std_p.artikel_id:
+            continue
+        p = _listung(g, vorlage, platz)
+        if p is not None:
+            ek, menge = p.ek, p.bestand
+        else:  # kein Lieferant: eigener Lagerartikel mit Lagerbestand und EK
+            ek, menge = g.ek_errechnet, _eigener_bestand(g, mandant)
+            if ek is None or menge < 1:
+                continue
+        if ek <= std_p.ek:  # nicht teurer: kein Abschlag (Entscheidung 17.12.2026)
+            continue
+        aufpreis = preis(vorlage, ek_teile + (ek - std_p.ek) * std.menge, vk_eigen) - basis
+        if aufpreis > 0:
+            wahl.append({"schluessel": str(g.pk), "gehaeuse": g, "listung": p, "aufpreis": aufpreis, "bestand": bestand_mit(menge),
+                         "name": g.bezeichnung[:255]})
+    wahl.sort(key=lambda v: (v["aufpreis"], v["name"]))
+    return [standard, *wahl] if wahl else []
+
+
+def gehaeuse_tausch(gruppe, gehaeuse) -> dict:
+    """Für den Beleg einer Shop-Bestellung: {Komponente des Standardgehäuses: Ersatz}. Ersatz ist der Preislisteneintrag des
+    gewählten Gehäuses (oder der Gehäuseartikel selbst, wenn gerade kein Lieferant ihn führt)."""
+    vorlage, platz = _gehaeuseplatz(gruppe)
+    if platz is None or gehaeuse is None:
+        return {}
+    std = gruppe.komponenten.filter(platz=platz).first()
+    if std is None:
+        return {}
+    return {std.pk: _listung(gehaeuse, vorlage, platz) or gehaeuse}
