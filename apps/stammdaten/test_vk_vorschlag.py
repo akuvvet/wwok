@@ -126,3 +126,35 @@ class VkVorschlagTest(TestCase):
         self.assertEqual(r.status_code, 302, getattr(r, "context", None) and r.context["errors"])
         self.a.refresh_from_db()
         self.assertEqual((self.a.vk1, self.a.vk2, self.a.vk3), (D("12.00"), D("12.00"), D("12.00")))
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class FuerAlleEntwederOderTest(VkVorschlagTest):
+    """Wunsch des Nutzers 17.12.2026: „VK1 für alle“ und „Aufschlag VK1 % für alle“ schließen sich aus (Auswahlknöpfe), und
+    „Aufschlag für alle“ stellt auch einen fixen VK1 auf den Aufschlag um."""
+
+    def test_als_auswahlknopf(self):
+        html = str(ArtikelForm(instance=self.a)["vk1_fuer_alle"]) + str(ArtikelForm(instance=self.a)["aufschlag_vk1_fuer_alle"])
+        self.assertEqual(html.count('type="radio"'), 2)
+
+    def test_aufschlag_fuer_alle_macht_auch_vk1_folgend(self):
+        self.a.vk1 = D("99")  # VK1 war fix
+        self.a.save()
+        r = self.client.post(self.dialog, self.daten(vk1="99", fix_vk1="vk", aufschlag_vk1="30", aufschlag_vk1_fuer_alle="on",
+                                                     fix_vk2="aufschlag", fix_vk3="aufschlag"))
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.a.refresh_from_db()
+        self.assertEqual((self.a.vk1, self.a.vk2, self.a.vk3), (None, None, None))
+        self.assertEqual((self.a.aufschlag_vk1, self.a.aufschlag_vk2, self.a.aufschlag_vk3), (D("30"), D("30"), D("30")))
+        self.assertEqual(stufenpreis(self.a, 1), D("13.00"))  # EK 10 + 30 %
+
+    def test_beides_zugleich_wird_abgelehnt(self):
+        r = self.client.post(self.dialog, self.daten(vk1="17.50", aufschlag_vk1="30", vk1_fuer_alle="on", aufschlag_vk1_fuer_alle="on"))
+        self.assertEqual(r.status_code, 422)
+        self.assertContains(r, "Bitte nur eines wählen", status_code=422)
+
+    def test_skript_entweder_oder(self):
+        from django.template.loader import render_to_string
+        js = render_to_string("stammdaten/_preiskopplung.html")
+        self.assertIn("fixen(1, 'aufschlag'); vkAusAufschlag(1);", js)
+        self.assertIn("if (knopf.checked && andere) andere.checked = false;", js)

@@ -7,7 +7,7 @@ from django.forms import inlineformset_factory
 from django.utils import formats, timezone
 
 from .models import (Anrede, Ansprechpartner, Artikel, ArtikelMandant, Artikeltyp, EkHerkunft, Kategorie, Kunde, KundeMandant, Kundenanschrift,
-                     Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, SONDER_EK, _ek_quelle, ek_ohne_import, nummer_und_name,
+                     Lieferant, LieferantMandant, PreisVorgabe, Steuerart, Steuersatz, SONDER_EK, _ek_quelle, _ek_quelle_ohne_sonder, ek_ohne_import, nummer_und_name,
                      guenstigster_ek_hinweis, sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text)
 
 from .preise import stufenpreis
@@ -250,14 +250,21 @@ def nachfolger_suchauswahl(form):
         feld.widget = neu
 
 
+class EntwederOder(forms.CheckboxInput):
+    """Häkchen, das wie ein Auswahlknopf aussieht: „VK1 für alle“ und „Aufschlag VK1 % für alle“ schließen sich aus
+    (Wunsch des Nutzers 17.12.2026). Zweimal Klicken nimmt die Wahl wieder weg (_preiskopplung.html); gesendet wird wie
+    beim Häkchen nur das gewählte Feld."""
+    input_type = "radio"
+
+
 class VkVorschlagForm(forms.ModelForm):
     """Leere VK zeigen den Vorschlag aus EK und Aufschlag. Bleibt er unverändert, wird nichts Festes gespeichert und der
     VK folgt weiter dem EK; erst ein selbst eingetippter Preis ist fest."""
 
     FIX = (("vk", "VK fixieren"), ("aufschlag", "Aufschlag fixieren"))
 
-    vk1_fuer_alle = forms.BooleanField(label="VK1 für alle VKs übernehmen", required=False)
-    aufschlag_vk1_fuer_alle = forms.BooleanField(label="Aufschlag VK1 % für alle übernehmen", required=False)
+    vk1_fuer_alle = forms.BooleanField(label="VK1 für alle VKs übernehmen", required=False, widget=EntwederOder)
+    aufschlag_vk1_fuer_alle = forms.BooleanField(label="Aufschlag VK1 % für alle übernehmen", required=False, widget=EntwederOder)
     # je Stufe: VK oder Aufschlag fix (als „fix“ neben den Feldern, Maske: _feld.html, Verwaltung: Skript in change_form.html)
     fix_vk1 = forms.ChoiceField(choices=FIX, required=False, widget=forms.HiddenInput)
     fix_vk2 = forms.ChoiceField(choices=FIX, required=False, widget=forms.HiddenInput)
@@ -281,6 +288,19 @@ class VkVorschlagForm(forms.ModelForm):
             if f"vk{stufe}" in self.fields:
                 self.fields[f"vk{stufe}"].widget.attrs.update({"data-ek": "" if ek is None else str(ek), "data-ek-quelle": quelle,
                                                                "data-rund99": rund99, "data-mindest": mindest})
+        if self.instance.typ == Artikeltyp.A and "sonder_ek" in self.fields:
+            # Sonder-EK live (Wunsch des Nutzers 17.12.2026): die Maske prüft Gültigkeit und Vorrang wie sonder_ek_gilt/_mit_sonder_ek
+            # und braucht dafür den EK ohne Sonder-EK, den Bestand (Sonder-EK ohne Enddatum) und das heutige Datum
+            basis, basis_quelle = _ek_quelle_ohne_sonder(self.instance) if self.instance.pk else (None, "")
+            for stufe in (1, 2, 3):
+                if f"vk{stufe}" in self.fields:
+                    self.fields[f"vk{stufe}"].widget.attrs.update({"data-ek-basis": "" if basis is None else str(basis),
+                                                                   "data-ek-quelle-basis": basis_quelle})
+            bestand = Decimal("0")
+            if self.instance.pk:
+                from apps.lager.models import Lagerbewegung
+                bestand = Lagerbewegung.objects.filter(artikel_id=self.instance.pk).aggregate(s=models.Sum("menge"))["s"] or Decimal("0")
+            self.fields["sonder_ek"].widget.attrs.update({"data-heute": timezone.localdate().isoformat(), "data-bestand": str(bestand)})
         if self.instance.pk and self.instance.typ != Artikeltyp.L:
             for stufe in (1, 2, 3):
                 feld, preis = f"vk{stufe}", stufenpreis(self.instance, stufe)
@@ -403,11 +423,17 @@ class VkVorschlagForm(forms.ModelForm):
 
     def clean(self):
         daten = super().clean()
+        if daten.get("aufschlag_vk1_fuer_alle") and daten.get("vk1_fuer_alle"):  # entweder oder (Wunsch des Nutzers 17.12.2026)
+            self.add_error("aufschlag_vk1_fuer_alle", "Bitte nur eines wählen: VK1 für alle oder Aufschlag VK1 % für alle.")
+            return daten
         if daten.get("aufschlag_vk1_fuer_alle") and "aufschlag_vk2" in self.fields and "aufschlag_vk1" not in self.errors:
             if daten.get("aufschlag_vk1") is None:
                 self.add_error("aufschlag_vk1_fuer_alle", "Bitte zuerst Aufschlag VK1 eintragen.")
             else:
                 daten["aufschlag_vk2"] = daten["aufschlag_vk3"] = daten["aufschlag_vk1"]
+                # alle Stufen folgen dem EK + Aufschlag, auch VK1 (Wunsch des Nutzers 17.12.2026: ein fixer VK1 blieb sonst stehen)
+                for stufe in (1, 2, 3):
+                    daten[f"fix_vk{stufe}"] = "aufschlag"
         if daten.get("vk1_fuer_alle") and "vk1" not in self.errors:  # VK1 fest für alle Stufen: die Fix-Auswahl spielt dann keine Rolle
             if daten.get("vk1") is None:
                 self.add_error("vk1_fuer_alle", "Bitte zuerst VK1 eintragen.")

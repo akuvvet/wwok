@@ -138,3 +138,26 @@ class GuenstigsterEkHinweisTest(TestCase):
         self.assertIn("„Api“ zuletzt eingelesen am 10.12.2026 02:09", text)
         self.assertIn("zuletzt geändert am 02.12.2026", text)
         self.assertIn("Bestell-Nr. 238214", ArtikelForm(instance=a).fields["ek_manuell"].help_text)
+
+
+class SonderEkLiveTest(TestCase):
+    """Wunsch des Nutzers 17.12.2026: Sonder-EK und Aufschläge rechnen in der Maske live; die Maske bekommt dafür den EK ohne
+    Sonder-EK, den Bestand und das heutige Datum."""
+
+    def test_maske_liefert_daten_fuer_die_live_rechnung(self):
+        st = Steuersatz.objects.get(nummer=1)
+        a = Artikel.objects.create(nummer="22633", bezeichnung="HDD", steuersatz=st, durchschnitts_ek=D("106.50"),
+                                   ek_herkunft=EkHerkunft.IMPORT, sonder_ek=D("60.50"), sonder_ek_bis=date(2099, 1, 1))
+        html = str(ArtikelForm(instance=a)["vk1"]) + str(ArtikelForm(instance=a)["sonder_ek"])
+        self.assertIn('data-ek="60.50', html)  # gültiger EK (Sonder-EK)
+        self.assertIn('data-ek-basis="106.50', html)  # EK ohne Sonder-EK: läuft der Sonder-EK live ab, rechnet die Maske damit
+        self.assertIn('data-ek-quelle-basis="Preisimport"', html)
+        self.assertIn(f'data-heute="{timezone.localdate().isoformat()}"', html)
+        self.assertIn('data-bestand="0"', html)
+
+    def test_skript_rechnet_sonder_ek_live(self):
+        from django.template.loader import render_to_string
+        js = render_to_string("stammdaten/_preiskopplung.html")
+        self.assertIn("function sonderEk()", js)
+        self.assertIn("['sonder_ek', 'sonder_ek_von', 'sonder_ek_bis']", js)
+        self.assertIn("function warnen()", js)
