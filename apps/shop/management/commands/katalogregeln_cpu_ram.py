@@ -28,9 +28,11 @@ from apps.shop.models import KatalogRegel, Shop
 from apps.stammdaten.models import Kategorie, Lieferant, Preislistenartikel
 
 CPU_KATEGORIEN = "CPU\nProzessor"
-RAM_KATEGORIEN = "Speicher\nRAM\nDIMM"
+RAM_KATEGORIEN = ""  # Kosatec führt Speicher ohne Kategorie; Hersteller, DDRx und Größe grenzen genug ab
 RAM_HERSTELLER = "Corsair\nKingston\nInnovation\nG.Skill"
-NOTEBOOK_RAM = ["SO-DIMM", "SODIMM", "SO DIMM", "SODDR", "Notebook"]
+NOTEBOOK_RAM = ["SO-DIMM", "SODIMM", "SO DIMM", "SODDR", "SO DDR", "SO-DDR", "Notebook"]
+SERVER_RAM = ["RDIMM", "Registered"]  # auch LRDIMM
+FILTERFELDER = ["lieferanten_kategorien", "hersteller", "einschluss", "ausschluss"]
 
 KAT = {"1200": "10410111", "1700": "10410112", "AM4": "10410124", "AM5": "10410126", "DDR4": "1041114", "DDR5": "1041115"}
 
@@ -56,7 +58,7 @@ def _gb(groesse):
 def _ram(ddr, groesse, groesser, kit_teil):
     """Einschluss DDRx + Größe; Ausschluss: größere Riegel/Kits (z. B. „32GB (2x16GB)“ ist kein 16-GB-Artikel) und Notebook-RAM."""
     einschluss = "\n".join(f"{ddr} + {g}" for g in _gb(groesse))
-    ausschluss = [g for gr in groesser for g in _gb(gr)] + [f"2x{kit_teil}", f"2 x {kit_teil}"] + NOTEBOOK_RAM
+    ausschluss = [g for gr in groesser for g in _gb(gr)] + [f"2x{kit_teil}", f"2 x {kit_teil}"] + NOTEBOOK_RAM + SERVER_RAM
     return einschluss, RAM_HERSTELLER, "\n".join(ausschluss)
 
 
@@ -116,6 +118,9 @@ class Command(BaseCommand):
         parser.add_argument("--shop", required=True, help="ID oder Name des Shops")
         parser.add_argument("--lieferant", action="append", required=True, help="Kurzname, Nummer oder Name; mehrfach möglich")
         parser.add_argument("--anlegen", action="store_true", help="Regeln wirklich anlegen (sonst nur Vorschau)")
+        parser.add_argument("--aktualisieren", action="store_true",
+                            help="bei vorhandenen Regeln die Filter (Lieferanten-Kategorien, Hersteller, Ein-/Ausschluss) neu setzen; "
+                                 "EK-Spanne, Aufschlag, Kategorie im Shop und alles andere bleiben")
 
     def handle(self, *args, **o):
         shop = Shop.objects.filter(Q(name__iexact=o["shop"]) | (Q(pk=o["shop"]) if o["shop"].isdigit() else Q(pk=None))).first()
@@ -131,20 +136,35 @@ class Command(BaseCommand):
             zaehler = Counter(qs.values_list("kategorie", flat=True))
             self.stdout.write(f"\n{lf.kurz}: Kategorien mit Ryzen/Core i/DDR in der Preisliste: "
                               + (", ".join(f"{k or '(leer)'} ({n})" for k, n in zaehler.most_common(12)) or "keine"))
-        vorhanden = set(shop.katalogregeln.values_list("name", flat=True))
-        neu = []
+        vorhanden = {r.name: r for r in shop.katalogregeln.all()}
+        neu, geaendert = [], []
         self.stdout.write("")
         for r in regeln(shop, lieferanten):
             r.full_clean()
-            status = "vorhanden, bleibt" if r.name in vorhanden else "neu"
-            self.stdout.write(f"{r.name:34} EK {r.ek_min}–{r.ek_max} €, +{r.aufschlag} %  Treffer: {treffer(r).count():4}  "
-                              f"→ {r.kategorie.name}  [{status}]")
-            if r.name not in vorhanden:
+            alt = vorhanden.get(r.name)
+            if alt is None:
+                status, zeige = "neu", r
                 neu.append(r)
-        if not o["anlegen"]:
-            self.stdout.write(self.style.WARNING(f"\nVorschau – nichts angelegt. {len(neu)} Regeln neu; mit --anlegen anlegen."))
+            elif any(getattr(alt, f) != getattr(r, f) for f in FILTERFELDER):
+                for f in FILTERFELDER:
+                    setattr(alt, f, getattr(r, f))
+                status, zeige = "vorhanden, Filter neu", alt  # Treffer mit den neuen Filtern
+                geaendert.append(alt)
+            else:
+                status, zeige = "vorhanden, bleibt", alt
+            self.stdout.write(f"{zeige.name:34} EK {zeige.ek_min}–{zeige.ek_max} €, +{zeige.aufschlag} %  Treffer: {treffer(zeige).count():4}  "
+                              f"→ {zeige.kategorie.name}  [{status}]")
+        speichern = o["anlegen"] or o["aktualisieren"]
+        if not speichern:
+            self.stdout.write(self.style.WARNING(f"\nVorschau – nichts gespeichert. {len(neu)} Regeln neu (mit --anlegen anlegen), "
+                                                 f"{len(geaendert)} mit neuen Filtern (mit --aktualisieren übernehmen)."))
             return
         with transaction.atomic():
-            for r in neu:
-                r.save()
-        self.stdout.write(self.style.SUCCESS(f"\n{len(neu)} Katalogregeln angelegt."))
+            if o["anlegen"]:
+                for r in neu:
+                    r.save()
+            if o["aktualisieren"]:
+                for r in geaendert:
+                    r.save(update_fields=FILTERFELDER + ["geaendert_am"])  # EK-Spanne, Aufschlag usw. von Hand geändert: bleiben
+        self.stdout.write(self.style.SUCCESS(f"\n{len(neu) if o['anlegen'] else 0} Katalogregeln angelegt, "
+                                             f"{len(geaendert) if o['aktualisieren'] else 0} aktualisiert."))
