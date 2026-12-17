@@ -111,31 +111,38 @@ class AuswahlTest(Basis):
         from io import StringIO
 
         from django.core.management import call_command
+        from apps.shop.management.commands.katalogregeln_cpu_ram import KAT
         kos = Lieferant.objects.create(nummer="L2", name1="Kosatec", kurzname="KOS")
-        ram = Kategorie.objects.create(name="Arbeitsspeicher", online=True)
-        cpu = Kategorie.objects.create(name="Prozessoren", online=True)
+        kat = {s: Kategorie.objects.create(name=f"K-{s}", nummer=n, online=True) for s, n in KAT.items()}
         self.p("1", "100-100001015BOX", ek="180", kategorie="Komponenten > CPU", hersteller="AMD", bezeichnung="AMD Ryzen 5 7600X Box")
         self.p("K1", "100-100001015BOX", ek="175", kategorie="Prozessoren", hersteller="AMD", bezeichnung="AMD Ryzen 5 7600X", lieferant=kos)
+        self.p("6", "100-100000065BOX", ek="120", kategorie="Komponenten > CPU", hersteller="AMD", bezeichnung="AMD Ryzen 5 5600X AM4 Box")
         self.p("2", "BX8071514600KF", ek="200", kategorie="Komponenten > CPU", hersteller="Intel", bezeichnung="Intel Core i5-14600KF")
+        self.p("7", "BX8070811400F", ek="100", kategorie="Komponenten > CPU", hersteller="Intel", bezeichnung="Intel Core i5 11400F")
+        self.p("8", "CMSX16GX5M1A4800C40", ek="200", kategorie="Komponenten > Speicher", hersteller="Corsair",
+               bezeichnung="Corsair Vengeance SO-DIMM 16GB DDR5")  # Notebook-RAM: eigene Kategorie
         self.p("3", "CMK32GX5M2B6000C30", ek="400", kategorie="Komponenten > Speicher", hersteller="Corsair",
                bezeichnung="Corsair Vengeance 32GB (2x16GB) DDR5-6000")
         self.p("4", "KF560C30BBK2-32", ek="390", kategorie="Komponenten > Speicher", hersteller="Kingston FURY",
                bezeichnung="Kingston FURY Beast 32GB Kit (2x16GB) DDR5")
         self.p("5", "NB16", ek="400", kategorie="Komponenten > Speicher", hersteller="Intenso", bezeichnung="Intenso 32GB DDR5")
-        aufruf = ["katalogregeln_cpu_ram", "--shop", str(self.shop.pk), "--lieferant", "API", "--lieferant", "KOS",
-                  "--kategorie-cpu", "Prozessoren", "--kategorie-ram", "Arbeitsspeicher"]
+        aufruf = ["katalogregeln_cpu_ram", "--shop", str(self.shop.pk), "--lieferant", "API", "--lieferant", "KOS"]
         call_command(*aufruf, stdout=StringIO())
         self.assertEqual(KatalogRegel.objects.count(), 1)  # Vorschau legt nichts an
         call_command(*aufruf, "--anlegen", stdout=StringIO())
         call_command(*aufruf, "--anlegen", stdout=StringIO())  # zweimal: keine doppelten Regeln
-        self.assertEqual(KatalogRegel.objects.count(), 1 + 24)
+        self.assertEqual(KatalogRegel.objects.count(), 1 + 2 * 18)
         r16 = KatalogRegel.objects.get(name="DDR5 16GB (API)")
-        self.assertFalse(katalog.treffer(r16).exists())  # 32GB-Kit aus 2x16GB ist kein 16-GB-Artikel
+        self.assertFalse(katalog.treffer(r16).exists())  # 32GB-Kit aus 2x16GB und SO-DIMM sind keine 16-GB-Desktop-Artikel
         soll = katalog.gewuenscht(self.shop)
-        self.assertEqual(sorted(soll), ["100-100001015box", "bx8071514600kf", "cmk32gx5m2b6000c30", "kf560c30bbk2-32"])
+        self.assertEqual(sorted(soll), ["100-100000065box", "100-100001015box", "bx8070811400f", "bx8071514600kf",
+                                        "cmk32gx5m2b6000c30", "kf560c30bbk2-32"])
         e, regel = soll["100-100001015box"]  # bei API und Kosatec gelistet: einmal, günstigster EK
-        self.assertEqual((e.ek, regel.name, regel.kategorie), (D("175"), "CPU AMD Ryzen 5 (KOS)", cpu))
-        self.assertEqual(soll["kf560c30bbk2-32"][1].kategorie, ram)
+        self.assertEqual((e.ek, regel.name, regel.kategorie), (D("175"), "CPU AMD Ryzen 5 AM5 (KOS)", kat["AM5"]))
+        self.assertEqual(soll["100-100000065box"][1].kategorie, kat["AM4"])
+        self.assertEqual(soll["bx8071514600kf"][1].kategorie, kat["1700"])
+        self.assertEqual(soll["bx8070811400f"][1].kategorie, kat["1200"])
+        self.assertEqual(soll["kf560c30bbk2-32"][1].kategorie, kat["DDR5"])
 
     def test_guenstigster_ek_eigene_artikel_und_nummern_gehen_vor(self):
         lf2 = Lieferant.objects.create(nummer="L2", name1="Kosatec")
