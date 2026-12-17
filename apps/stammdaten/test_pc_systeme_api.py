@@ -61,7 +61,7 @@ class PcSystemeAnlegenTest(TestCase):
         self.api = Lieferant.objects.create(nummer="70272", name1="API GmbH", kurzname="API")
         self.kos = Lieferant.objects.create(nummer="70016", name1="Kosatec", kurzname="KOS")
         self.win = Artikel.objects.create(nummer="21882", typ="A", bezeichnung="MS Windows 11 Professional ESD", steuersatz=self.st,
-                                          ek_manuell=D("24"))
+                                          ek_manuell=D("10.34"), vk1=D("24"))
         for name in ("AMD Ryzen 5", "AMD Ryzen 7", "Intel Core-i5", "Intel Core-i7"):
             Kategorie.objects.create(name=name)
         n = 0
@@ -172,10 +172,28 @@ class PcSystemeAnlegenTest(TestCase):
         self.assertEqual(r.status_code, 200)
         text = r.content.decode()
         self.assertIn("hier nur zur Ansicht", text)
+        self.assertIn("MS Windows 11 Professional ESD", text)  # Windows steht in derselben Tabelle
+        self.assertIn("Gruppenpreis (VK1)", text)
+        self.assertNotIn("data-komponentensuche", text)  # kein Editor: die Vorlage pflegt die Teile
         for k in v.artikel.komponenten.filter(preislistenartikel__isnull=False).select_related("preislistenartikel"):
             self.assertIn(k.preislistenartikel.bezeichnung, text)
         self.assertIn("Ryzen 5 5600 retail", text)
         self.assertIn("5060 8GB retail", text)
+
+    def test_preis_marge_auf_teile_windows_mit_eigenem_vk(self):
+        """Entscheidung des Nutzers 17.12.2026: 20 % Marge nur auf die Preislistenteile, Windows mit seinem VK1 (24 €);
+        die VK je Zeile ergeben zusammen den Gruppenpreis."""
+        from .preise import gruppen_kalkulation
+        self.befehl()
+        v = Systemvorlage.objects.select_related("artikel").get(name="PC System AMD Ryzen 5 5500 RTX 5060")
+        teile = v.artikel.komponenten.filter(preislistenartikel__isnull=False).select_related("preislistenartikel")
+        ek_teile = sum(k.preislistenartikel.ek * k.menge for k in teile)
+        self.assertEqual(v.artikel.vk1, (ek_teile / D("0.8") + D("24")).quantize(D("0.01")))
+        k = gruppen_kalkulation(v.artikel)
+        self.assertEqual(len(k["zeilen"]), teile.count() + 1)
+        self.assertEqual(next(z for z in k["zeilen"] if z["nummer"] == "21882")["vk"], D("24"))
+        self.assertTrue(all(z["marge"] == D("20.00") for z in k["zeilen"] if z["typ"] == "P"))
+        self.assertLessEqual(abs(k["vk"] - k["preis"]), D("0.05"))  # nur Cent-Rundung je Zeile
 
     def test_unbekannter_windows_artikel(self):
         from django.core.management.base import CommandError
@@ -225,3 +243,34 @@ class KurzformTest(TestCase):
         v.namensmuster = "{CPU_KLEIN}"
         with self.assertRaises(ValidationError):
             v.clean()
+
+
+class SystembestandTest(TestCase):
+    """Bestand eines PC-Systems = kleinster Bestand der Lieferantenartikel (Wunsch des Nutzers 17.12.2026)."""
+
+    def test_kleinster_lieferantenbestand_windows_zaehlt_nicht(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.kern.models import Mandant
+        from apps.lager.models import gruppen_verfuegbar
+        from .models import GruppenKomponente
+        m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        st = Steuersatz.objects.get_or_create(nummer=1, defaults={"bezeichnung": "19", "prozent": D("19")})[0]
+        api = Lieferant.objects.create(nummer="70272", name1="API GmbH", kurzname="API")
+        g = Artikel.objects.create(nummer="25099", typ="G", bezeichnung="PC System Test", steuersatz=st)
+        win = Artikel.objects.create(nummer="21882", typ="A", bezeichnung="MS Windows 11 Professional ESD", steuersatz=st, vk1=D("24"))
+        for n, (teil, bestand) in enumerate([("Gehäuse", 20), ("Mainboard", 50), ("CPU", 100), ("Arbeitsspeicher", 36), ("Netzteil", 28),
+                                             ("Kühler", 15), ("SSD", 65), ("Grafikkarte", 6)], start=1):
+            p = Preislistenartikel.objects.create(lieferant=api, bestellnummer=f"T{n}", bezeichnung=teil, ek=D("10"), bestand=bestand)
+            GruppenKomponente.objects.create(gruppe=g, preislistenartikel=p, menge=1, reihenfolge=n)
+        GruppenKomponente.objects.create(gruppe=g, komponente=win, menge=1, reihenfolge=9)  # Windows ohne Lagerbestand
+        self.assertEqual(gruppen_verfuegbar(m, g), 6)
+        self.client.force_login(get_user_model().objects.create_superuser("chef", "c@example.test", "x" * 14))
+        s = self.client.session
+        s["mandant_id"] = m.pk
+        s.save()
+        r = self.client.get(reverse("lager:artikel", args=[g.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.context["bestand"], 6)
+        self.assertContains(r, "kleinster Bestand der Lieferantenartikel")

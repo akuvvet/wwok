@@ -14,16 +14,10 @@
   {% for t in tabs %}
   <section class="modal-tab" data-modalinhalt="{{ t.id }}" {% if not forloop.first %}hidden{% endif %}>
     {% if t.id == "komponenten" %}
-      {% if t.systemteile %}
-      <div style="margin-bottom:14px">
-        <p class="fein" style="margin:0 0 6px">PC-System{% if t.systemvorlage %} aus der Vorlage <a href="{% url 'admin:stammdaten_systemvorlage_change' t.systemvorlage.pk %}" target="_blank">{{ t.systemvorlage.name }}</a>{% endif %}: Diese Teile aus der Preisliste wählt und tauscht die Vorlage automatisch – hier nur zur Ansicht.</p>
-        <div class="scroll"><table>
-          <thead><tr><th>Platz</th><th>Nummer</th><th>Bezeichnung</th><th>Lieferant</th><th class="zahl">Bestand</th><th class="zahl">Menge</th><th class="zahl">EK</th></tr></thead>
-          <tbody>{% for z in t.systemteile %}<tr><td>{{ z.platz }}</td><td>{{ z.nummer }}</td><td>{{ z.bezeichnung }}</td><td>{{ z.lieferant }}</td><td class="zahl">{{ z.bestand|default_if_none:"?" }}</td><td class="zahl">{{ z.menge|floatformat:"-2" }}</td><td class="zahl">{{ z.ek|floatformat:2 }}</td></tr>{% endfor %}</tbody>
-        </table></div>
-        <p class="fein" style="margin:6px 0 0">Darunter: eigene Artikel (z. B. Windows). Die Summe unten zählt nur diese; EK und Preis des ganzen Systems stehen in der Artikelansicht.</p>
-      </div>
-      {% endif %}
+      {% if t.kalkulation %}
+      <p class="fein" style="margin:0 0 6px">PC-System aus der Vorlage <a href="{% url 'admin:stammdaten_systemvorlage_change' t.systemvorlage.pk %}" target="_blank">{{ t.systemvorlage.name }}</a>: Die Teile wählt und tauscht die Vorlage automatisch – hier nur zur Ansicht. VK je Teil nach der Regel der Vorlage, eigene Artikel (z. B. Windows) mit ihrem VK; die Summe ergibt den Gruppenpreis.</p>
+      {% with kalkulation=t.kalkulation %}{% include "stammdaten/_kalkulation.html" %}{% endwith %}
+      {% else %}
       <div data-komponenten data-suche="{% url 'stammdaten:komponenten_suche' %}">
         {{ t.komponenten|json_script:"komponenten-daten" }}
         <div style="position:relative;max-width:520px"><label>Komponente suchen (Nummer oder Wörter)</label>
@@ -44,6 +38,7 @@
         </div>
         <p class="fein" style="margin:6px 0 0">EK und VK je Stück; Marge in % vom VK. Der EK der Gruppe ist die Summe der Komponenten, Leistungen zählen mit ihren Kosten (ohne Kosten 0 €). * = bei einer Komponente fehlt EK oder VK. Reihenfolge: wie ausgewählt; eine angeklickte Zeile markiert die Stelle, unter der die nächste Komponente eingefügt wird; mit ▲/▼ verschieben. Die Reihenfolge gilt auch im Beleg.</p>
       </div>
+      {% endif %}
     {% elif t.id == "bilder" %}
       <style>
         .bilder-raster { display:grid; grid-template-columns:minmax(220px,300px) 1fr; gap:14px; align-items:start; margin-top:10px; }

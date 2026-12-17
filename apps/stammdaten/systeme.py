@@ -14,7 +14,8 @@ die Preislistenartikel sind – ein eigener Artikel (A) entsteht wie immer erst 
 - Plätze mit eigenem Artikel (Typ A, z. B. Windows oder Office aus dem Sortiment, Wunsch des Nutzers 12.12.2026) nehmen immer diesen
   Artikel; Kriterien und Tausch entfallen, EK wie am Artikel, Bestand im Shop wie bei jeder Gruppe aus dem Lager.
 - Findet sich für einen Platz nichts oder liegt die Summe über dem EK-Budget, geht das System offline (die bisherigen Teile bleiben stehen).
-- Preis: Summe der Komponenten-EK mit Aufschlag, Marge oder Pauschale, dazu der VK1 der Montage-Leistung; ,99-Rundung wie unter
+- Preis: Summe der Preislisten-EK mit Aufschlag, Marge oder Pauschale, dazu eigene Artikel (Windows …) mit ihrem VK1 und der VK1 der
+  Montage-Leistung (Entscheidung des Nutzers 17.12.2026); ,99-Rundung wie unter
   Globale Aufschläge. Der Preis steht fest in VK1 bis VK3.
 """
 import re
@@ -184,17 +185,22 @@ def bezeichnung(vorlage, wahl: dict) -> str:
     return (text or vorlage.name)[:255]
 
 
-def preis(vorlage, ek_ware: Decimal):
-    """Netto-VK des Systems oder None ohne EK."""
-    if ek_ware is None or ek_ware <= 0:
-        return None
+def regel_vk(vorlage, ek: Decimal, ek_summe: Decimal = None) -> Decimal:
+    """VK nach der Regel der Vorlage für einen EK (ungerundet). Pauschale: anteilig nach EK an ek_summe (Anzeige je Teil)."""
     w = vorlage.preiswert or Decimal("0")
     if vorlage.preisart == Systemvorlage.Preisart.MARGE:
-        vk = ek_ware / (1 - w / 100)
-    elif vorlage.preisart == Systemvorlage.Preisart.PAUSCHAL:
-        vk = ek_ware + w
-    else:
-        vk = ek_ware * (100 + w) / 100
+        return ek / (1 - w / 100)
+    if vorlage.preisart == Systemvorlage.Preisart.PAUSCHAL:
+        return ek + (w * ek / ek_summe if ek_summe else w)
+    return ek * (100 + w) / 100
+
+
+def preis(vorlage, ek_ware: Decimal, vk_eigen: Decimal = Decimal("0")):
+    """Netto-VK des Systems oder None ohne EK. Regel (Marge/Aufschlag/Pauschale) nur auf die Preislistenteile (ek_ware);
+    eigene Artikel (z. B. Windows) zählen mit ihrem eigenen VK1 (vk_eigen, Entscheidung des Nutzers 17.12.2026), dazu die Montage."""
+    if ek_ware is None or (ek_ware <= 0 and not vk_eigen):
+        return None
+    vk = (regel_vk(vorlage, ek_ware) if ek_ware > 0 else Decimal("0")) + vk_eigen
     if vorlage.montage_id and vorlage.montage.vk1 is not None:
         vk += vorlage.montage.vk1
     from .preise import runden
@@ -279,7 +285,8 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
                 _merken(vorlage, platz.get_art_display(), alt, neu, gruende.get(platz.pk, ""))
         # eigene Artikel (Typ A): immer dieser Artikel; ein Wechsel (anderer Artikel oder vorher Preislistenartikel) steht im Protokoll
         vorhanden = list(artikel.komponenten.select_related("komponente", "preislistenartikel"))
-        ek_eigen = Decimal("0")
+        ek_eigen, vk_eigen = Decimal("0"), Decimal("0")
+        from .preise import stufenpreis
         for platz in eigene:
             a = platz.artikel
             if not any(k.platz_id == platz.pk and k.komponente_id == a.pk for k in vorhanden):
@@ -291,6 +298,11 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
                 fehlt.append(f"{platz.get_art_display()}: {a.nummer} ohne EK")
             else:
                 ek_eigen += ek * platz.menge
+            vk_a = stufenpreis(a, 1)
+            if vk_a is None:
+                fehlt.append(f"{platz.get_art_display()}: {a.nummer} ohne VK")
+            else:
+                vk_eigen += vk_a * platz.menge
             if a.nicht_aktiv:
                 fehlt.append(f"{platz.get_art_display()}: {a.nummer} ist inaktiv")
         # Komponenten schreiben: nur Änderungen, damit das Änderungsprotokoll stimmt
@@ -324,10 +336,11 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
             k.delete()
             wechsel += 1
         # EK, Preis, Bezeichnung, online
-        ek_ware = sum((wahl[pl.pk].ek * pl.menge for pl in plaetze if wahl.get(pl.pk) is not None), ek_eigen)
+        ek_teile = sum((wahl[pl.pk].ek * pl.menge for pl in plaetze if wahl.get(pl.pk) is not None), Decimal("0"))
+        ek_ware = ek_teile + ek_eigen
         if vorlage.ek_budget is not None and ek_ware > vorlage.ek_budget:
             fehlt.append(f"EK {ek_ware:.2f} € über Budget {vorlage.ek_budget:.2f} €")
-        vk = preis(vorlage, ek_ware) if not fehlt else None
+        vk = preis(vorlage, ek_teile, vk_eigen) if not fehlt else None
         vollstaendig = not fehlt
         name = bezeichnung(vorlage, {pl.art: (pl.artikel if pl.artikel_id else wahl.get(pl.pk)) for pl in alle_plaetze})
         geaendert = []
