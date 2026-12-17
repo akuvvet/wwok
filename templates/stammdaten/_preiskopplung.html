@@ -9,11 +9,25 @@ aus dem EK nach (data-ek an den VK-Feldern), „fix“ wählt je Stufe VK oder A
       var z = Number(t); return isNaN(z) ? null : z;
     }
     function schreiben(f, z) { f.value = f.type === 'number' ? z.toFixed(2) : z.toFixed(2).replace('.', ','); }
+    var sonderFeld = wurzel.querySelector('[name=sonder_ek]');
+    function sonderEk() {  // gültiger Sonder-EK wie sonder_ek_gilt am Server (live, Wunsch des Nutzers 17.12.2026), sonst null
+      if (!sonderFeld || sonderFeld.dataset.heute === undefined) return null;
+      var betrag = lesen(sonderFeld); if (betrag === null || betrag <= 0) return null;
+      var heute = sonderFeld.dataset.heute, von = wurzel.querySelector('[name=sonder_ek_von]'), bis = wurzel.querySelector('[name=sonder_ek_bis]');
+      if (von && von.value && heute < von.value) return null;
+      if (bis && bis.value) return heute <= bis.value ? betrag : null;
+      return Number(sonderFeld.dataset.bestand || 0) > 0 ? betrag : null;  // ohne Enddatum: nur solange Bestand da ist
+    }
     function ek(vk) {  // gilt der manuelle EK (oder gibt es noch keinen), zählt der eingetippte Wert
-      var quelle = vk.dataset.ekQuelle, server = vk.dataset.ek;
-      if (ekFeld && !ekFeld.disabled && (quelle === 'manuell' || !server)) return lesen(ekFeld);
-      if (ekFeld && quelle === 'Wareneingang' && lesen(ekFeld) !== null) return lesen(ekFeld);  // ersetzt den alten Wareneingangs-EK
-      return server ? Number(server) : null;
+      var basisDa = vk.dataset.ekBasis !== undefined;  // Lagerartikel: EK ohne Sonder-EK, der Sonder-EK kommt live dazu
+      var quelle = basisDa ? vk.dataset.ekQuelleBasis : vk.dataset.ekQuelle, server = basisDa ? vk.dataset.ekBasis : vk.dataset.ek;
+      var basis;
+      if (ekFeld && !ekFeld.disabled && (quelle === 'manuell' || !server)) basis = lesen(ekFeld);
+      else if (ekFeld && !ekFeld.disabled && quelle === 'Wareneingang' && lesen(ekFeld) !== null) basis = lesen(ekFeld);  // ersetzt den alten Wareneingangs-EK
+      else basis = server ? Number(server) : null;
+      if (!basisDa) return basis;
+      var sonder = sonderEk();  // ersetzt den EK nur, wenn er günstiger ist (wie _mit_sonder_ek)
+      return sonder !== null && (basis === null || sonder < basis) ? sonder : basis;
     }
     function feld(name, stufe) { return wurzel.querySelector('[name=' + name + stufe + ']'); }
     function vkAusAufschlag(stufe) {
@@ -42,6 +56,7 @@ aus dem EK nach (data-ek an den VK-Feldern), „fix“ wählt je Stufe VK oder A
     function aufschlagVerteilen() {  // Häkchen gesetzt: Aufschlag VK1 gilt auch für VK2 und VK3, deren VK rechnet mit
       var quelle = feld('aufschlag_vk', 1);
       if (!alle || !alle.checked || !quelle || lesen(quelle) === null) return;  // leerer Aufschlag VK1 löscht nichts
+      fixen(1, 'aufschlag'); vkAusAufschlag(1);  // auch VK1 folgt dem Aufschlag (Wunsch des Nutzers 17.12.2026)
       [2, 3].forEach(function (stufe) {
         var auf = feld('aufschlag_vk', stufe); if (!auf) return;
         auf.value = quelle.value; fixen(stufe, 'aufschlag'); vkAusAufschlag(stufe);
@@ -49,6 +64,21 @@ aus dem EK nach (data-ek an den VK-Feldern), „fix“ wählt je Stufe VK oder A
     }
     if (alle) alle.addEventListener('change', aufschlagVerteilen);
     var alleVk = wurzel.querySelector('[name=vk1_fuer_alle]');
+    // „VK1 für alle“ und „Aufschlag VK1 % für alle“: entweder oder, als Auswahlknopf; nochmal Klicken nimmt die Wahl weg
+    // (Wunsch des Nutzers 17.12.2026)
+    [alle, alleVk].forEach(function (knopf) {
+      if (!knopf) return;
+      var andere = knopf === alle ? alleVk : alle, war = false;
+      function merken() { war = knopf.checked; }
+      knopf.addEventListener('pointerdown', merken);
+      knopf.addEventListener('keydown', merken);
+      var beschriftung = knopf.closest('label'); if (beschriftung) beschriftung.addEventListener('pointerdown', merken);
+      knopf.addEventListener('click', function () {
+        if (war) { knopf.checked = false; war = false; return; }
+        if (knopf.checked && andere) andere.checked = false;
+      });
+      knopf.addEventListener('change', function () { if (knopf.checked && andere) andere.checked = false; });
+    });
     function vkVerteilen() {  // Häkchen gesetzt: VK1 gilt sofort auch für VK2 und VK3, deren Aufschlag rechnet mit (Wunsch 01.12.2026)
       var quelle = feld('vk', 1);
       if (!alleVk || !alleVk.checked || !quelle || lesen(quelle) === null) return;  // leerer VK1 löscht nichts
@@ -80,7 +110,30 @@ aus dem EK nach (data-ek an den VK-Feldern), „fix“ wählt je Stufe VK oder A
         if (fixWert(stufe) === 'vk') aufschlagAusVk(stufe); else if (fixWert(stufe) === 'aufschlag') vkAusAufschlag(stufe);
       });
     }
-    if (ekFeld) ekFeld.addEventListener('input', ekNeu);
+    function warnen() {  // fester VK (je Stück) unter dem gültigen EK: rot, wie vk_unter_ek am Server
+      var einheit = lesen(wurzel.querySelector('[name=preiseinheit]') || {value: ''}) || 1;
+      [1, 2, 3].forEach(function (stufe) {
+        var vk = feld('vk', stufe); if (!vk || vk.dataset.ekBasis === undefined) return;
+        var e = ek(vk), preis = lesen(vk), rot = fixWert(stufe) === 'vk' && e && preis !== null && preis / einheit < e;
+        vk.classList.toggle('gefahr-text', !!rot);
+        vk.title = rot ? 'Fester VK unter dem EK ' + e.toFixed(2).replace('.', ',') + ' € – Verkauf mit Verlust' : '';
+        var hilfe = vk.closest('.mfeld') && vk.closest('.mfeld').querySelector('small.gefahr-text');  // Hinweis vom Server
+        if (hilfe) hilfe.hidden = !rot;
+      });
+    }
+    function ekAnzeigen() {  // gesperrtes EK-Feld zeigt den gültigen EK, auch mit eben eingetipptem Sonder-EK
+      var vk = feld('vk', 1);
+      if (!ekFeld || !ekFeld.disabled || !vk || vk.dataset.ekBasis === undefined) return;
+      var e = ek(vk); if (e !== null) schreiben(ekFeld, e);
+    }
+    function sonderNeu() { ekAnzeigen(); ekNeu(); warnen(); }
+    if (ekFeld) ekFeld.addEventListener('input', function () { ekNeu(); warnen(); });
+    ['sonder_ek', 'sonder_ek_von', 'sonder_ek_bis'].forEach(function (name) {
+      var f = wurzel.querySelector('[name=' + name + ']');
+      if (f) { f.addEventListener('input', sonderNeu); f.addEventListener('change', sonderNeu); }
+    });
+    wurzel.addEventListener('input', function (e) { if (e.target.name && /^(vk|aufschlag_vk)[123]$|^preiseinheit$/.test(e.target.name)) warnen(); });
+    wurzel.addEventListener('change', function (e) { if (e.target.name && /^fix_vk[123]$/.test(e.target.name)) warnen(); });
     // Gruppenartikel: Der Reiter „Komponenten“ setzt bei jeder Änderung den neuen EK (Summe der Komponenten) an die VK-Felder
     // und ruft das hier auf – bei „Aufschlag fix“ folgt der VK sofort (Wunsch des Nutzers 01.12.2026).
     wurzel.wwokEkNeu = function (neuerEk) {

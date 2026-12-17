@@ -105,7 +105,7 @@
   .mfeld:has(.fix-wahl input:checked) > input { border-color:var(--akzent); }  /* fixierter Wert ist hervorgehoben */
   .mfeld.fehler:has(.fix-wahl input) > input { border-color:var(--warn); }  /* Fehler geht vor */
   .mfeld { display:flex; flex-direction:column; gap:2px; }
-  .mfeld input:not([type=checkbox]), .mfeld select, .mfeld textarea { width:100%; }
+  .mfeld input:not([type=checkbox]):not([type=radio]), .mfeld select, .mfeld textarea { width:100%; }
   .mfeld small { opacity:.65; font-size:12px; }
   .mfeld.fehler input, .mfeld.fehler select, .mfeld.fehler textarea { border-color:var(--warn); }
   input.rechnen-fehler { border-color:var(--warn); outline:1px solid var(--warn); }  /* Live-Rechnen: Zahl nicht lesbar */
@@ -632,7 +632,8 @@
           var feld = dlg.querySelector('[name=' + name + ']'); if (!feld) return;
           feld.value = feld.type === 'number' ? wert.toFixed(2) : euro(wert);
         });
-        var alleVk = dlg.querySelector('[name=vk1_fuer_alle]'); if (alleVk) alleVk.checked = true;  // sonst bliebe ein Betrag gleich dem Vorschlag nicht fest
+        var alleVk = dlg.querySelector('[name=vk1_fuer_alle]'); if (alleVk) alleVk.checked = true;
+        var alleAuf = dlg.querySelector('[name=aufschlag_vk1_fuer_alle]'); if (alleAuf) alleAuf.checked = false;  // entweder oder  // sonst bliebe ein Betrag gleich dem Vorschlag nicht fest
         preisModus = 'summe'; rechnen(); geaendert = true;
         meldung.textContent = 'Übernommen – mit „Speichern“ festhalten.';
       });
