@@ -144,6 +144,37 @@ class AuswahlTest(Basis):
         self.assertEqual(soll["bx8070811400f"][1].kategorie, kat["1200"])
         self.assertEqual(soll["kf560c30bbk2-32"][1].kategorie, kat["DDR5"])
 
+    def test_befehl_kosatec_ram_ohne_kategorie_und_aktualisieren(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from apps.shop.management.commands.katalogregeln_cpu_ram import KAT
+        kos = Lieferant.objects.create(nummer="L2", name1="Kosatec", kurzname="KOS")
+        for s, n in KAT.items():
+            Kategorie.objects.create(name=f"K-{s}", nummer=n, online=True)
+        k = dict(kategorie="", lieferant=kos)
+        self.p("1", "F5-5600J3636C16GX1-IS", ek="282", hersteller="G.Skill", bezeichnung="16 GB G.Skill DIMM DDR5-5600 Aegis 5", **k)
+        self.p("2", "CMSX16GX5M1A5600C48", ek="248", hersteller="Corsair", bezeichnung="16GB SO DDR5 PC 5600 CL48 CORSAIR VENGEANCE", **k)
+        self.p("3", "KSM56R46BD8-16", ek="250", hersteller="Kingston", bezeichnung="16GB Kingston DDR5 5600 ECC RDIMM", **k)
+        self.p("4", "M386AAG40AM3", ek="290", hersteller="SAMSUNG", bezeichnung="16GB Samsung DDR5 DIMM", **k)  # Marke nicht gewünscht
+        aufruf = ["katalogregeln_cpu_ram", "--shop", str(self.shop.pk), "--lieferant", "KOS"]
+        call_command(*aufruf, "--anlegen", stdout=StringIO())
+        r = KatalogRegel.objects.get(name="DDR5 16GB (KOS)")
+        self.assertEqual(list(katalog.treffer(r).values_list("herstellernummer", flat=True)), ["F5-5600J3636C16GX1-IS"])
+        # Regel mit altem Filter und von Hand geändertem Aufschlag: --aktualisieren setzt nur die Filter neu
+        KatalogRegel.objects.filter(pk=r.pk).update(lieferanten_kategorien="Speicher", ausschluss="", aufschlag=D("12"))
+        aus = StringIO()
+        call_command(*aufruf, stdout=aus)
+        self.assertIn("Filter neu", aus.getvalue())
+        r.refresh_from_db()
+        self.assertEqual(r.lieferanten_kategorien, "Speicher")  # Vorschau speichert nichts
+        call_command(*aufruf, "--aktualisieren", stdout=StringIO())
+        r.refresh_from_db()
+        self.assertEqual((r.lieferanten_kategorien, r.aufschlag), ("", D("12")))
+        self.assertIn("RDIMM", r.ausschluss)
+        self.assertEqual(KatalogRegel.objects.filter(lieferant=kos).count(), 18)
+
     def test_guenstigster_ek_eigene_artikel_und_nummern_gehen_vor(self):
         lf2 = Lieferant.objects.create(nummer="L2", name1="Kosatec")
         KatalogRegel.objects.create(shop=self.shop, name="Kosatec", lieferant=lf2, aufschlag=D("20"), kategorie=self.kat)
