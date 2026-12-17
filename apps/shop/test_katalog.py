@@ -85,6 +85,58 @@ class AuswahlTest(Basis):
         self.regel.hersteller = "lenovo"
         self.assertEqual(list(katalog.treffer(self.regel).values_list("herstellernummer", flat=True)), ["M1"])
 
+    def test_einschluss_stichwoerter(self):
+        self.regel.lieferanten_kategorien = ""
+        self.regel.einschluss = "Ryzen 5\nDDR4 + 16GB"
+        self.p("1", "R5", bezeichnung="AMD Ryzen 5 7600 Box")
+        self.p("2", "R7", bezeichnung="AMD Ryzen 7 7700X Box")
+        self.p("3", "D1", bezeichnung="Corsair Vengeance 16GB DDR4-3200")  # Reihenfolge egal
+        self.p("4", "D2", bezeichnung="Corsair Vengeance 16GB DDR5-6000")  # DDR5: nicht alle Teile
+        self.assertEqual(sorted(katalog.treffer(self.regel).values_list("herstellernummer", flat=True)), ["D1", "R5"])
+        self.regel.einschluss = " + \n"  # nur Trennzeichen: wie leer
+        self.assertEqual(katalog.treffer(self.regel).count(), 4)
+
+    def test_hersteller_tolerant(self):
+        self.regel.lieferanten_kategorien = ""
+        self.p("1", "A", hersteller="G.Skill")
+        self.p("2", "B", hersteller="GSKILL")
+        self.p("3", "C", hersteller="Innovation IT")
+        self.p("4", "D", hersteller="Corsair")
+        self.p("5", "E", hersteller="Kingston")
+        self.p("6", "F", hersteller="Intenso")
+        self.regel.hersteller = "gskill\nInnovation\nCORSAIR"
+        self.assertEqual(sorted(katalog.treffer(self.regel).values_list("herstellernummer", flat=True)), ["A", "B", "C", "D"])
+
+    def test_befehl_cpu_ram_regeln_ohne_doppelte(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        kos = Lieferant.objects.create(nummer="L2", name1="Kosatec", kurzname="KOS")
+        ram = Kategorie.objects.create(name="Arbeitsspeicher", online=True)
+        cpu = Kategorie.objects.create(name="Prozessoren", online=True)
+        self.p("1", "100-100001015BOX", ek="180", kategorie="Komponenten > CPU", hersteller="AMD", bezeichnung="AMD Ryzen 5 7600X Box")
+        self.p("K1", "100-100001015BOX", ek="175", kategorie="Prozessoren", hersteller="AMD", bezeichnung="AMD Ryzen 5 7600X", lieferant=kos)
+        self.p("2", "BX8071514600KF", ek="200", kategorie="Komponenten > CPU", hersteller="Intel", bezeichnung="Intel Core i5-14600KF")
+        self.p("3", "CMK32GX5M2B6000C30", ek="400", kategorie="Komponenten > Speicher", hersteller="Corsair",
+               bezeichnung="Corsair Vengeance 32GB (2x16GB) DDR5-6000")
+        self.p("4", "KF560C30BBK2-32", ek="390", kategorie="Komponenten > Speicher", hersteller="Kingston FURY",
+               bezeichnung="Kingston FURY Beast 32GB Kit (2x16GB) DDR5")
+        self.p("5", "NB16", ek="400", kategorie="Komponenten > Speicher", hersteller="Intenso", bezeichnung="Intenso 32GB DDR5")
+        aufruf = ["katalogregeln_cpu_ram", "--shop", str(self.shop.pk), "--lieferant", "API", "--lieferant", "KOS",
+                  "--kategorie-cpu", "Prozessoren", "--kategorie-ram", "Arbeitsspeicher"]
+        call_command(*aufruf, stdout=StringIO())
+        self.assertEqual(KatalogRegel.objects.count(), 1)  # Vorschau legt nichts an
+        call_command(*aufruf, "--anlegen", stdout=StringIO())
+        call_command(*aufruf, "--anlegen", stdout=StringIO())  # zweimal: keine doppelten Regeln
+        self.assertEqual(KatalogRegel.objects.count(), 1 + 24)
+        r16 = KatalogRegel.objects.get(name="DDR5 16GB (API)")
+        self.assertFalse(katalog.treffer(r16).exists())  # 32GB-Kit aus 2x16GB ist kein 16-GB-Artikel
+        soll = katalog.gewuenscht(self.shop)
+        self.assertEqual(sorted(soll), ["100-100001015box", "bx8071514600kf", "cmk32gx5m2b6000c30", "kf560c30bbk2-32"])
+        e, regel = soll["100-100001015box"]  # bei API und Kosatec gelistet: einmal, günstigster EK
+        self.assertEqual((e.ek, regel.name, regel.kategorie), (D("175"), "CPU AMD Ryzen 5 (KOS)", cpu))
+        self.assertEqual(soll["kf560c30bbk2-32"][1].kategorie, ram)
+
     def test_guenstigster_ek_eigene_artikel_und_nummern_gehen_vor(self):
         lf2 = Lieferant.objects.create(nummer="L2", name1="Kosatec")
         KatalogRegel.objects.create(shop=self.shop, name="Kosatec", lieferant=lf2, aufschlag=D("20"), kategorie=self.kat)

@@ -167,7 +167,14 @@ class KatalogRegel(Zeitstempel):
     lieferanten_kategorien = models.TextField(
         "Kategorien des Lieferanten", blank=True,
         help_text="Eine je Zeile; trifft, wenn die Kategorie in der Preisliste den Text enthält (z. B. „Maus“). Leer = alle.")
-    hersteller = models.TextField("Hersteller", blank=True, help_text="Eine je Zeile, genauer Name wie in der Preisliste. Leer = alle.")
+    hersteller = models.TextField(
+        "Hersteller", blank=True,
+        help_text="Eine je Zeile; Groß-/Kleinschreibung, Punkte, Bindestriche und Leerzeichen zählen nicht, der Name in der Preisliste "
+                  "darf mit dem Eintrag beginnen (z. B. „gskill“ trifft „G.Skill“, „Innovation“ trifft „Innovation IT“). Leer = alle.")
+    einschluss = models.TextField(
+        "Einschluss-Stichwörter", blank=True,
+        help_text="Eine je Zeile; nur Artikel, deren Bezeichnung eine Zeile enthält (z. B. „Ryzen 5“). Mit „+“ müssen alle Teile "
+                  "vorkommen, z. B. „DDR4 + 16GB“. Leer = alle.")
     ausschluss = models.TextField("Ausschluss-Stichwörter", blank=True,
                                   help_text="Eine je Zeile; Artikel, deren Bezeichnung das Wort enthält, kommen nicht in den Shop (z. B. „8GB“, „B-Ware“).")
     mindestbestand = models.PositiveIntegerField("Mindestbestand beim Lieferanten", default=5)
@@ -204,6 +211,11 @@ class KatalogRegel(Zeitstempel):
     @property
     def hersteller_liste(self) -> list:
         return _zeilen(self.hersteller)
+
+    @property
+    def einschluss_liste(self) -> list:
+        """Je Zeile die Teile, die alle in der Bezeichnung vorkommen müssen."""
+        return [teile for teile in ([t.strip() for t in z.split("+") if t.strip()] for z in _zeilen(self.einschluss)) if teile]
 
     @property
     def ausschluss_liste(self) -> list:

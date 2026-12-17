@@ -35,7 +35,7 @@ class KatalogRegelInline(admin.StackedInline):
     model = KatalogRegel
     form = KatalogRegelForm
     extra = 0
-    fields = [("name", "aktiv"), "lieferant", "lieferanten_kategorien", "hersteller", "ausschluss", ("mindestbestand", "ek_min", "ek_max"),
+    fields = [("name", "aktiv"), "lieferant", "lieferanten_kategorien", "hersteller", "einschluss", "ausschluss", ("mindestbestand", "ek_min", "ek_max"),
               ("aufschlag", "mindest_rohertrag"), "kategorie", "lieferzeit_id", "nur_mit_bild"]
 
 
