@@ -256,7 +256,13 @@ class Seriennummer(models.Model):
 
 
 def gruppen_verfuegbar(mandant, gruppe):
-    """Wie viele Gruppen sich aus dem verfügbaren Bestand der Lagerkomponenten (Typ A) bilden lassen."""
+    """Wie viele Gruppen sich aus dem verfügbaren Bestand der Lagerkomponenten (Typ A) bilden lassen.
+    PC-Systeme (mit Preislistenteilen): der kleinste Bestand der Lieferantenartikel, eigene Artikel wie Windows zählen nicht
+    (Wunsch des Nutzers 17.12.2026: Gehäuse 20, … Grafikkarte 6 → System 6)."""
+    from apps.stammdaten.systeme import lieferbar
+    beim_lieferanten = lieferbar(gruppe)
+    if beim_lieferanten is not None:
+        return beim_lieferanten
     mengen = []
     for k in gruppe.komponenten.select_related("komponente"):
         if k.komponente is None or k.komponente.typ != "A" or not k.menge:  # P-Komponenten (Komplettsystem) haben kein eigenes Lager

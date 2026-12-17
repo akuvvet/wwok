@@ -22,7 +22,7 @@ from . import kopie, ustid
 from .models import (ANNAHME_FORMATE, MAX_BILD_BYTES, MIN_BILD_KANTE, bild_speicherbar, MAX_BILDER, Artikel, ArtikelBild, ArtikelnummerVergeben, ArtikelMandant, Artikeltyp, GruppenKomponente, Kunde, KundeMandant,
                      Lieferant, LieferantMandant, Preislistenartikel, Stammnummer, UstIdPruefung)
 from .models import kennungen_filter
-from .preise import komponenten_zeile
+from .preise import gruppen_kalkulation, komponenten_zeile
 
 
 def alle_gueltig(*objekte) -> bool:
@@ -215,24 +215,15 @@ def bilder_speichern(artikel, plan):
             neu.save()
 
 
-def systemteile(artikel) -> list:
-    """Preislistenteile (P) eines Komplettsystems zur Ansicht im Reiter „Komponenten“ (Wunsch des Nutzers 15.12.2026);
-    gepflegt werden sie über die Systemvorlage, nicht in der Maske."""
-    if artikel is None or not artikel.pk:
-        return []
-    return [{"platz": k.platz.get_art_display() if k.platz_id else "", "nummer": k.preislistenartikel.nummer,
-             "bezeichnung": k.preislistenartikel.bezeichnung, "lieferant": k.preislistenartikel.lieferant.kurz,
-             "bestand": k.preislistenartikel.bestand, "menge": k.menge, "ek": k.preislistenartikel.ek}
-            for k in artikel.komponenten.filter(preislistenartikel__isnull=False)
-            .select_related("preislistenartikel__lieferant", "platz").order_by("reihenfolge", "pk")]
-
-
 def artikel_tabs(form, mandantform, komponenten, fehler=False, bilder=None, bilderfehler=False, artikel=None):
     """Artikel-Registerkarten; Komponenten (nur Typ G) und Bilder stehen nach den Preisen."""
     tabs = baue_tabs("artikel", form, [], mandantform)
     vorlage = getattr(artikel, "systemvorlage", None) if artikel is not None and artikel.pk else None
     tabs.insert(2, {"id": "komponenten", "titel": "Komponenten", "felder": [], "form": None, "formset": None, "extra": None,
-                    "komponenten": komponenten, "fehler": fehler, "systemteile": systemteile(artikel), "systemvorlage": vorlage})
+                    "komponenten": komponenten, "fehler": fehler, "systemvorlage": vorlage,
+                    # PC-System: alle Teile samt Windows mit EK, VK und Gruppenpreis wie in der Artikelansicht, nur zur Ansicht
+                    # (Wunsch des Nutzers 17.12.2026); ohne Editor bleiben die Komponenten beim Speichern unberührt (kein komp_geladen)
+                    "kalkulation": gruppen_kalkulation(artikel) if vorlage is not None else None})
     bilder = bilder or []
     tabs.insert(3, {"id": "bilder", "titel": "Bilder", "felder": [], "form": None, "formset": None, "extra": None,
                     "daten": bilder, "anzahl": len(bilder), "max": MAX_BILDER, "max_bytes": MAX_BILD_BYTES,

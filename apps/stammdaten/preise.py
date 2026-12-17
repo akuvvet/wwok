@@ -118,11 +118,22 @@ def komponenten_zeile(artikel, menge) -> dict:
 
 def gruppen_kalkulation(gruppe) -> dict:
     """Komponenten einer Gruppe mit EK, VK und Marge sowie Summen und Marge des Gruppenpreises."""
+    from .models import Systemvorlage
+    from .systeme import regel_vk
     zeilen, ek_summe, vk_summe, vollstaendig = [], Decimal("0"), Decimal("0"), True
-    for k in gruppe.komponenten.select_related("komponente", "preislistenartikel__lieferant"):
-        if k.preislistenartikel_id:  # Komplettsystem: Preislistenartikel mit EK des Lieferanten und VK nach globalem Aufschlag
+    teile = list(gruppe.komponenten.select_related("komponente", "preislistenartikel__lieferant", "platz"))
+    # Komplettsystem: die Preislistenteile zeigen den VK nach der Regel der Vorlage, damit die Summe dem Systempreis entspricht
+    # (eigene Artikel wie Windows mit ihrem VK1, Entscheidung des Nutzers 17.12.2026); sonst VK nach globalem Aufschlag.
+    vorlage = Systemvorlage.objects.filter(artikel_id=gruppe.pk).first() if gruppe.pk else None
+    ek_teile = sum((k.preislistenartikel.ek * k.menge for k in teile if k.preislistenartikel_id and k.preislistenartikel.ek), Decimal("0"))
+    for k in teile:
+        if k.preislistenartikel_id:
             p = k.preislistenartikel
-            ek, vk = p.ek, preislistenpreis(p)
+            ek = p.ek
+            if vorlage is not None:
+                vk = regel_vk(vorlage, ek, ek_teile).quantize(CENT, rounding=ROUND_HALF_UP) if ek is not None else None
+            else:
+                vk = preislistenpreis(p)
             z = {"pk": None, "nummer": p.nummer, "bezeichnung": p.bezeichnung, "typ": "P", "lieferant": p.lieferant.kurz,
                  "bestand": p.bestand, "platz": k.platz.get_art_display() if k.platz_id else ""}
             z.update(ek=ek, vk=vk, menge=k.menge, marge=marge(ek, vk), artikel=None)
@@ -130,12 +141,12 @@ def gruppen_kalkulation(gruppe) -> dict:
             z = komponenten_zeile(k.komponente, k.menge)
             ek = Decimal(z["ek"]) if z["ek"] else None
             vk = Decimal(z["vk"]) if z["vk"] else None
-            z.update(ek=ek, vk=vk, menge=k.menge, marge=marge(ek, vk), artikel=k.komponente)
+            z.update(ek=ek, vk=vk, menge=k.menge, marge=marge(ek, vk), artikel=k.komponente, platz=k.platz.get_art_display() if k.platz_id else "")
         if vk is None or (ek is None and z["typ"] != "L"):  # Leistungen ohne Kosten sind keine Lücke
             vollstaendig = False
         ek_summe += (ek or Decimal("0")) * k.menge
         vk_summe += (vk or Decimal("0")) * k.menge
         zeilen.append(z)
     preis = stufenpreis(gruppe, 1)
-    return {"zeilen": zeilen, "ek": ek_summe, "vk": vk_summe, "marge": marge(ek_summe, vk_summe) if zeilen else None, "vollstaendig": vollstaendig,
+    return {"system": vorlage is not None or any(z["typ"] == "P" for z in zeilen), "zeilen": zeilen, "ek": ek_summe, "vk": vk_summe, "marge": marge(ek_summe, vk_summe) if zeilen else None, "vollstaendig": vollstaendig,
             "preis": preis, "preis_marge": marge(ek_summe, preis) if zeilen else None}

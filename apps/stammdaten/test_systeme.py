@@ -385,9 +385,9 @@ class EigenerArtikelTest(SystemBasis):
     def setUp(self):
         super().setUp()
         self.grundausstattung()
-        self.win = Artikel.objects.create(nummer="A100", typ="A", bezeichnung="Windows 11 Home, ESD", steuersatz=self.st, ek_manuell=D("80"))
+        self.win = Artikel.objects.create(nummer="A100", typ="A", bezeichnung="Windows 11 Home, ESD", steuersatz=self.st, ek_manuell=D("80"), vk1=D("120"))
         self.office = Artikel.objects.create(nummer="A101", typ="A", bezeichnung="Office 2024 Home, ESD", steuersatz=self.st,
-                                             ek_manuell=D("60"))
+                                             ek_manuell=D("60"), vk1=D("90"))
         self.os = Systemplatz.objects.create(vorlage=self.v, art=ART.OS, artikel=self.win, reihenfolge=20)  # ohne Kriterien
         self.v.namensmuster = "{name}: {CPU} / {OS} / {OFFICE}"
         self.v.save()
@@ -401,6 +401,7 @@ class EigenerArtikelTest(SystemBasis):
         self.assertEqual((k.komponente, k.preislistenartikel), (self.win, None))
         self.assertTrue(a.komponenten.filter(komponente=self.office, platz__art=ART.OFFICE).exists())
         self.assertEqual(e["ek"], D("420"))  # 280 + 80 + 60
+        self.assertEqual(e["vk"], D("568.00"))  # Aufschlag 10 % nur auf die Teile (280 → 308) + eigener VK 120 + 90 + Montage 50 (Nutzer 17.12.2026)
         self.assertEqual(a.bezeichnung, "Einsteiger AMD: AMD Ryzen 5 8600G AM5 / Windows 11 Home / Office 2024 Home")
         self.assertTrue(Systemwechsel.objects.filter(vorlage=self.v, platz="Betriebssystem", neu__startswith="A100").exists())
         # zweiter Lauf: nichts ändert sich
@@ -421,6 +422,13 @@ class EigenerArtikelTest(SystemBasis):
         w = Systemwechsel.objects.filter(vorlage=self.v, platz="Betriebssystem").latest("pk")
         self.assertIn("Windows 11 Pro OEM", w.alt)
 
+    def test_ohne_vk_offline(self):
+        self.win.vk1 = None
+        self.win.save()
+        e = self.zusammen()
+        self.assertFalse(e["vollstaendig"])
+        self.assertIn("A100 ohne VK", e["meldung"])
+
     def test_ohne_ek_oder_inaktiv_offline(self):
         self.win.ek_manuell = None
         self.win.save()
@@ -432,12 +440,17 @@ class EigenerArtikelTest(SystemBasis):
         self.win.save()
         self.assertIn("inaktiv", self.zusammen()["meldung"])
 
-    def test_beleg_und_shopbestand_nutzen_lager(self):
+    def test_shopbestand_aus_den_lieferantenartikeln(self):
+        """Seit 17.12.2026 (Wunsch des Nutzers): Bestand des Systems = kleinster Bestand der Lieferantenartikel;
+        eigene Artikel wie Windows begrenzen ihn nicht mehr (vorher: kein Windows am Lager → 0)."""
         from apps.shop import services
         from apps.shop.models import Shop
         self.zusammen()
         shop = Shop.objects.create(mandant=self.m, name="Webshop", url="https://shop.example.test", client_id="abc")
-        self.assertEqual(services.meldebestand(shop, self.v.artikel), 0)  # kein Windows am Lager
+        erwartet = max(min(int(k.preislistenartikel.bestand // k.menge)
+                           for k in self.v.artikel.komponenten.filter(preislistenartikel__isnull=False)) - shop.bestand_puffer, 0)
+        self.assertEqual(services.meldebestand(shop, self.v.artikel), erwartet)
+        self.assertGreater(erwartet, 0)
 
     def test_nur_typ_a_erlaubt(self):
         from django.core.exceptions import ValidationError

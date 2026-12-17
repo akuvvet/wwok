@@ -264,6 +264,8 @@ def artikel_detail(request, artikel_id):
     if artikel.typ == "G":  # Bestand einer Gruppe ergibt sich aus den Komponenten
         from .models import gruppen_verfuegbar
         gruppe = gruppen_verfuegbar(request.mandant, artikel)
+        if artikel.komponenten.filter(preislistenartikel__isnull=False).exists() and gruppe is not None:
+            b = gruppe  # PC-System: Bestand = kleinster Bestand der Lieferantenartikel (Wunsch des Nutzers 17.12.2026)
     from apps.einkauf.models import WareneingangPosition
     from apps.einkauf.services import offen_bestellt
     letzter_we = WareneingangPosition.objects.filter(
