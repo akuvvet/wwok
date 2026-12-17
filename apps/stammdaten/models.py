@@ -1436,6 +1436,28 @@ class Systemvorlage(Zeitstempel):
                 "z. B. „Home & Surf PC: {CPU} / {OS}“.")})
 
 
+MAX_WAHL = 6  # höchstens 6 wählbare Gehäuse je System (Entscheidung des Nutzers 17.12.2026)
+
+
+class Wahlliste(Zeitstempel):
+    """Gehäuse, die der Kunde im Shop statt des Standardgehäuses wählen kann (Shopware-Varianten, Version 0.62.23).
+    Eine Liste je Formfaktor (z. B. „Gehäuse ATX“, „Gehäuse mATX“), am Platz Gehäuse der Vorlage zugeordnet. Es zählen nur
+    Gehäuse, die teurer als das Standardgehäuse sind (nur Aufpreise); Bild der Variante ist das Hauptbild des Gehäuseartikels."""
+
+    name = models.CharField("Name", max_length=100, unique=True, help_text="z. B. „Gehäuse ATX“")
+    artikel = models.ManyToManyField(Artikel, related_name="wahllisten", blank=True, limit_choices_to={"typ": Artikeltyp.A},
+                                     verbose_name="Gehäuse (Lagerartikel, höchstens 6)",
+                                     help_text="Eigene Gehäuseartikel mit Bild; EK und Bestand kommen aus ihren Preislisteneinträgen.")
+
+    class Meta:
+        verbose_name = "Gehäuseauswahl"
+        verbose_name_plural = "Gehäuseauswahl (Shop-Varianten)"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class Systemplatz(Zeitstempel):
     """Ein Platz der Vorlage (Gehäuse, CPU …) mit den Kriterien, nach denen der Preislistenartikel gewählt wird."""
 
@@ -1474,6 +1496,9 @@ class Systemplatz(Zeitstempel):
         Artikel, on_delete=models.PROTECT, null=True, blank=True, related_name="systemplaetze", limit_choices_to={"typ": Artikeltyp.A},
         verbose_name="eigener Artikel (Typ A)",
         help_text="Für Software wie Windows oder Office: dieser Lagerartikel kommt immer in das System, die Kriterien gelten dann nicht.")
+    wahlliste = models.ForeignKey(
+        Wahlliste, on_delete=models.SET_NULL, null=True, blank=True, related_name="plaetze", verbose_name="Gehäuseauswahl im Shop",
+        help_text="Nur beim Platz Gehäuse: Der Kunde kann im Shop eines dieser Gehäuse gegen Aufpreis wählen (Varianten).")
 
     class Meta:
         verbose_name = "Platz"
@@ -1491,6 +1516,8 @@ class Systemplatz(Zeitstempel):
             raise ValidationError({"menge": "Die Menge muss mindestens 1 sein."})
         if self.artikel_id and self.artikel.typ != Artikeltyp.A:
             raise ValidationError({"artikel": "Nur Lagerartikel (Typ A)."})
+        if self.wahlliste_id and self.art != self.Art.GEHAEUSE:
+            raise ValidationError({"wahlliste": "Die Gehäuseauswahl gibt es nur beim Platz Gehäuse."})
 
     @property
     def kategorien_liste(self) -> list:

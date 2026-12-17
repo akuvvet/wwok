@@ -38,7 +38,7 @@ LOESCHEN = {
     "stammdaten.Kunde", "stammdaten.KundeMandant", "stammdaten.Kundenanschrift", "stammdaten.Artikel", "stammdaten.ArtikelMandant",
     "stammdaten.ArtikelBild", "stammdaten.ArtikelLieferant", "stammdaten.GruppenKomponente", "stammdaten.Kundenpreis",
     "stammdaten.Preislistenartikel", "stammdaten.UstIdPruefung", "stammdaten.RadarGesehen",
-    "stammdaten.Systemvorlage", "stammdaten.Systemplatz", "stammdaten.Systemwechsel",
+    "stammdaten.Systemvorlage", "stammdaten.Systemplatz", "stammdaten.Systemwechsel", "stammdaten.Wahlliste",
     "verkauf.Nummernkreis", "verkauf.Beleg", "verkauf.BelegUmwandlung", "verkauf.BelegVorgang", "verkauf.BelegUebernahme",
     "verkauf.MailVersand", "verkauf.Position", "verkauf.BelegArbeitsstand", "verkauf.Abo", "verkauf.AboPosition", "verkauf.Versand",
     "verkauf.Wiedervorlage", "verkauf.ERechnungArchiv", "verkauf.ERechnungArchivAlt",
@@ -51,7 +51,7 @@ LOESCHEN = {
     "einkauf.Preispruefung", "einkauf.Ruecksendung", "einkauf.RuecksendungPosition", "einkauf.Lieferantengutschrift",
     "einkauf.LieferantengutschriftVerrechnung", "einkauf.LieferantengutschriftZahlung",
     "esd.ESDKey", "esd.ESDVergabe",
-    "shop.ShopBestellung", "shop.ShopArtikel", "shop.SyncProtokoll", "shop.KatalogRegel", "shop.KatalogArtikel", "shop.Produktdaten",
+    "shop.ShopBestellung", "shop.ShopArtikel", "shop.ShopVariante", "shop.SyncProtokoll", "shop.KatalogRegel", "shop.KatalogArtikel", "shop.Produktdaten",
 }
 
 # Lieferanten mit Preislisten-Profil bleiben (nur Stammdaten), ebenso ihre Mandantendaten und Ansprechpartner

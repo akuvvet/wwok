@@ -120,6 +120,31 @@ class ShopArtikel(models.Model):
         constraints = [models.UniqueConstraint(fields=["shop", "artikel"], name="shopartikel_eindeutig")]
 
 
+class ShopVariante(models.Model):
+    """Variante eines PC-Systems im Shop (wählbares Gehäuse, Version 0.62.23). schluessel „S“ = Standardgehäuse,
+    sonst die ID des gewählten Gehäuseartikels. Über die Nummer findet der Bestellabruf System und Gehäuse wieder."""
+
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="varianten")
+    artikel = models.ForeignKey(Artikel, on_delete=models.CASCADE, related_name="shop_varianten")
+    schluessel = models.CharField(max_length=20)
+    gehaeuse = models.ForeignKey(Artikel, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    nummer = models.CharField("Produktnummer im Shop", max_length=64)
+    name = models.CharField("Name der Option", max_length=255, blank=True)
+    produkt_id = models.CharField(max_length=64)
+    stand = models.CharField(max_length=64, blank=True, help_text="Prüfsumme der zuletzt gesendeten Werte")
+    bild_stand = models.CharField(max_length=300, blank=True, help_text="zuletzt gesendetes Bild (ID und Datei)")
+    gesendet_am = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Shop-Variante"
+        verbose_name_plural = "Shop-Varianten"
+        constraints = [models.UniqueConstraint(fields=["shop", "artikel", "schluessel"], name="shopvariante_eindeutig"),
+                       models.UniqueConstraint(fields=["shop", "nummer"], name="shopvariante_nummer_eindeutig")]
+
+    def __str__(self):
+        return self.nummer
+
+
 class ShopKategorie(models.Model):
     """Zuordnung Kategorie ↔ Kategorie im Shop, sobald wwok sie per Namen eindeutig gefunden hat.
     Nur zugeordnete Shop-Kategorien schaltet wwok an oder aus; fremde bleiben unberührt."""
