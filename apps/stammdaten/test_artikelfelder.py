@@ -193,7 +193,9 @@ class ArtikelfelderTest(TestCase):
     def test_felder_stehen_in_den_reitern(self):
         tabs = {k: f for k, _, f in ARTIKEL_TABS}
         self.assertEqual(tabs["kennungen"], ["amazon_asin", "amazon_sku", "amazon_fnsku", "isbn", "upc", "ebay_id"])
-        for feld in ("uvp", "ek3", "sonder_ek", "sonder_ek_von", "sonder_ek_bis", "vk_min", "vk_max", "preiseinheit", "grundpreis_faktor", "grundpreis_einheit"):
+        self.assertNotIn("ek3", tabs["preise"])  # ausgeblendet (Entscheidung des Nutzers 17.12.2026), Werte bleiben gespeichert
+        self.assertNotIn("ek3", ArtikelForm().fields)  # Speichern der Maske lässt einen gespeicherten EK3 unberührt
+        for feld in ("uvp", "sonder_ek", "sonder_ek_von", "sonder_ek_bis", "vk_min", "vk_max", "preiseinheit", "grundpreis_faktor", "grundpreis_einheit"):
             self.assertIn(feld, tabs["preise"])
         self.assertEqual(tabs["grund"][tabs["grund"].index("kategorie") + 1], "weitere_kategorien")
 

@@ -529,7 +529,7 @@ class ArtikelAdmin(StammImportMixin, VerwendungsschutzMixin, BlaetternAdminMixin
         # wie die Artikelmaske: EK und Häkchen, dann VK1–VK3, dann Aufschlag VK1–VK3; „fix“ und Umrechnung per change_form.html
         ("Preise", {"fields": ["steuersatz", ("ek_manuell", "vk1_fuer_alle", "aufschlag_vk1_fuer_alle"), ("vk1", "vk2", "vk3"),
                                ("aufschlag_vk1", "aufschlag_vk2", "aufschlag_vk3"),
-                               ("uvp", "ek3", "preiseinheit"), ("sonder_ek", "sonder_ek_von", "sonder_ek_bis"), ("vk_min", "vk_max"),
+                               ("uvp", "preiseinheit"), ("sonder_ek", "sonder_ek_von", "sonder_ek_bis"), ("vk_min", "vk_max"),
                                ("grundpreis_faktor", "grundpreis_einheit")]}),
         ("Online", {"fields": [("online", "ohne_lieferantenupdate"), "shop_hinweis", "kurzbeschreibung", "keywords", "meta_titel",
                                "meta_description", "meta_keywords"]}),

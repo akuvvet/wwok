@@ -140,7 +140,8 @@ ARTIKEL_TABS = [
     # Reihenfolge = Raster mit drei Spalten: EK und Häkchen, dann VK1–VK3, dann Aufschlag VK1–VK3; danach UVP, EK3 und Sonder-EK, Preisgrenzen, Grundpreis
     ("preise", "Preise", ["kosten", "ek_manuell", "vk1_fuer_alle", "aufschlag_vk1_fuer_alle", "vk1", "vk2", "vk3",
                           "aufschlag_vk1", "aufschlag_vk2", "aufschlag_vk3",
-                          "uvp", "ek3", "sonder_ek", "sonder_ek_von", "sonder_ek_bis", "preiseinheit",
+                          "uvp", "sonder_ek",  # EK3 ausgeblendet (Entscheidung des Nutzers 17.12.2026: wurde nirgends gerechnet)
+                          "sonder_ek_von", "sonder_ek_bis", "preiseinheit",
                           "vk_min", "vk_max", "grundpreis_faktor", "grundpreis_einheit"]),
     ("logistik", "Maße & Versand", ["laenge_cm", "breite_cm", "hoehe_cm", "gewicht_kg", "sperrgut", "zolltarifnummer",
                                     "garantie_monate", "eol_datum", "nachfolger", "esd_key"]),
