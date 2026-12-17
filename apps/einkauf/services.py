@@ -272,6 +272,7 @@ def bestellen(bestellung):
     if bestellung.status == BestellStatus.ENTWURF:
         bestellung.status = BestellStatus.BESTELLT
         bestellung.save(update_fields=["status"])
+        bestellung.status_aktualisieren()  # schon (teilweise) geliefert: gleich „geliefert“ statt „bestellt“
 
 
 def guenstigster_lieferant(artikel):

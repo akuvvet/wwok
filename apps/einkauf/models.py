@@ -84,10 +84,13 @@ class Bestellung(Zeitstempel):
         return Wareneingang.objects.filter(models.Q(bestellung=self) | models.Q(positionen__bestellposition__bestellung=self)).distinct()
 
     def status_aktualisieren(self):
-        """Nach Wareneingängen: teilweise oder vollständig geliefert."""
-        if self.status in (BestellStatus.ENTWURF, BestellStatus.STORNIERT):
+        """Nach Wareneingängen: teilweise oder vollständig geliefert. Auch eine noch nicht als bestellt markierte Bestellung
+        (Entwurf), sobald etwas geliefert ist – sonst bliebe sie nach dem Buchen unter „Offene“ stehen."""
+        if self.status == BestellStatus.STORNIERT:
             return
         positionen = list(self.positionen.all())
+        if self.status == BestellStatus.ENTWURF and not any(p.geliefert > 0 for p in positionen):
+            return  # noch nichts geliefert: bleibt Entwurf
         if positionen and all(p.offen <= 0 for p in positionen):
             self.status = BestellStatus.GELIEFERT
         elif any(p.geliefert > 0 for p in positionen):

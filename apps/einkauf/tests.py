@@ -73,6 +73,37 @@ class EinkaufTest(TestCase):
         b.refresh_from_db()
         self.assertEqual(b.status, BestellStatus.GELIEFERT)
 
+    def test_wareneingang_auf_entwurf_gebucht_ist_nicht_mehr_offen(self):
+        """BE2026-08784: Wareneingang gebucht, solange die Bestellung Entwurf war – danach nicht mehr unter „Offene“."""
+        b = services.bestellung_anlegen(self.m, self.lf)
+        services.bestellposition(b, self.maus, Decimal("10"))
+        self.assertEqual(b.status, BestellStatus.ENTWURF)
+        b.status_aktualisieren()
+        self.assertEqual(b.status, BestellStatus.ENTWURF)  # ohne Lieferung bleibt der Entwurf
+        we = services.wareneingang_anlegen(self.m, self.lf, b)
+        services.wareneingang_aus_bestellung(we)
+        services.wareneingang_buchen(we)
+        b.refresh_from_db()
+        self.assertEqual(b.status, BestellStatus.GELIEFERT)
+        self.login()
+        antwort = self.client.get(reverse("einkauf:bestellungen"))
+        self.assertNotContains(antwort, b.nummer)
+
+    def test_als_bestellt_markieren_fragt_nach(self):
+        b = services.bestellung_anlegen(self.m, self.lf)
+        services.bestellposition(b, self.maus, Decimal("10"))
+        self.login()
+        antwort = self.client.get(reverse("einkauf:bestellung", args=[b.pk]))
+        self.assertContains(antwort, 'data-frage="Als bestellt markieren? Nur wählen, wenn ohne E-Mail bestellt wurde')
+
+    def test_als_bestellt_markieren_nach_lieferung_zaehlt_die_lieferung(self):
+        b = services.bestellung_anlegen(self.m, self.lf)
+        services.bestellposition(b, self.maus, Decimal("10"))
+        b.positionen.update(geliefert=Decimal("10"))  # Altfall: Lieferung gebucht, Status blieb Entwurf
+        services.bestellen(b)
+        b.refresh_from_db()
+        self.assertEqual(b.status, BestellStatus.GELIEFERT)
+
     def test_p_artikel_wird_a_und_seriennummern_pruefung(self):
         we = services.wareneingang_anlegen(self.m, self.lf)
         services.wareneingang_erfassen(we, self.pa, Decimal("2"), seriennummern="S1\nS2")

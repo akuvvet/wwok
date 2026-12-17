@@ -74,7 +74,7 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         var knopf = e.submitter;
-        wwokDialog('Erst abschließen & Nummer vergeben? Die Bestellung ist noch nicht gespeichert; erst danach geht das.', [
+        wwokDialog(f.dataset.erstFrage || 'Erst abschließen & Nummer vergeben? Die Bestellung ist noch nicht gespeichert; erst danach geht das.', [
           {text: 'Abschließen & Nummer vergeben, dann fortfahren', wert: true, haupt: true}, {text: 'Zurück', wert: false}
         ]).then(function (ja) {
           if (!ja) return;

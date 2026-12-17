@@ -428,7 +428,8 @@ class BestellungVorlaeufigTest(TestCase):
 
     def test_aktionsleiste_vorlaeufig_mit_rueckfrage_formularen(self):
         html = self.seite(self.mit_position()).content.decode()
-        self.assertEqual(html.count("data-bleibt data-erst>"), 4)  # E-Mail, bestellt, Wareneingang, PDF
+        self.assertEqual(html.count("data-bleibt data-erst>"), 3)  # E-Mail, Wareneingang, PDF
+        self.assertEqual(html.count("data-bleibt data-erst data-erst-frage="), 1)  # bestellt: mit eigener Rückfrage
         self.assertIn('name="danach" value="mail"', html)
         self.assertIn("Erst abschließen & Nummer vergeben?", html)
 
