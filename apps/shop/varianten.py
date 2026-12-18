@@ -66,7 +66,8 @@ def senden(shop, client, artikel, parent_id, regel_ok=True) -> int:
             if k_brutto:
                 kunde = {"id": feste_id(shop, "kundenpreis", f"{artikel.pk}-{schl}"), "ruleId": shop.regel_kunden_id,
                          "quantityStart": 1, "quantityEnd": None, "price": preisliste(k_netto, k_brutto)}
-        bild = v["gehaeuse"].bilder.order_by("position", "pk").first() if v["gehaeuse"] is not None else None
+        bild_von = v["gehaeuse"] or v.get("bild_artikel")  # Standard: Bild des Standardgehäuses (Meldung des Nutzers 18.12.2026)
+        bild = bild_von.bilder.order_by("position", "pk").first() if bild_von is not None else None
         bild_stand = f"{bild.pk}:{bild.bild.name}"[:300] if bild else ""
         kind_id = feste_id(shop, "variante", f"{artikel.pk}-{schl}")
         stand = hashlib.sha256(json.dumps([nr, v["name"], str(netto), str(brutto), bestand, kunde and kunde["price"], parent_id, oid],

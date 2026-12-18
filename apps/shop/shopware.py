@@ -203,6 +203,10 @@ class ShopwareClient:
             self.api("POST", "/api/_action/sync", {"delete-preise": {
                 "entity": "product_price", "action": "delete", "payload": [{"id": p} for p in preis_ids[i:i + 100]]}})
 
+    def produkt_loeschen(self, produkt_id: str):
+        """Produkt samt Varianten löschen; schon gelöscht (404) gilt als erledigt."""
+        self._zuordnung_loesen(f"/api/product/{produkt_id}")
+
     def produktbild_loeschen(self, produkt_id: str, bild_id: str):
         self._zuordnung_loesen(f"/api/product/{produkt_id}/media/{bild_id}")
 
