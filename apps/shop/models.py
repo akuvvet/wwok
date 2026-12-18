@@ -46,6 +46,10 @@ class Shop(Zeitstempel):
         "Katalogartikel automatisch senden", default=0, choices=[(0, "nur per Knopf"), (10, "alle 10 Minuten"), (60, "stündlich"), (1440, "täglich")],
         help_text="Katalogartikel aus den Preislisten (Katalogregeln unten): neue anlegen, Bestand und Preis nachziehen, entfallene abschalten.")
     letzter_katalogabgleich = models.DateTimeField(null=True, blank=True, editable=False)
+    filter_kategorien = models.ManyToManyField(
+        "stammdaten.Kategorie", verbose_name="Kategorien mit Filtermerkmalen", blank=True, related_name="+",
+        help_text="Artikel dieser Kategorien samt Unterkategorien (auch Katalogartikel) bekommen im Shop Eigenschaften zum Filtern: "
+                  "Prozessor, Arbeitsspeicher, SSD, Grafik, Betriebssystem, Office, bei Notebooks Displaygröße. Vorgabe: Notebook und PC-Systeme.")
 
     class Meta:
         verbose_name = "Shop"
@@ -112,6 +116,7 @@ class ShopArtikel(models.Model):
     bilder_stand = models.CharField(max_length=64, blank=True, help_text="Prüfsumme der zuletzt gesendeten Bilder")
     kategorie_id = models.CharField(max_length=64, blank=True, help_text="Von wwok zugeordnete Kategorie im Shop")
     kategorie_ids = models.JSONField(default=list, blank=True, help_text="Alle von wwok zugeordneten Kategorien im Shop (Haupt- und weitere)")
+    merkmal_ids = models.JSONField(default=list, blank=True, help_text="Von wwok gesetzte Filtermerkmale (Eigenschafts-Optionen) im Shop")
     im_shop_aktiv = models.BooleanField(default=True)
 
     class Meta:
@@ -260,6 +265,7 @@ class KatalogArtikel(models.Model):
     gemeldeter_preis = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     im_shop_aktiv = models.BooleanField(default=True)
     angelegt_am = models.DateTimeField(default=timezone.now)
+    merkmal_ids = models.JSONField(default=list, blank=True, help_text="Von wwok gesetzte Filtermerkmale (Eigenschafts-Optionen) im Shop")
     gesendet_am = models.DateTimeField(null=True, blank=True)
 
     class Meta:

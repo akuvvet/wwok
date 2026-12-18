@@ -51,7 +51,9 @@ class ShopAdmin(admin.ModelAdmin):
         ("Abgleich", {"fields": ["bestand_puffer", "preisstufe", "preisstufe_kunden", "regel_kunden_id", "artikeldaten_takt", "verkaufskanal_id", "senden"]}),
         ("Bestellungen", {"fields": ["standard_zahlungsbedingung", "zahlungszuordnung"]}),
         ("Katalogartikel aus Preislisten", {"fields": ["katalog_takt"]}),
+        ("Filtermerkmale im Shop", {"fields": ["filter_kategorien"]}),
     ]
+    filter_horizontal = ["filter_kategorien"]
 
     @admin.display(description="Secret Access Key")
     def geheimnis(self, obj):

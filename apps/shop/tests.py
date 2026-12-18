@@ -96,6 +96,12 @@ class FakeClient(ShopwareClient):
     def kategorie_entfernen(self, produkt_id, kategorie_id):
         self.kategorie_weg = getattr(self, "kategorie_weg", []) + [kategorie_id]
 
+    def eigenschaften_schreiben(self, payload):
+        self.eigenschaften = getattr(self, "eigenschaften", []) + list(payload)
+
+    def eigenschaft_entfernen(self, produkt_id, option_id):
+        self.eigenschaft_weg = getattr(self, "eigenschaft_weg", []) + [option_id]
+
     def produktbild_ids(self, produkt_id):
         return getattr(self, "shop_bilder", [])
 

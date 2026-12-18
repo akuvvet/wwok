@@ -208,3 +208,10 @@ class ShopwareClient:
 
     def kategorie_entfernen(self, produkt_id: str, kategorie_id: str):
         self._zuordnung_loesen(f"/api/product/{produkt_id}/categories/{kategorie_id}")
+
+    def eigenschaften_schreiben(self, payload: list):
+        """Eigenschaften (property_group) samt Optionen anlegen bzw. aktualisieren (Filtermerkmale)."""
+        self.api("POST", "/api/_action/sync", {"filtermerkmale": {"entity": "property_group", "action": "upsert", "payload": payload}})
+
+    def eigenschaft_entfernen(self, produkt_id: str, option_id: str):
+        self._zuordnung_loesen(f"/api/product/{produkt_id}/properties/{option_id}")

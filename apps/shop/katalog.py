@@ -22,7 +22,7 @@ from django.utils import timezone
 from apps.stammdaten.models import Artikel, PreisVorgabe, Preislistenartikel, Steuersatz
 from apps.stammdaten.preise import runden
 
-from . import icecat
+from . import icecat, merkmale
 from .models import KatalogArtikel, SyncProtokoll
 from .services import (CENT, MAX_DEAKTIVIEREN, ZEITLIMIT_TAKT, KategorieKarte, _hersteller_id, _nach_name, feste_id, preisliste)
 from .shopware import ShopFehler, ShopwareClient
@@ -91,7 +91,7 @@ def gewuenscht(shop) -> dict:
     nummern = {n.strip().casefold() for n in Artikel.objects.values_list("nummer", flat=True)}  # Produktnummer darf keiner Artikelnummer gleichen
     ergebnis = {}
     for regel in wirksame_regeln(shop):
-        for e in treffer(regel).only("pk", "herstellernummer", "ek", "bestand", "lieferant_id", "artikel_id").iterator(chunk_size=2000):
+        for e in treffer(regel).only("pk", "herstellernummer", "bezeichnung", "ek", "bestand", "lieferant_id", "artikel_id").iterator(chunk_size=2000):
             nummer = e.herstellernummer.strip()
             key = nummer.casefold()
             if not nummer or len(nummer) > MAX_NUMMER or "|" in nummer or key in eigene or key in nummern:  # „|“ trennt in der Shop-Suche
@@ -122,6 +122,13 @@ def _deaktivieren(shop, client, kas, ergebnis):
         client.produkte_aktualisieren(payload)
     KatalogArtikel.objects.filter(pk__in=[k.pk for k in kas]).update(im_shop_aktiv=False, gesendet_am=timezone.now())
     ergebnis["deaktiviert"] += len(kas)
+
+
+def _merkmale(shop, e, regel, cache) -> dict:
+    """Filtermerkmale eines Katalogartikels aus seiner Bezeichnung, wenn die Kategorie der Regel dazugehört."""
+    if not regel.kategorie_id or regel.kategorie_id not in merkmale.bereich(shop, cache):
+        return {}
+    return merkmale.aus_text(e.bezeichnung or "")
 
 
 def _neu_anlegen(shop, client, e, regel, lauf) -> str:
@@ -176,11 +183,17 @@ def _neu_anlegen(shop, client, e, regel, lauf) -> str:
         return "ohne_bild"
     if medien:
         eintrag["media"], eintrag["coverId"] = medien, medien[0]["id"]
+    werte = _merkmale(shop, e, regel, lauf)
+    merkmal_ids = merkmale.option_ids(shop, werte)
+    if merkmal_ids:
+        merkmale.gruppen_senden(shop, client, werte, lauf)
+        eintrag["properties"] = [{"id": i} for i in merkmal_ids]
     # Erst merken, dann senden: Scheitert das Senden, findet der nächste Lauf das Produkt nicht im Shop und legt es neu an;
     # gelingt es, ist es nie ein Produkt ohne Zuordnung, das wwok nicht mehr abschalten könnte
     KatalogArtikel.objects.update_or_create(shop=shop, nummer=nummer, defaults={
         "preislistenartikel": e, "regel": regel, "produkt_id": produkt_id, "gemeldeter_bestand": eintrag["stock"],
-        "gemeldeter_preis": brutto(netto, lauf["steuer"]), "im_shop_aktiv": True, "gesendet_am": timezone.now()})
+        "gemeldeter_preis": brutto(netto, lauf["steuer"]), "im_shop_aktiv": True, "gesendet_am": timezone.now(),
+        "merkmal_ids": merkmal_ids})
     client.produkte_aktualisieren([eintrag])
     return "neu"
 
@@ -214,7 +227,7 @@ def katalog_abgleichen(shop, client=None, alle=False, zeitlimit=ZEITLIMIT_TAKT) 
         vorgabe = PreisVorgabe.objects.first()
         bekannt = [(key, vorhandene[key]) for key in soll if key in vorhandene]
         im_shop = client.produkt_ids([k.nummer for _, k in bekannt]) if bekannt else {}
-        payload, gemerkt = [], []
+        payload, gemerkt, merkmal_cache, merkmal_weg = [], [], {}, []
         for key, k in bekannt:
             e, regel = soll[key]
             if im_shop.get(k.nummer) != k.produkt_id:  # im Shop gelöscht: neu anlegen
@@ -223,15 +236,26 @@ def katalog_abgleichen(shop, client=None, alle=False, zeitlimit=ZEITLIMIT_TAKT) 
                 continue
             netto = katalogpreis(regel, e.ek, vorgabe)
             preis, bestand_neu = brutto(netto, steuersatz.prozent), int(e.bestand or 0)
+            werte = _merkmale(shop, e, regel, merkmal_cache)
+            merkmal_ids = merkmale.option_ids(shop, werte)
+            merkmale_neu = set(merkmal_ids) != set(k.merkmal_ids or [])
             if not (alle or not k.im_shop_aktiv or k.gemeldeter_preis != preis or k.gemeldeter_bestand != bestand_neu
-                    or k.preislistenartikel_id != e.pk or k.regel_id != regel.pk):
+                    or k.preislistenartikel_id != e.pk or k.regel_id != regel.pk or merkmale_neu):
                 ergebnis["unveraendert"] += 1
                 continue
-            payload.append({"id": k.produkt_id, "active": True, "stock": bestand_neu, "price": preisliste(netto, preis)})
+            eintrag = {"id": k.produkt_id, "active": True, "stock": bestand_neu, "price": preisliste(netto, preis)}
+            if merkmal_ids:
+                merkmale.gruppen_senden(shop, client, werte, merkmal_cache)
+                eintrag["properties"] = [{"id": i} for i in merkmal_ids]
+            payload.append(eintrag)
+            merkmal_weg.append((k.produkt_id, list(k.merkmal_ids or []), merkmal_ids))
+            k.merkmal_ids = merkmal_ids
             k.preislistenartikel_id, k.regel, k.gemeldeter_preis, k.gemeldeter_bestand, k.im_shop_aktiv = e.pk, regel, preis, bestand_neu, True
             gemerkt.append(k)
         if payload:
             client.produkte_aktualisieren(payload)
+            for produkt_id, alt, neu in merkmal_weg:
+                merkmale.entfernen(client, produkt_id, alt, neu)
             jetzt = timezone.now()
             for k in gemerkt:
                 k.gesendet_am = jetzt
@@ -239,7 +263,8 @@ def katalog_abgleichen(shop, client=None, alle=False, zeitlimit=ZEITLIMIT_TAKT) 
             for k in gemerkt:  # während des Laufs aus der Preisliste entfernt: Verweis lösen, der nächste Lauf schaltet ab
                 if k.preislistenartikel_id not in noch_da:
                     k.preislistenartikel_id = None
-            KatalogArtikel.objects.bulk_update(gemerkt, ["preislistenartikel", "regel", "gemeldeter_preis", "gemeldeter_bestand", "im_shop_aktiv", "gesendet_am"])
+            KatalogArtikel.objects.bulk_update(gemerkt, ["preislistenartikel", "regel", "gemeldeter_preis", "gemeldeter_bestand", "im_shop_aktiv", "gesendet_am",
+                                                     "merkmal_ids"])
             ergebnis["aktualisiert"] += len(gemerkt)
         # 3. Neue anlegen, bis die Zeit um ist
         neue = sorted((soll[key] for key in soll if key not in vorhandene), key=lambda t: (t[1].name, t[0].herstellernummer))
