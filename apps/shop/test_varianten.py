@@ -77,6 +77,23 @@ class VariantenBerechnenTest(GehaeuseauswahlBasis):
         self.assertEqual((v["aufpreis"], v["bestand"], v["listung"]), (D("11.00"), D("3"), None))
         self.assertEqual(systeme.gehaeuse_tausch(self.g, eigen), {self.g.komponenten.get(platz=self.gehaeuse).pk: eigen})
 
+    def test_eigener_artikel_als_standard_aufpreis_ist_der_vk_unterschied(self):
+        from apps.lager.models import Bewegungsart
+        from apps.lager.services import buche_manuell
+        std = Artikel.objects.create(nummer="23722", typ="A", bezeichnung="Gehäuse AZZA Noir", steuersatz=self.st, vk1=D("20"), ek_manuell=D("15"))
+        schoen = Artikel.objects.create(nummer="23800", typ="A", bezeichnung="Gehäuse Glas", steuersatz=self.st, vk1=D("40"), ek_manuell=D("30"))
+        self.gehaeuse.artikel = std  # Standard: eigener Artikel statt Preislistenartikel
+        self.gehaeuse.save()
+        self.zusammen()
+        self.liste.artikel.add(std, schoen)
+        buche_manuell(self.m, schoen, Bewegungsart.ANFANGSBESTAND, D("4"), ek=D("30"))
+        liste = systeme.varianten(self.g, self.m)
+        self.assertEqual((liste[0]["name"], liste[0]["bestand"]), ("Gehäuse AZZA Noir", D("5")))  # Standard begrenzt den Bestand nicht
+        self.assertNotIn(str(std.pk), [v["schluessel"] for v in liste])
+        v = next(v for v in liste if v["gehaeuse"] == schoen)
+        self.assertEqual((v["aufpreis"], v["bestand"]), (D("20.00"), D("4")))  # 40 € statt 20 € VK
+        self.assertEqual(systeme.gehaeuse_tausch(self.g, schoen), {self.g.komponenten.get(platz=self.gehaeuse).pk: schoen})
+
     def test_hoechstens_sechs_und_nur_beim_gehaeuse(self):
         sieben = [Artikel.objects.create(nummer=f"X{i}", typ="A", bezeichnung=f"G{i}", steuersatz=self.st) for i in range(7)]
         form = WahllisteForm(data={"name": "Zu viele", "artikel": [a.pk for a in sieben]})
@@ -161,3 +178,27 @@ class VariantenShopTest(GehaeuseauswahlBasis):
         services.abgleichen(self.shop, self.client_)
         teuer = [k for k in self.client_.gesendet if k.get("productNumber", "").endswith(f"-G{self.teuer.nummer}")]
         self.assertEqual(teuer[-1]["price"][0]["net"], 391.0)  # EK 310: 341 + 50
+
+
+class ZuweisenAktionTest(GehaeuseauswahlBasis):
+    def test_aktion_weist_mehreren_vorlagen_zu_und_entfernt(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.stammdaten.models import Systemvorlage
+        self.gehaeuse.wahlliste = None
+        self.gehaeuse.save()
+        ohne_gehaeuse = Systemvorlage.objects.create(name="Ohne Gehäuse", kategorie=self.kat)
+        admin = get_user_model().objects.create_superuser("chef", "chef@example.test", "x")
+        self.client.force_login(admin)
+        url = reverse("admin:stammdaten_systemvorlage_changelist")
+        seite = self.client.get(url).content.decode()
+        self.assertIn("Gehäuseauswahl „Gehäuse ATX“ zuweisen", seite)
+        r = self.client.post(url, {"action": f"wahlliste_{self.liste.pk}", "_selected_action": [self.v.pk, ohne_gehaeuse.pk]}, follow=True)
+        self.gehaeuse.refresh_from_db()
+        self.assertEqual(self.gehaeuse.wahlliste, self.liste)
+        self.assertContains(r, "bei 1 Vorlage(n) eingetragen")
+        self.assertContains(r, "1 Vorlage(n) ohne Platz Gehäuse übersprungen")
+        self.client.post(url, {"action": "wahlliste_entfernen", "_selected_action": [self.v.pk]})
+        self.gehaeuse.refresh_from_db()
+        self.assertIsNone(self.gehaeuse.wahlliste)

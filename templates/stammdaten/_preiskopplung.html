@@ -141,4 +141,31 @@ aus dem EK nach (data-ek an den VK-Feldern), „fix“ wählt je Stufe VK oder A
       ekNeu();
     };
   };
+  window.wwokSystemPreis = function (block) {  // PC-System: Preisregel der Vorlage live (stammdaten/_systempreis.html)
+    var wurzel = block.closest('form') || document;
+    var d = block.dataset, n = function (x) { return Number(x || 0); };
+    function lesen(f) { var t = (f.value || '').trim(); if (!t) return null; if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); var z = Number(t); return isNaN(z) ? null : z; }
+    function geld(z) { return z.toFixed(2).replace('.', ','); }
+    function rechnen() {
+      var art = block.querySelector('[name=sys_preisart]').value, w = lesen(block.querySelector('[name=sys_preiswert]'));
+      var aus = block.querySelector('[data-systempreis-ergebnis]');
+      if (w === null || w < 0 || (art === 'marge' && w >= 100)) { aus.textContent = 'Wert prüfen'; return; }
+      var ek = n(d.ekTeile), vk = 0;
+      if (ek > 0) vk = art === 'marge' ? ek / (1 - w / 100) : art === 'pauschal' ? ek + w : ek * (100 + w) / 100;
+      vk = vk + n(d.vkEigen) + n(d.montage);
+      vk = d.rund99 === '1' ? Math.ceil(Math.round((vk - 0.99) * 100) / 100) + 0.99 : Math.round(vk * 100) / 100;
+      var gesamt = n(d.ekGesamt), aufschlag = gesamt ? (vk / gesamt - 1) * 100 : null;
+      [1, 2, 3].forEach(function (stufe) {
+        var f = wurzel.querySelector('[name=vk' + stufe + ']'); if (f) { f.value = f.type === 'number' ? vk.toFixed(2) : geld(vk); f.readOnly = true; }
+        var a = wurzel.querySelector('[name=aufschlag_vk' + stufe + ']');
+        if (a) { a.value = aufschlag === null ? '' : (a.type === 'number' ? aufschlag.toFixed(2) : geld(aufschlag)); a.disabled = true; }
+        wurzel.querySelectorAll('[name=fix_vk' + stufe + ']').forEach(function (r) { r.checked = r.value === 'vk'; });
+      });
+      wurzel.querySelectorAll('[name=vk1_fuer_alle],[name=aufschlag_vk1_fuer_alle]').forEach(function (r) { r.checked = false; r.disabled = true; });
+      aus.textContent = 'VK1–VK3 ' + geld(vk) + ' € netto' + (aufschlag === null ? '' : ' · Aufschlag gesamt ' + geld(aufschlag) + ' %');
+    }
+    block.querySelector('[name=sys_preisart]').addEventListener('change', rechnen);
+    block.querySelector('[name=sys_preiswert]').addEventListener('input', rechnen);
+    rechnen();
+  };
 </script>

@@ -814,7 +814,7 @@ class SystemplatzInline(admin.StackedInline):
     fields = [("art", "aktiv", "menge", "reihenfolge", "fest"), "artikel", ("lieferanten_kategorien", "stichwoerter"), ("ausschluss", "hersteller"),
               ("ek_min", "ek_max", "mindestbestand"), "wahlliste", "gewaehlt"]
     readonly_fields = ["gewaehlt"]
-    raw_id_fields = ["artikel"]
+    autocomplete_fields = ["artikel"]  # zeigt Artikelnummer und Bezeichnung statt der internen ID (Meldung des Nutzers 18.12.2026)
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         feld = super().formfield_for_dbfield(db_field, request, **kwargs)
@@ -909,6 +909,30 @@ class SystemvorlageAdmin(admin.ModelAdmin):
         from .systeme import zusammenstellen
         e = zusammenstellen(obj, neu_waehlen="_neu_zusammenstellen" in request.POST)
         (messages.success if e["vollstaendig"] else messages.warning)(request, f"{obj.name}: {e['meldung']}")
+
+    def get_actions(self, request):
+        """Je Gehäuseauswahl eine Aktion „zuweisen“ und eine zum Entfernen (Wunsch des Nutzers 18.12.2026: viele Vorlagen auf einmal)."""
+        aktionen = super().get_actions(request)
+        if not self.has_change_permission(request):
+            return aktionen
+        for liste in m.Wahlliste.objects.all():
+            name = f"wahlliste_{liste.pk}"
+            aktionen[name] = (self._zuweisen(liste), name, f"Gehäuseauswahl „{liste.name}“ zuweisen")
+        aktionen["wahlliste_entfernen"] = (self._zuweisen(None), "wahlliste_entfernen", "Gehäuseauswahl entfernen")
+        return aktionen
+
+    @staticmethod
+    def _zuweisen(liste):
+        def aktion(modeladmin, request, queryset):
+            plaetze = m.Systemplatz.objects.filter(vorlage__in=queryset, art=m.Systemplatz.Art.GEHAEUSE)
+            ohne = queryset.exclude(pk__in=plaetze.values("vorlage_id")).count()
+            anzahl = plaetze.update(wahlliste=liste)
+            text = (f"Gehäuseauswahl „{liste.name}“ bei {anzahl} Vorlage(n) eingetragen." if liste
+                    else f"Gehäuseauswahl bei {anzahl} Vorlage(n) entfernt.")
+            if ohne:
+                text += f" {ohne} Vorlage(n) ohne Platz Gehäuse übersprungen."
+            (messages.warning if ohne else messages.success)(request, text + " Die Varianten kommen beim nächsten Shopabgleich in den Shop.")
+        return aktion
 
     @admin.action(description="Prüfen (ausgefallene Teile ersetzen)", permissions=["change"])
     def pruefen(self, request, queryset):
