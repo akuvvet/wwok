@@ -464,7 +464,7 @@ def varianten(gruppe, mandant=None) -> list:
         return max(min(mengen), Decimal("0")) if mengen else Decimal("0")
 
     standard = {"schluessel": "S", "gehaeuse": None, "listung": std_p, "aufpreis": Decimal("0"), "bestand": bestand_mit(std_bestand),
-                "name": std_name[:255]}
+                "name": std_name[:255], "bild_artikel": std_artikel}  # Bild der Standardvariante: das Standardgehäuse
     wahl = []
     for g in platz.wahlliste.artikel.order_by("nummer")[:MAX_WAHL]:
         if std_artikel is not None and g.pk == std_artikel.pk:

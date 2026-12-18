@@ -202,3 +202,40 @@ class ZuweisenAktionTest(GehaeuseauswahlBasis):
         self.client.post(url, {"action": "wahlliste_entfernen", "_selected_action": [self.v.pk]})
         self.gehaeuse.refresh_from_db()
         self.assertIsNone(self.gehaeuse.wahlliste)
+
+
+class KatalogNummerKonfliktTest(GehaeuseauswahlBasis):
+    """Katalogprodukt mit derselben Nummer wie ein eigener Artikel (Kosatec 25021 = PC-System 25021, Meldung 18.12.2026)."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import KatalogArtikel
+        self.shop = Shop.objects.create(mandant=self.m, name="Webshop", url="https://shop.example.test", client_id="abc")
+        self.kat.online = True
+        self.kat.save()
+        KatalogArtikel.objects.create(shop=self.shop, nummer=self.g.nummer, produkt_id="kat1")
+        ShopArtikel.objects.create(shop=self.shop, artikel=self.g, produkt_id="kat1")  # wwok hatte das Katalogprodukt übernommen
+        self.client_ = VariantenClient(self.shop, produkte={self.g.nummer: "kat1"})
+
+    def test_artikeldaten_loescht_katalogprodukt_und_legt_neu_an(self):
+        from .models import KatalogArtikel
+        e = services.artikeldaten_senden(self.shop, self.client_)
+        self.assertEqual(e["katalog_ersetzt"], [self.g.nummer], e)
+        self.assertIn(None, self.client_.sync)  # DELETE /api/product/kat1 (ohne Inhalt)
+        self.assertFalse(KatalogArtikel.objects.exists())
+        neu = ShopArtikel.objects.get(shop=self.shop, artikel=self.g)
+        self.assertEqual(neu.produkt_id, services.feste_id(self.shop, "produkt", self.g.pk))
+        self.assertTrue(any(p.get("productNumber") == self.g.nummer and p["id"] == neu.produkt_id for p in self.client_.gesendet))
+        self.assertIn("Katalogprodukt mit gleicher Nummer", services.artikeldaten_meldung(e))
+
+    def test_abgleich_schreibt_nicht_ins_katalogprodukt(self):
+        services.abgleichen(self.shop, self.client_)
+        self.assertFalse(any(p.get("id") == "kat1" or p.get("parentId") == "kat1" for p in self.client_.gesendet))
+
+    def test_standardvariante_bekommt_das_standardgehaeuse_als_bild(self):
+        eigen = Artikel.objects.create(nummer="23722", typ="A", bezeichnung="Gehäuse AZZA Noir", steuersatz=self.st, vk1=D("20"))
+        self.gehaeuse.artikel = eigen
+        self.gehaeuse.save()
+        self.zusammen()
+        std = systeme.varianten(self.g)[0]
+        self.assertEqual((std["schluessel"], std["bild_artikel"]), ("S", eigen))

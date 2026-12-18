@@ -553,6 +553,9 @@ def abgleichen(shop, client=None, alle=False) -> dict:
     regel_ok = regel_pruefen(shop, client)
     artikel = list(Artikel.objects.shop_sichtbar().filter(typ__in=["A", "G"]).select_related("steuersatz"))
     ids = client.produkt_ids([a.nummer for a in artikel])
+    from .models import KatalogArtikel
+    katalog_ids = set(KatalogArtikel.objects.filter(shop=shop).values_list("produkt_id", flat=True))
+    ids = {n: i for n, i in ids.items() if i not in katalog_ids}  # gleiche Nummer im Katalog: erst „Artikeldaten senden“ legt neu an
     payload, vorgemerkt, nicht_im_shop = [], [], 0
     for a in artikel:
         produkt_id = ids.get(a.nummer)
@@ -883,6 +886,19 @@ def _bilder_lesen(artikel):
 
 def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
     """Sendet einen Artikel und gibt zurück, was geschehen ist (Schlüssel im Ergebnis des Laufs)."""
+    if produkt_id and produkt_id in lauf.get("katalog_ids", ()):
+        # Die Nummer gehört im Shop einem Katalogartikel (z. B. Kosatec-Herstellernummer 25021 = PC-System 25021, Meldung des
+        # Nutzers 18.12.2026): sonst überschriebe wwok das fremde Produkt und erbte dessen Bilder, Hersteller und Kategorie.
+        # Der Katalog darf diese Nummer ohnehin nicht führen (gewuenscht() schließt Artikelnummern aus): Produkt löschen, neu anlegen.
+        from .models import KatalogArtikel
+        client.produkt_loeschen(produkt_id)
+        KatalogArtikel.objects.filter(shop=shop, produkt_id=produkt_id).delete()
+        lauf["katalog_ids"].discard(produkt_id)
+        if z is not None and z.produkt_id == produkt_id:
+            z.delete()
+            z = None
+        lauf["ergebnis"].setdefault("katalog_ersetzt", []).append(a.nummer)
+        produkt_id = None
     nummer_geaendert = False
     if not produkt_id and z and client.produkt_vorhanden(z.produkt_id):  # Artikelnummer wurde in wwok geändert
         produkt_id, nummer_geaendert = z.produkt_id, True
@@ -1086,7 +1102,9 @@ def artikeldaten_senden(shop, client=None, alle=False, nummer="", zeitlimit=ZEIT
         ids = client.produkt_ids([a.nummer for a in artikel])
         ergebnis = {"neu": 0, "aktualisiert": 0, "unveraendert": 0, "ohne_preis": 0, "offen": 0, "fehler": [], "kategorie_fehlt": set(),
                     "kategorie_neu": [], "kategorie_geaendert": [], "deaktiviert": len(deaktiviert)}
+        from .models import KatalogArtikel
         lauf = {"kategorien": KategorieKarte(shop, client, ergebnis), "hersteller": _nach_name(client.hersteller()), "ergebnis": ergebnis,
+                "katalog_ids": set(KatalogArtikel.objects.filter(shop=shop).values_list("produkt_id", flat=True)),
                 "steuern": {Decimal(str(s["taxRate"])).normalize(): s["id"] for s in client.steuern()}, "ende": ende,
                 "regel_ok": regel_pruefen(shop, client)}
     except ShopFehler as fehler:
@@ -1126,6 +1144,8 @@ def artikeldaten_meldung(e: dict) -> str:
         teile.append("Kategorie im Shop angepasst: " + ", ".join(e["kategorie_geaendert"]))
     if e.get("deaktiviert"):
         teile.append(f"{e['deaktiviert']} im Shop deaktiviert, weil nicht mehr online")
+    if e.get("katalog_ersetzt"):
+        teile.append("Katalogprodukt mit gleicher Nummer im Shop gelöscht und eigenen Artikel neu angelegt: " + ", ".join(e["katalog_ersetzt"]))
     if e["kategorie_fehlt"]:
         teile.append("Kategorie nicht zugeordnet, weil es sie im Shop auf derselben Ebene mehrfach gibt (unter Shops → "
                      "„Kategorien zuordnen“ die richtige auswählen): " + ", ".join(sorted(e["kategorie_fehlt"])))
