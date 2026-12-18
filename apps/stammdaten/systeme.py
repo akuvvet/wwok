@@ -426,18 +426,19 @@ def _eigener_bestand(artikel, mandant=None) -> Decimal:
 
 def varianten(gruppe, mandant=None) -> list:
     """Wählbare Gehäuse eines PC-Systems (Entscheidung des Nutzers 17.12.2026): erst das Standardgehäuse (schluessel „S“,
-    Aufpreis 0), dann höchstens 6 Gehäuse der Auswahl, die teurer sind (nur Aufpreise), nach Preis.
-    Aufpreis = Systempreis mit dem gewählten Gehäuse − Systempreis mit dem Standard, beide nach der Regel der Vorlage.
-    Bestand = kleinster Lieferantenbestand der Teile mit diesem Gehäuse. Führt kein Lieferant das Gehäuse, zählt der eigene
-    Gehäuseartikel (Typ A) mit seinem Lagerbestand und seinem EK (Wunsch des Nutzers 17.12.2026).
-    Leer ohne Auswahl oder ohne passendes Gehäuse."""
+    Aufpreis 0), dann höchstens 6 Gehäuse der Auswahl, die das System teurer machen (nur Aufpreise), nach Preis.
+    Preis wie beim Zusammenstellen: Gehäuse mit eigenem VK (Typ A, z. B. VK1) zählen mit diesem VK, sonst der EK aus der
+    Preisliste (bzw. des Artikels) mit der Regel der Vorlage. Aufpreis = Systempreis mit dem Gehäuse − Systempreis mit dem Standard.
+    Das gilt auch, wenn das Standardgehäuse ein eigener Artikel ist (Meldung des Nutzers 18.12.2026).
+    Bestand = kleinster Lieferantenbestand der Teile mit diesem Gehäuse; führt kein Lieferant das Gehäuse, zählt der Lagerbestand
+    des eigenen Gehäuseartikels. Leer ohne Auswahl oder ohne passendes Gehäuse."""
     from .models import MAX_WAHL
     from .preise import stufenpreis
     vorlage, platz = _gehaeuseplatz(gruppe)
     if platz is None:
         return []
     komps = list(gruppe.komponenten.select_related("preislistenartikel__artikel", "komponente"))
-    std = next((k for k in komps if k.platz_id == platz.pk and k.preislistenartikel_id), None)
+    std = next((k for k in komps if k.platz_id == platz.pk), None)
     if std is None or not std.menge:
         return []
     ek_teile = sum((k.preislistenartikel.ek * k.menge for k in komps if k.preislistenartikel_id), Decimal("0"))
@@ -446,31 +447,47 @@ def varianten(gruppe, mandant=None) -> list:
     basis = preis(vorlage, ek_teile, vk_eigen)
     if basis is None:
         return []
+    if std.preislistenartikel_id:
+        std_p, std_artikel = std.preislistenartikel, std.preislistenartikel.artikel
+        ohne_std = (ek_teile - std_p.ek * std.menge, vk_eigen)
+        std_name, std_bestand = (std_artikel.bezeichnung if std_artikel else kurzname(std_p)), std_p.bestand
+    else:  # eigener Gehäuseartikel als Standard: zählt mit seinem VK, begrenzt den Bestand nicht (wie Windows)
+        std_p, std_artikel = None, std.komponente
+        ohne_std = (ek_teile, vk_eigen - (stufenpreis(std_artikel, 1) or Decimal("0")) * std.menge)
+        std_name, std_bestand = std_artikel.bezeichnung, None
     rest = [k for k in komps if k.preislistenartikel_id and k.pk != std.pk and k.menge]
 
     def bestand_mit(menge_gehaeuse):
         mengen = [(Decimal(k.preislistenartikel.bestand or 0) / k.menge).to_integral_value(rounding="ROUND_FLOOR") for k in rest]
-        mengen.append((Decimal(menge_gehaeuse or 0) / std.menge).to_integral_value(rounding="ROUND_FLOOR"))
-        return max(min(mengen), Decimal("0"))
+        if menge_gehaeuse is not None:
+            mengen.append((Decimal(menge_gehaeuse or 0) / std.menge).to_integral_value(rounding="ROUND_FLOOR"))
+        return max(min(mengen), Decimal("0")) if mengen else Decimal("0")
 
-    std_p = std.preislistenartikel
-    standard = {"schluessel": "S", "gehaeuse": None, "listung": std_p, "aufpreis": Decimal("0"), "bestand": bestand_mit(std_p.bestand),
-                "name": (std_p.artikel.bezeichnung if std_p.artikel_id else kurzname(std_p))[:255]}
+    standard = {"schluessel": "S", "gehaeuse": None, "listung": std_p, "aufpreis": Decimal("0"), "bestand": bestand_mit(std_bestand),
+                "name": std_name[:255]}
     wahl = []
     for g in platz.wahlliste.artikel.order_by("nummer")[:MAX_WAHL]:
-        if g.pk == std_p.artikel_id:
+        if std_artikel is not None and g.pk == std_artikel.pk:
             continue
         p = _listung(g, vorlage, platz)
         if p is not None:
-            ek, menge = p.ek, p.bestand
-        else:  # kein Lieferant: eigener Lagerartikel mit Lagerbestand und EK
-            ek, menge = g.ek_errechnet, _eigener_bestand(g, mandant)
-            if ek is None or menge < 1:
+            menge = p.bestand
+        else:  # kein Lieferant: eigener Lagerartikel mit Lagerbestand
+            menge = _eigener_bestand(g, mandant)
+            if menge < 1:
                 continue
-        if ek <= std_p.ek:  # nicht teurer: kein Abschlag (Entscheidung 17.12.2026)
-            continue
-        aufpreis = preis(vorlage, ek_teile + (ek - std_p.ek) * std.menge, vk_eigen) - basis
-        if aufpreis > 0:
+        ek_neu, vk_neu = ohne_std
+        vk_g = stufenpreis(g, 1)
+        if vk_g is not None:
+            vk_neu = vk_neu + vk_g * std.menge
+        else:
+            ek = p.ek if p is not None else g.ek_errechnet
+            if ek is None:
+                continue
+            ek_neu = ek_neu + ek * std.menge
+        neu = preis(vorlage, ek_neu, vk_neu)
+        aufpreis = (neu - basis) if neu is not None else Decimal("0")
+        if aufpreis > 0:  # günstigere oder gleich teure Gehäuse: kein Abschlag (Entscheidung 17.12.2026)
             wahl.append({"schluessel": str(g.pk), "gehaeuse": g, "listung": p, "aufpreis": aufpreis, "bestand": bestand_mit(menge),
                          "name": g.bezeichnung[:255]})
     wahl.sort(key=lambda v: (v["aufpreis"], v["name"]))
