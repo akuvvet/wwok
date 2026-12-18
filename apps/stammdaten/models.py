@@ -126,6 +126,13 @@ class Kategorie(Zeitstempel):
     online = models.BooleanField("online", default=False,
                                  help_text="Nur Online-Kategorien (und deren Artikel) sind im Shop sichtbar. "
                                            "Unterkategorien sind nur online, wenn auch alle übergeordneten online sind.")
+    # Texte für den Shop (Wunsch des Nutzers 18.12.2026): gehen beim Abgleich an die zugeordnete Shop-Kategorie; leer = im Shop unverändert
+    kurzbeschreibung = models.TextField("Kurzbeschreibung", blank=True,
+                                        help_text="Erscheint im Shop als Beschreibung über der Artikelliste der Kategorie.")
+    meta_titel = models.TextField("Metatitel", blank=True, help_text="Titel für Suchmaschinen (höchstens 255 Zeichen werden gesendet).")
+    keywords = models.TextField("Keywords", blank=True, help_text="Suchbegriffe, mit Komma getrennt.")
+    meta_description = models.TextField("Meta-Description", blank=True,
+                                        help_text="Beschreibung für Suchmaschinen (höchstens 255 Zeichen werden gesendet).")
 
     class Meta:
         verbose_name = "Kategorie"

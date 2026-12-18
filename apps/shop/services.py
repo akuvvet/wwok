@@ -538,6 +538,41 @@ def kategorien_abgleichen(shop, client) -> int:
     return len(zu_aendern)
 
 
+def kategorie_texte(kategorie) -> dict:
+    """Texte der Kategorie für Shopware; leere Felder fehlen (bleiben im Shop, wie sie sind)."""
+    kurz = (kategorie.kurzbeschreibung or "").strip()
+    werte = {"description": kurz if re.search(r"<[a-zA-Z]", kurz) else linebreaks(kurz, autoescape=True) if kurz else "",
+             "metaTitle": (kategorie.meta_titel or "").strip()[:255], "keywords": (kategorie.keywords or "").strip()[:255],
+             "metaDescription": (kategorie.meta_description or "").strip()[:255]}
+    return {feld: wert for feld, wert in werte.items() if wert}
+
+
+def kategorie_texte_senden(shop, client) -> int:
+    """Kurzbeschreibung, Metatitel, Keywords und Meta-Description der zugeordneten Online-Kategorien an den Shop. Nur Änderungen
+    gehen raus; ein in wwok geleertes Feld, das wwok vorher gesendet hat, wird im Shop geleert, Fremdes bleibt unberührt."""
+    offline = Kategorie.offline_ids()
+    payload, geaendert = [], []
+    for z in ShopKategorie.objects.filter(shop=shop).exclude(kategorie_id__in=offline).select_related("kategorie"):
+        neu, alt = kategorie_texte(z.kategorie), z.gesendete_texte or {}
+        if neu == alt:
+            continue
+        eintrag = {"id": z.kategorie_id_extern, **neu, **{feld: None for feld in alt if feld not in neu}}
+        payload.append(eintrag)
+        z.gesendete_texte = neu
+        geaendert.append(z)
+    if not payload:
+        return 0
+    # Ein Upsert mit nur der ID würde eine im Shop gelöschte Kategorie ohne Namen neu anlegen wollen: vorher prüfen
+    vorhanden = {e["id"] for e in client.kategorien()}
+    if verwaiste_entfernen(shop, vorhanden):
+        geaendert = [z for z in geaendert if z.kategorie_id_extern in vorhanden]
+        payload = [e for e in payload if e["id"] in vorhanden]
+    for i in range(0, len(payload), 100):
+        client.kategorien_schreiben(payload[i:i + 100])
+    ShopKategorie.objects.bulk_update(geaendert, ["gesendete_texte"])
+    return len(payload)
+
+
 def abgleichen(shop, client=None, alle=False) -> dict:
     """Bestände und Preise der Online-Artikel an den Shop melden; ohne 'alle' nur Änderungen seit dem letzten Abgleich."""
     client = client or ShopwareClient(shop)
@@ -550,6 +585,10 @@ def abgleichen(shop, client=None, alle=False) -> dict:
         kategorien_abgleichen(shop, client)
     except ShopFehler as fehler:  # beim nächsten Abgleich erneut
         SyncProtokoll.objects.create(shop=shop, art="abgleich", erfolgreich=False, meldung=f"Kategorien nicht umgeschaltet: {fehler}"[:500])
+    try:
+        kategorie_texte_senden(shop, client)
+    except ShopFehler as fehler:  # gesendeter Stand bleibt unverändert: beim nächsten Abgleich erneut
+        SyncProtokoll.objects.create(shop=shop, art="abgleich", erfolgreich=False, meldung=f"Kategorietexte nicht gesendet: {fehler}"[:500])
     regel_ok = regel_pruefen(shop, client)
     artikel = list(Artikel.objects.shop_sichtbar().filter(typ__in=["A", "G"]).select_related("steuersatz"))
     ids = client.produkt_ids([a.nummer for a in artikel])
@@ -1125,6 +1164,10 @@ def artikeldaten_senden(shop, client=None, alle=False, nummer="", zeitlimit=ZEIT
             ergebnis["fehler"].append(f"{a.nummer}: {fehler}")
             lauf["kategorien"].fertig.clear()  # die Transaktion des Artikels ist zurückgerollt: Zuordnungen neu ermitteln
             lauf["kategorien"].zuordnung = {z.kategorie_id: z for z in ShopKategorie.objects.filter(shop=shop)}
+    try:  # Kategorien, die dieser Lauf erst zugeordnet oder angelegt hat, bekommen ihre Texte gleich mit
+        ergebnis["kategorie_texte"] = kategorie_texte_senden(shop, client)
+    except ShopFehler as fehler:
+        ergebnis["fehler"].append(f"Kategorietexte: {fehler}")
     if ergebnis["offen"] and shop.artikeldaten_takt:  # beim nächsten Zeitplan-Aufruf weitermachen, nicht erst nach dem Takt
         shop.letzter_artikelabgleich = timezone.now() - timedelta(minutes=shop.artikeldaten_takt)
         shop.save(update_fields=["letzter_artikelabgleich"])
@@ -1144,6 +1187,8 @@ def artikeldaten_meldung(e: dict) -> str:
         teile.append("Kategorie im Shop angepasst: " + ", ".join(e["kategorie_geaendert"]))
     if e.get("deaktiviert"):
         teile.append(f"{e['deaktiviert']} im Shop deaktiviert, weil nicht mehr online")
+    if e.get("kategorie_texte"):
+        teile.append(f"Texte von {e['kategorie_texte']} Kategorie(n) gesendet")
     if e.get("katalog_ersetzt"):
         teile.append("Katalogprodukt mit gleicher Nummer im Shop gelöscht und eigenen Artikel neu angelegt: " + ", ".join(e["katalog_ersetzt"]))
     if e["kategorie_fehlt"]:

@@ -160,6 +160,8 @@ class ShopKategorie(models.Model):
     im_shop_aktiv = models.BooleanField(default=True)
     angelegt = models.BooleanField("von wwok angelegt", default=False,
                                    help_text="Nur von wwok angelegte Shop-Kategorien werden beim Umbenennen oder Verschieben in wwok nachgezogen")
+    gesendete_texte = models.JSONField(default=dict, blank=True,
+                                       help_text="Zuletzt gesendete Texte (Beschreibung, Metatitel, Keywords, Meta-Description); nur Änderungen gehen raus")
 
     class Meta:
         verbose_name = "Shop-Kategorie"
