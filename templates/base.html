@@ -924,6 +924,7 @@
       var bereich = dlg.querySelector('[data-komponenten]'); if (bereich) komponentenBereich(bereich);
       var bilderTab = dlg.querySelector('[data-bilder]'); if (bilderTab) bilderBereich(bilderTab);
       if (dlg.querySelector('[name=vk1][data-ek]')) wwokPreisKopplung(dlg);
+      var systempreis = dlg.querySelector('[data-systempreis]'); if (systempreis) wwokSystemPreis(systempreis);
       wwokSuchauswahl(dlg);  // aus _suchauswahl.html: lange Auswahllisten (z. B. Kategorie) mit Sofortfilter  // aus stammdaten/_preiskopplung.html
       var fehler = dlg.querySelector('[data-modaltab].mit-fehler'); if (fehler) zeigeTab(fehler.dataset.modaltab);
       var formular = dlg.querySelector('form'); if (!formular) return;

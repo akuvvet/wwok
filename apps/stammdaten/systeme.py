@@ -504,3 +504,37 @@ def gehaeuse_tausch(gruppe, gehaeuse) -> dict:
     if std is None:
         return {}
     return {std.pk: _listung(gehaeuse, vorlage, platz) or gehaeuse}
+
+
+# ---- Preisregel in der Artikelmaske (Reiter Preise, Wunsch des Nutzers 18.12.2026) -------------------------------------
+
+def preisdaten(vorlage, gruppe) -> dict:
+    """Werte für die Live-Berechnung des Systempreises in der Maske: EK der Preislistenteile, VK der eigenen Artikel, Montage,
+    ,99-Rundung und der EK aller Teile (für den Gesamtaufschlag). Rechnet wie preis()."""
+    from .preise import stufenpreis
+    komps = list(gruppe.komponenten.select_related("preislistenartikel", "komponente"))
+    ek_teile = sum((k.preislistenartikel.ek * k.menge for k in komps if k.preislistenartikel_id), Decimal("0"))
+    vk_eigen = sum(((stufenpreis(k.komponente, 1) or Decimal("0")) * k.menge for k in komps if k.komponente_id and k.platz_id),
+                   Decimal("0"))
+    ek_eigen = sum(((k.komponente.ek_errechnet or Decimal("0")) * k.menge for k in komps if k.komponente_id and k.platz_id),
+                   Decimal("0"))
+    montage = vorlage.montage.vk1 if vorlage.montage_id and vorlage.montage.vk1 is not None else Decimal("0")
+    vorgabe = PreisVorgabe.objects.first()
+    return {"vorlage": vorlage, "arten": Systemvorlage.Preisart.choices, "ek_teile": f"{ek_teile:f}", "vk_eigen": f"{vk_eigen:f}",
+            "montage": f"{montage:f}", "ek_gesamt": f"{ek_teile + ek_eigen:f}", "rund99": "1" if vorgabe and vorgabe.rundung_99 else ""}
+
+
+def regel_lesen(daten, vorlage):
+    """Preisart und Wert aus der Maske; Rückgabe (Preisart, Wert) oder None ohne Eingabe; ValueError mit Text bei Fehlern."""
+    art, text = (daten.get("sys_preisart") or "").strip(), (daten.get("sys_preiswert") or "").strip()
+    if not art and not text:
+        return None
+    if art not in Systemvorlage.Preisart.values:
+        raise ValueError("Preisregel: unbekannte Preisart.")
+    try:
+        wert = Decimal(text.replace(".", "").replace(",", ".") if "," in text else text)
+    except (ArithmeticError, ValueError):
+        raise ValueError("Preisregel: Wert ist keine Zahl.") from None
+    if wert < 0 or (art == Systemvorlage.Preisart.MARGE and wert >= 100) or wert >= Decimal("100000"):
+        raise ValueError("Preisregel: Wert nicht möglich (Marge unter 100 %, nicht negativ).")
+    return art, wert.quantize(Decimal("0.01"))

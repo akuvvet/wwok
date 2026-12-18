@@ -224,6 +224,11 @@ def artikel_tabs(form, mandantform, komponenten, fehler=False, bilder=None, bild
                     # PC-System: alle Teile samt Windows mit EK, VK und Gruppenpreis wie in der Artikelansicht, nur zur Ansicht
                     # (Wunsch des Nutzers 17.12.2026); ohne Editor bleiben die Komponenten beim Speichern unberührt (kein komp_geladen)
                     "kalkulation": gruppen_kalkulation(artikel) if vorlage is not None else None})
+    if vorlage is not None:  # PC-System: Preisregel der Vorlage im Reiter Preise, live änderbar (Wunsch des Nutzers 18.12.2026)
+        from .systeme import preisdaten
+        for t in tabs:
+            if t["id"] == "preise":
+                t["system"] = preisdaten(vorlage, artikel)
     bilder = bilder or []
     tabs.insert(3, {"id": "bilder", "titel": "Bilder", "felder": [], "form": None, "formset": None, "extra": None,
                     "daten": bilder, "anzahl": len(bilder), "max": MAX_BILDER, "max_bytes": MAX_BILD_BYTES,
@@ -458,6 +463,15 @@ def artikel_bearbeiten(request, pk=None):
         if we_fehler:
             form.add_error(None, we_fehler)
             gueltig = False
+        system_vorlage = getattr(instanz, "systemvorlage", None) if pk else None
+        regel = None
+        if system_vorlage is not None:
+            from .systeme import regel_lesen
+            try:
+                regel = regel_lesen(request.POST, system_vorlage)
+            except ValueError as grund:
+                form.add_error(None, str(grund))
+                gueltig = False
         # der Marker setzt erst das Skript des Reiters: ohne geladenen Reiter bleiben die Komponenten unberührt
         gruppe = form.cleaned_data.get("typ", instanz.typ) == Artikeltyp.G and "komp_geladen" in request.POST
         gewaehlt, anzeige, fehler = komponenten_lesen(request.POST, instanz) if gruppe else ([], komponenten, [])
@@ -483,6 +497,12 @@ def artikel_bearbeiten(request, pk=None):
                     if we_bezug:  # gleiche Transaktion: ist der Wareneingang inzwischen gebucht, wird auch nichts angelegt
                         from apps.einkauf.services import we_artikel_uebernehmen
                         we_artikel_uebernehmen(we_bezug, objekt)
+                    if regel is not None and (system_vorlage.preisart, system_vorlage.preiswert) != regel:
+                        # neue Preisregel: in die Vorlage, das System gleich neu rechnen (VK1–VK3 kommen aus der Vorlage)
+                        from .systeme import zusammenstellen
+                        system_vorlage.preisart, system_vorlage.preiswert = regel
+                        system_vorlage.save(update_fields=["preisart", "preiswert"])
+                        zusammenstellen(system_vorlage)
                     bilder_speichern(objekt, bilderplan)  # zuletzt: Dateien erst, wenn alles andere gelungen ist
             except (IntegrityError, ArtikelnummerVergeben) as grund:
                 # Zweiter Benutzer war schneller und hat dieselbe Nummer gespeichert: neue Nummer vorschlagen statt Fehler 500

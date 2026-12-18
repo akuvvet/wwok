@@ -180,6 +180,53 @@ class PcSystemeAnlegenTest(TestCase):
         self.assertIn("Ryzen 5 5600 retail", text)
         self.assertIn("5060 8GB retail", text)
 
+    def test_preisregel_im_reiter_preise_aendern(self):
+        """Preisregel der Vorlage im Reiter Preise, live und beim Speichern (Wunsch des Nutzers 18.12.2026)."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from apps.kern.models import Mandant
+        m = Mandant.objects.create(kurzname="OKAY", firmenname="OKAY Computer")
+        self.befehl()
+        v = Systemvorlage.objects.get(name="PC System AMD Ryzen 5 5600 RTX 5060")
+        self.client.force_login(get_user_model().objects.create_superuser("chef", "c@example.test", "x" * 14))
+        sitzung = self.client.session
+        sitzung["mandant_id"] = m.pk
+        sitzung.save()
+        url = reverse("stammdaten:artikel_bearbeiten", args=[v.artikel.pk])
+        r = self.client.get(url)
+        self.assertContains(r, "data-systempreis")
+        self.assertContains(r, '<option value="marge" selected>')
+        self.assertContains(r, 'value="20,00"')
+
+        def daten(**extra):  # das Formular so absenden, wie es angezeigt wurde
+            d = {}
+            for formular in (r.context["form"], r.context["tabs"][0]["form"]) + tuple(
+                    t["extra"] for t in r.context["tabs"] if t.get("extra") is not None and hasattr(t["extra"], "fields")):
+                for f in formular:
+                    wert = f.value()
+                    if isinstance(wert, bool):
+                        if wert:
+                            d[f.html_name] = "on"
+                    elif isinstance(wert, (list, tuple)):
+                        d[f.html_name] = [str(x) for x in wert]
+                    elif wert is not None:
+                        d[f.html_name] = str(wert)
+            d.update(extra)
+            return d
+
+        vorher = v.artikel.vk1
+        r2 = self.client.post(url, daten(sys_preisart="marge", sys_preiswert="25,00"))
+        self.assertEqual(r2.status_code, 200, r2.content.decode()[:2000])
+        v.refresh_from_db()
+        v.artikel.refresh_from_db()
+        self.assertEqual((v.preisart, v.preiswert), ("marge", D("25.00")))
+        self.assertGreater(v.artikel.vk1, vorher)  # neu gerechnet
+        self.assertEqual(v.artikel.vk1, v.artikel.vk3)
+        r3 = self.client.post(url, daten(sys_preisart="marge", sys_preiswert="100"))
+        self.assertEqual(r3.status_code, 422)
+        self.assertContains(r3, "Marge unter 100", status_code=422)
+
     def test_preis_marge_auf_teile_windows_mit_eigenem_vk(self):
         """Entscheidung des Nutzers 17.12.2026: 20 % Marge nur auf die Preislistenteile, Windows mit seinem VK1 (24 €);
         die VK je Zeile ergeben zusammen den Gruppenpreis."""

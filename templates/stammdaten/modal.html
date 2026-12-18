@@ -76,6 +76,7 @@
         <div data-bild-halter></div>
       </div>
     {% elif t.form %}
+      {% if t.system %}{% include "stammdaten/_systempreis.html" with s=t.system %}{% endif %}
       <div class="mraster{% if t.id == 'preise' %} preisraster{% endif %}">{% for name in t.felder %}{% for f in t.form %}{% if f.name == name %}{% include "stammdaten/_feld.html" %}{% if name == "ust_id_geprueft_am" %}{% include "stammdaten/_ust_pruefung.html" %}{% endif %}{% endif %}{% endfor %}{% endfor %}</div>
     {% elif t.formset %}
       {{ t.formset.management_form }}
