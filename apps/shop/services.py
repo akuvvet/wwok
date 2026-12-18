@@ -20,7 +20,7 @@ from apps.stammdaten.preise import stufenpreis
 from apps.verkauf.models import Beleg, Belegart, Position
 
 from .models import ShopArtikel, ShopBestellung, ShopKategorie, ShopVariante, SyncProtokoll
-from . import varianten
+from . import merkmale, varianten
 from .shopware import BILDTYPEN, STANDARD_WAEHRUNG_EUR, ShopFehler, ShopwareClient
 
 CENT = Decimal("0.01")
@@ -917,6 +917,13 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
         zusatz["grundpreis"] = grund
     if a.uvp:
         zusatz["uvp"] = str(a.uvp)
+    # Filtermerkmale (Eigenschaften) für Artikel in den Kategorien mit Filtermerkmalen
+    merkmal_werte = merkmale.fuer_artikel(a) if merkmale.artikel_im_bereich(shop, a, lauf) else {}
+    merkmal_ids = merkmale.option_ids(shop, merkmal_werte)
+    merkmal_alt = list(z.merkmal_ids) if z and not anderes_produkt else []
+    merkmale_neu = set(merkmal_ids) != set(merkmal_alt)
+    if merkmal_ids:
+        zusatz["merkmale"] = merkmal_ids
     stand = hashlib.sha256(json.dumps([daten, kategorie_id, herstellername] + ([zusatz] if zusatz else []), sort_keys=True).encode()).hexdigest()
     bilder_stand = hashlib.sha256(json.dumps([(b.pk, b.bild.name) for b in a.bilder.all()]).encode()).hexdigest()
     teilstand = "~" + bilder_stand[:63]  # Zeitlimit mitten in den Bildern: Der nächste Lauf lädt nur den Rest
@@ -928,7 +935,7 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
         preis_kunde, brutto_kunde = kundenpreis(shop, a) if lauf["regel_ok"] else (None, z.gemeldeter_kundenpreis if z else None)
         werte_senden = alle or not z or anderes_produkt or z.gemeldeter_bestand != bestand_da or z.gemeldeter_preis != preis_brutto \
             or z.gemeldeter_kundenpreis != brutto_kunde or (preis_kunde is not None and z.gemeldete_regel != shop.regel_kunden_id)
-    if produkt_id and z and z.daten_stand == stand and not bilder_neu and not werte_senden:
+    if produkt_id and z and z.daten_stand == stand and not bilder_neu and not werte_senden and not merkmale_neu:
         return "unveraendert"
     if not produkt_id and not preis_brutto:  # ohne Preis oder mit 0 € nicht sichtbar anlegen
         return "ohne_preis"
@@ -938,6 +945,9 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
     if kategorie_ids:
         eintrag["categories"] = [{"id": i} for i in kategorie_ids]
     eintrag.update(grund)
+    if merkmal_ids:
+        merkmale.gruppen_senden(shop, client, merkmal_werte, lauf)
+        eintrag["properties"] = [{"id": i} for i in merkmal_ids]
     if produkt_id and z and z.daten_stand != stand and (z.daten_stand or a.uvp) and preis_brutto is not None:
         eintrag["price"] = produktpreis(a, preis_netto, preis_brutto)  # UVP als Listenpreis folgt der Änderung, auch wenn der Preis gleich blieb
     bestand_neu = None
@@ -989,6 +999,7 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
                 eintrag["media"], eintrag["coverId"] = eintraege, eintraege[0]["id"]
             neue_bilder = [e["id"] for e in eintraege]
     client.produkte_aktualisieren([eintrag])
+    merkmale.entfernen(client, eintrag["id"], merkmal_alt, merkmal_ids)
     if not teilweise:
         for bild_id in bisher:
             if bild_id not in neue_bilder:
@@ -1007,7 +1018,7 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
     werte = {"produkt_id": eintrag["id"], "daten_stand": stand, "bild_ids": neue_bilder, "gesendet_am": timezone.now(),
              "bilder_stand": teilstand if teilweise else bilder_stand if bilder_erledigt else (z.bilder_stand if z else ""),
              "kategorie_id": kategorie_id or bisherige_kategorie,
-             "kategorie_ids": kategorie_ids or bisherige}
+             "kategorie_ids": kategorie_ids or bisherige, "merkmal_ids": merkmal_ids}
     if grund_hinweis:
         hinweise = hinweise + [grund_hinweis]
     if not produkt_id:
