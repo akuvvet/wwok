@@ -84,6 +84,7 @@ class AbfragenTest(TestCase):
                 BestellPosition.objects.create(bestellung=b, bezeichnung="Teil", menge=Decimal("1"), ek=Decimal("3"))
                 BestellPosition.objects.create(bestellung=b, bezeichnung="Teil 2", menge=Decimal("2"), ek=Decimal("3"))
         neu(2)
+        self.anzahl(reverse("einkauf:bestellungen"))  # vorwärmen: der erste Aufruf füllt Zwischenspeicher (eine Abfrage mehr)
         wenig = self.anzahl(reverse("einkauf:bestellungen"))
         neu(4)
         self.assertEqual(self.anzahl(reverse("einkauf:bestellungen")), wenig)
