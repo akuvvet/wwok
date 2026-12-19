@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from apps.kern.models import Mandant
 
+from .downloads import download_text, mit_downloads
 from .models import Belegart, Mailart, MailVersand, Mailvorlage
 from .pdf import beleg_pdf
 
@@ -47,7 +48,7 @@ STANDARD = {
                                "{anrede},\n\nIhr Gerät {geraet} (Auftrag {nummer}) ist fertig und kann bei uns "
                                "abgeholt werden.\n\n" + GRUSS),
 }
-BELEG_WERTE = ("anrede", "art", "art_mit_artikel", "nummer", "firma", "kunde", "datum", "faelligkeit", "zahlungstext", "betrag", "bezahlt")
+BELEG_WERTE = ("anrede", "art", "art_mit_artikel", "nummer", "firma", "kunde", "datum", "faelligkeit", "zahlungstext", "betrag", "bezahlt", "downloads")
 REPARATUR_WERTE = ("anrede", "geraet", "nummer", "status", "firma", "kunde")
 PLATZHALTER = {
     **{art: BELEG_WERTE for art in Belegart},
@@ -119,6 +120,7 @@ def platzhalter(beleg) -> dict:
         "faelligkeit": beleg.faellig_am.strftime("%d.%m.%Y") if beleg.faellig_am else "",
         "zahlungstext": beleg.zahlungstext, "betrag": f"{beleg.summe_brutto:.2f}".replace(".", ","),
         "bezahlt": f"{bezahlt_betrag(beleg):.2f}".replace(".", ","),
+        "downloads": download_text(beleg),  # Download-Links der Artikel; ohne Platzhalter in der Vorlage vor den Gruß gesetzt
     }
 
 
@@ -142,7 +144,8 @@ def ausfuellen(mandant, art, werte: dict):
         betreff, text = betreff.format_map(_Leer(werte)), text.format_map(_Leer(werte))
     except FORMATFEHLER:  # fehlerhafte Klammern in der Mailvorlage
         betreff, text = (teil.format_map(_Leer(werte)) for teil in STANDARD[art])
-    return " ".join(betreff.split())[:200], re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n"))
+    text = mit_downloads(text.replace("\r\n", "\n"), werte.get("downloads", ""))
+    return " ".join(betreff.split())[:200], re.sub(r"\n{3,}", "\n\n", text)
 
 
 def vorlagen_anlegen():

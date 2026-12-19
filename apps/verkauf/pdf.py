@@ -40,6 +40,26 @@ def positionstext(text, keys, stil, spalte_mm):
     return Paragraph(markup, stil)
 
 
+def downloadblock(beleg, als_lieferschein, normal, fett) -> list:
+    """Download-Links und Installationsanleitungen der Artikel (apps/verkauf/downloads.py). Eine Adresse wird nie umbrochen,
+    sondern bei Bedarf kleiner gesetzt, damit sie als Ganzes kopierbar bleibt (wie die Lizenzschlüssel)."""
+    from .downloads import download_links
+    zeilen = download_links(beleg, als_lieferschein)
+    if not zeilen:
+        return []
+    platz = 170 * mm - 4
+    teile = [absatz("Downloads und Installationsanleitungen:", fett)]
+    for name, download, anleitung in zeilen:
+        markup = escape(name)
+        for bezeichnung, adresse in (("Download", download), ("Installationsanleitung", anleitung)):
+            if adresse:
+                vorne = f"{bezeichnung}: "
+                groesse = min(9.0, platz / max(stringWidth(vorne + adresse, "Helvetica", 1), 1))
+                markup += f'<br/><font size="{groesse:.2f}">{escape(vorne + adresse)}</font>'
+        teile.append(Paragraph(markup, normal))
+    return [Spacer(1, 3 * mm), KeepTogether(teile[:2])] + teile[2:] + [Spacer(1, 3 * mm)]
+
+
 def anzahlungen(beleg) -> list:
     """Auf die Rechnung verrechnete Anzahlungen: [(Quelle, Betrag, Datum der letzten Zahlung)]."""
     if beleg.art != Belegart.RECHNUNG or not beleg.pk:
@@ -186,6 +206,7 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
             inhalt += [absatz("Lieferanschrift:", fett), absatz(beleg.versandanschrift, normal), Spacer(1, 3 * mm)]
         if beleg.versandart:
             inhalt += [absatz(f"Versandart: {beleg.versandart}", normal)]
+        inhalt += downloadblock(beleg, True, normal, fett)
         doc.build(inhalt, canvasmaker=seitenzahl)
         return puffer.getvalue()
 
@@ -214,6 +235,7 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
                                              "Sie dient der Vorabinformation bzw. der Zahlung im Voraus; die Rechnung folgt mit der Lieferung.", fett)]
     if beleg.zahlungstext and beleg.art not in (Belegart.LIEFERSCHEIN, Belegart.PROFORMA_STORNO):
         inhalt += [Spacer(1, 3 * mm), absatz(beleg.zahlungstext, normal)]
+    inhalt += downloadblock(beleg, False, normal, fett)
     if beleg.schlusstext:
         inhalt += [Spacer(1, 3 * mm), absatz(beleg.schlusstext, normal)]
     doc.build(inhalt, canvasmaker=seitenzahl)

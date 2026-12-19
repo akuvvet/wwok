@@ -144,7 +144,7 @@ ARTIKEL_TABS = [
                           "sonder_ek_von", "sonder_ek_bis", "preiseinheit",
                           "vk_min", "vk_max", "grundpreis_faktor", "grundpreis_einheit"]),
     ("logistik", "Maße & Versand", ["laenge_cm", "breite_cm", "hoehe_cm", "gewicht_kg", "sperrgut", "zolltarifnummer",
-                                    "garantie_monate", "eol_datum", "nachfolger", "esd_key"]),
+                                    "garantie_monate", "eol_datum", "nachfolger", "esd_key", "download_link", "anleitung_link"]),
     ("online", "Online & Texte", ["online", "ohne_lieferantenupdate", "kurzbeschreibung", "keywords", "meta_titel", "meta_description", "meta_keywords"]),
 ]
 

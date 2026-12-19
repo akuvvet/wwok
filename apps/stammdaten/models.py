@@ -651,6 +651,12 @@ class Artikel(Zeitstempel):
     zolltarifnummer = models.CharField("Zolltarifnummer", max_length=20, blank=True)
     esd_key = models.BooleanField("ESD-Key-Artikel (Lizenzschlüssel)", default=False,
                                   help_text="Beim Verkauf wird automatisch ein Key aus dem Key-Bestand zugeordnet.")
+    download_link = models.URLField(
+        "Download-Link", max_length=500, blank=True,
+        help_text="Steht auf Bestellbestätigung, Lieferschein und Rechnung sowie in der Mail dazu (gleich für alle Kunden).")
+    anleitung_link = models.URLField(
+        "Link Installationsanleitung", max_length=500, blank=True,
+        help_text="Adresse der Installationsanleitung auf der Webseite; wird wie der Download-Link mitgeschickt.")
     steuersatz = models.ForeignKey(Steuersatz, on_delete=models.PROTECT)
     kostenstelle = models.CharField("Kostenstelle", max_length=20, blank=True,
                                     help_text="Für die Buchhaltung (DATEV: KOST1), z. B. 100 Hardware, 200 Werkstatt.")
