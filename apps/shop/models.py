@@ -280,6 +280,35 @@ class KatalogArtikel(models.Model):
         return self.nummer
 
 
+class KatalogSeo(models.Model):
+    """SEO-Texte eines Katalogartikels je Shop und Produktnummer (Wunsch des Nutzers 19.12.2026). Getrennt vom Katalogartikel,
+    damit die Texte bleiben, wenn der Artikel aus dem Shop fällt und später wiederkommt. Wird aus dem Katalogartikel nach dem
+    Wareneingang ein eigener Artikel, übernimmt er leere SEO-Felder von hier."""
+
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="katalog_seo")
+    nummer = models.CharField("Produktnummer im Shop", max_length=100)
+    meta_titel = models.TextField("Metatitel", blank=True)
+    meta_description = models.TextField("Meta-Description", blank=True)
+    meta_keywords = models.TextField("Meta-Keywords", blank=True)
+    keywords = models.TextField("Suchbegriffe", blank=True, help_text="Mit Komma getrennt.")
+    kurzbeschreibung = models.TextField("Kurzbeschreibung", blank=True, help_text="Steht im Shop über der Beschreibung aus Icecat.")
+    geaendert_am = models.DateTimeField(default=timezone.now)
+    gesendet_am = models.DateTimeField(null=True, blank=True, help_text="Leer oder älter als „geändert“: geht beim nächsten Katalogabgleich hinaus.")
+
+    class Meta:
+        verbose_name = "SEO-Texte Katalogartikel"
+        verbose_name_plural = "SEO-Texte Katalogartikel"
+        ordering = ["shop", "nummer"]
+        constraints = [models.UniqueConstraint(fields=["shop", "nummer"], name="katalogseo_eindeutig")]
+
+    def __str__(self):
+        return self.nummer
+
+    @property
+    def offen(self) -> bool:
+        return self.gesendet_am is None or self.gesendet_am < self.geaendert_am
+
+
 class Produktdaten(models.Model):
     """Bilder und Texte aus Icecat je Hersteller + Herstellernummer, damit nicht bei jedem Lauf neu gefragt wird."""
 

@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .models import KatalogArtikel, KatalogRegel, Produktdaten, Shop, ShopBestellung, SyncProtokoll
+from .models import KatalogArtikel, KatalogRegel, KatalogSeo, Produktdaten, Shop, ShopBestellung, SyncProtokoll
 
 
 class KatalogRegelForm(forms.ModelForm):
@@ -92,6 +92,117 @@ class KatalogArtikelAdmin(NurLesen):
     list_display = ["nummer", "shop", "regel", "preislistenartikel", "gemeldeter_bestand", "gemeldeter_preis", "im_shop_aktiv", "gesendet_am"]
     list_filter = ["shop", "im_shop_aktiv", "regel"]
     search_fields = ["nummer"]
+    change_list_template = "admin/shop/katalogartikel/change_list.html"  # Knöpfe „Excel-Export“ und „SEO-Import“
+
+    def get_urls(self):
+        from django.urls import path
+        return [path("excel-export/", self.admin_site.admin_view(self.excel_export), name="shop_katalogartikel_export"),
+                path("seo-import/", self.admin_site.admin_view(self.seo_import), name="shop_katalogartikel_seo_import"),
+                ] + super().get_urls()
+
+    def changelist_view(self, request, extra_context=None):
+        return super().changelist_view(request, {**(extra_context or {}), "shops": Shop.objects.order_by("name"),
+                                                 "darf_seo": request.user.has_perm("shop.change_katalogseo")})
+
+    @staticmethod
+    def _shop(request):
+        """Gewählter Shop (?shop=…); gibt es nur einen, ist er es."""
+        from django.shortcuts import get_object_or_404
+        wert = request.POST.get("shop") or request.GET.get("shop")
+        if wert:
+            return get_object_or_404(Shop, pk=wert) if str(wert).isdigit() else None
+        shops = list(Shop.objects.all()[:2])
+        return shops[0] if len(shops) == 1 else None
+
+    def excel_export(self, request):
+        """Alle im Shop aktiven Katalogartikel als Excel zum Ausfüllen der SEO-Texte (Wunsch des Nutzers 19.12.2026)."""
+        from django.core.exceptions import PermissionDenied
+        from django.http import HttpResponse
+        from django.utils import timezone
+        from django.utils.text import slugify
+
+        from . import katalog_seo
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        shop = self._shop(request)
+        if shop is None:
+            from django.contrib import messages
+            from django.shortcuts import redirect
+            messages.error(request, "Bitte zuerst einen Shop wählen.")
+            return redirect("admin:shop_katalogartikel_changelist")
+        antwort = HttpResponse(katalog_seo.exportieren(shop),
+                               content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        name = f"Katalogartikel-SEO-{slugify(shop.name) or shop.pk}-{timezone.localdate():%Y-%m-%d}.xlsx"
+        antwort["Content-Disposition"] = f'attachment; filename="{name}"'
+        return antwort
+
+    def seo_import(self, request):
+        """SEO-Texte für Katalogartikel mit Vorschau übernehmen (Wunsch des Nutzers 19.12.2026), siehe katalog_seo.py."""
+        import base64
+        import binascii
+
+        from django.contrib import messages
+        from django.core.exceptions import PermissionDenied
+        from django.shortcuts import redirect
+        from django.template.response import TemplateResponse
+
+        from apps.stammdaten.leistung_import import ImportFehler
+
+        from . import katalog_seo
+        if not request.user.has_perm("shop.change_katalogseo"):
+            raise PermissionDenied
+        liste_url = reverse("admin:shop_katalogartikel_changelist")
+        shop = self._shop(request)
+        fehler, plan, daten, name = [], None, "", ""
+        if request.method == "POST":
+            inhalt = b""
+            if shop is None:
+                fehler = ["Bitte einen Shop wählen."]
+            elif "bestaetigen" in request.POST:
+                name = request.POST.get("dateiname", "")
+                try:
+                    inhalt = base64.b64decode(request.POST.get("daten", ""), validate=True)
+                except (binascii.Error, ValueError):
+                    inhalt = b""
+            else:
+                datei = request.FILES.get("datei")
+                if datei is None or datei.size > 8 * 1024 * 1024:
+                    fehler = ["Bitte eine CSV- oder Excel-Datei bis 8 MB auswählen."]
+                else:
+                    name, inhalt = datei.name, datei.read()
+            if inhalt:
+                try:
+                    plan = katalog_seo.planen(shop, name, inhalt)
+                except ImportFehler as e:
+                    fehler, plan = [str(e)] + e.fehler[:30], None
+            elif not fehler:
+                fehler = ["Die Datei konnte nicht gelesen werden. Bitte erneut hochladen."]
+            if plan is not None and "bestaetigen" in request.POST:
+                anzahl = katalog_seo.ausfuehren(shop, plan)
+                messages.success(request, f"SEO-Import ({shop.name}): {anzahl} Katalogartikel geändert, {plan['unveraendert']} unverändert"
+                                          + (f", {len(plan['fehler'])} Zeile(n) übersprungen" if plan["fehler"] else "")
+                                          + ". Der nächste Katalogabgleich schickt die Texte an den Shop.")
+                return redirect(liste_url)
+            if plan is not None:
+                daten = base64.b64encode(inhalt).decode()
+        return TemplateResponse(request, "admin/shop/katalog_seo_import.html", {
+            **self.admin_site.each_context(request), "title": "SEO-Texte für Katalogartikel importieren", "opts": self.opts,
+            "fehler": fehler, "plan": plan, "daten": daten, "dateiname": name, "liste_url": liste_url, "shop": shop,
+            "shops": Shop.objects.order_by("name")})
+
+
+@admin.register(KatalogSeo)
+class KatalogSeoAdmin(admin.ModelAdmin):
+    list_display = ["nummer", "shop", "meta_titel", "geaendert_am", "gesendet_am"]
+    list_filter = ["shop"]
+    search_fields = ["nummer", "meta_titel"]
+    readonly_fields = ["geaendert_am", "gesendet_am"]
+
+    def save_model(self, request, obj, form, change):
+        from django.utils import timezone
+        if form.changed_data:
+            obj.geaendert_am = timezone.now()  # geht beim nächsten Katalogabgleich hinaus
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(Produktdaten)

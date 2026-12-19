@@ -30,7 +30,7 @@ BEHALTEN = {
     "verkauf.Versandart", "verkauf.Bezugnahmetext", "verkauf.Mailvorlage", "verkauf.Briefprodukt",
     "finanzen.Mahnstufe",
     "einkauf.Preislistenprofil", "einkauf.Bestpreisplan",
-    "shop.Shop", "shop.ShopKategorie",
+    "shop.Shop", "shop.ShopKategorie", "shop.KatalogSeo",  # SEO-Texte sind eigene Arbeit, kein Probebestand
 }
 
 LOESCHEN = {

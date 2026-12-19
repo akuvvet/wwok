@@ -437,6 +437,8 @@ def artikel_bearbeiten(request, pk=None):
         instanz = get_object_or_404(Artikel, pk=pk)
     elif pl_eintrag:
         instanz = kopie.neuer_artikel_aus_preisliste(pl_eintrag)
+        from apps.shop.katalog_seo import auf_artikel_uebertragen
+        auf_artikel_uebertragen(instanz, pl_eintrag.herstellernummer, speichern=False)  # SEO-Texte des Katalogartikels vorbelegen
     else:
         instanz = kopie.neuer_artikel(vorlage) if vorlage else Artikel(nummer=Stammnummer.vorschlag(Artikeltyp.A))
     daten = request.POST if request.method == "POST" else None

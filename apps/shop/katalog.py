@@ -22,8 +22,8 @@ from django.utils import timezone
 from apps.stammdaten.models import Artikel, PreisVorgabe, Preislistenartikel, Steuersatz
 from apps.stammdaten.preise import runden
 
-from . import icecat, merkmale
-from .models import KatalogArtikel, SyncProtokoll
+from . import icecat, katalog_seo, merkmale
+from .models import KatalogArtikel, KatalogSeo, SyncProtokoll
 from .services import (CENT, MAX_DEAKTIVIEREN, ZEITLIMIT_TAKT, KategorieKarte, _hersteller_id, _nach_name, feste_id, preisliste)
 from .shopware import ShopFehler, ShopwareClient
 
@@ -154,6 +154,9 @@ def _neu_anlegen(shop, client, e, regel, lauf) -> str:
         "price": preisliste(netto, brutto(netto, lauf["steuer"])),
         "visibilities": [{"id": feste_id(shop, "sichtbar-katalog", nummer.casefold()), "salesChannelId": lauf["kanal"], "visibility": 30}]}
     eintrag = {k: v for k, v in eintrag.items() if v not in ("", None)}
+    seo = lauf["seo"].get(nummer.casefold())
+    if seo is not None:  # SEO-Texte aus dem Import (katalog_seo.py)
+        eintrag.update(katalog_seo.shopfelder(seo, (daten.beschreibung if daten else "") or ""))
     if e.ean.strip():
         eintrag["ean"] = e.ean.strip()
     if e.hersteller.strip():
@@ -195,6 +198,8 @@ def _neu_anlegen(shop, client, e, regel, lauf) -> str:
         "gemeldeter_preis": brutto(netto, lauf["steuer"]), "im_shop_aktiv": True, "gesendet_am": timezone.now(),
         "merkmal_ids": merkmal_ids})
     client.produkte_aktualisieren([eintrag])
+    if seo is not None:
+        KatalogSeo.objects.filter(pk=seo.pk).update(gesendet_am=timezone.now())
     return "neu"
 
 
@@ -228,6 +233,7 @@ def katalog_abgleichen(shop, client=None, alle=False, zeitlimit=ZEITLIMIT_TAKT) 
         bekannt = [(key, vorhandene[key]) for key in soll if key in vorhandene]
         im_shop = client.produkt_ids([k.nummer for _, k in bekannt]) if bekannt else {}
         payload, gemerkt, merkmal_cache, merkmal_weg = [], [], {}, []
+        seo_karte, seo_gesendet = katalog_seo.seo_karte(shop), []
         for key, k in bekannt:
             e, regel = soll[key]
             if im_shop.get(k.nummer) != k.produkt_id:  # im Shop gelöscht: neu anlegen
@@ -239,11 +245,16 @@ def katalog_abgleichen(shop, client=None, alle=False, zeitlimit=ZEITLIMIT_TAKT) 
             werte = _merkmale(shop, e, regel, merkmal_cache)
             merkmal_ids = merkmale.option_ids(shop, werte)
             merkmale_neu = set(merkmal_ids) != set(k.merkmal_ids or [])
+            seo = seo_karte.get(key)
+            seo_senden = seo is not None and (alle or seo.offen)
             if not (alle or not k.im_shop_aktiv or k.gemeldeter_preis != preis or k.gemeldeter_bestand != bestand_neu
-                    or k.preislistenartikel_id != e.pk or k.regel_id != regel.pk or merkmale_neu):
+                    or k.preislistenartikel_id != e.pk or k.regel_id != regel.pk or merkmale_neu or seo_senden):
                 ergebnis["unveraendert"] += 1
                 continue
             eintrag = {"id": k.produkt_id, "active": True, "stock": bestand_neu, "price": preisliste(netto, preis)}
+            if seo_senden:
+                eintrag.update(katalog_seo.shopfelder(seo, katalog_seo.icecat_beschreibung(e)))
+                seo_gesendet.append(seo.pk)
             if merkmal_ids:
                 merkmale.gruppen_senden(shop, client, werte, merkmal_cache)
                 eintrag["properties"] = [{"id": i} for i in merkmal_ids]
@@ -259,6 +270,8 @@ def katalog_abgleichen(shop, client=None, alle=False, zeitlimit=ZEITLIMIT_TAKT) 
             jetzt = timezone.now()
             for k in gemerkt:
                 k.gesendet_am = jetzt
+            if seo_gesendet:
+                KatalogSeo.objects.filter(pk__in=seo_gesendet).update(gesendet_am=jetzt)
             noch_da = set(Preislistenartikel.objects.filter(pk__in=[k.preislistenartikel_id for k in gemerkt]).values_list("pk", flat=True))
             for k in gemerkt:  # während des Laufs aus der Preisliste entfernt: Verweis lösen, der nächste Lauf schaltet ab
                 if k.preislistenartikel_id not in noch_da:
@@ -276,7 +289,7 @@ def katalog_abgleichen(shop, client=None, alle=False, zeitlimit=ZEITLIMIT_TAKT) 
                 raise ShopFehler(f"Steuersatz {steuersatz.prozent} % fehlt im Shop.")
             lauf = {"vorgabe": vorgabe, "steuer": steuersatz.prozent, "steuer_id": steuer_id, "kanal": client.verkaufskanal(),
                     "hersteller": _nach_name(client.hersteller()), "kategorien": KategorieKarte(shop, client, ergebnis),
-                    "belegt": client.produkt_ids([e.herstellernummer.strip() for e, _ in neue]), "icecat_aus": False, "ergebnis": ergebnis,
+                    "seo": seo_karte, "belegt": client.produkt_ids([e.herstellernummer.strip() for e, _ in neue]), "icecat_aus": False, "ergebnis": ergebnis,
                     "rest": lambda: max(1, min(icecat.WARTEZEIT, int(ende - time.monotonic())))}
             neue_eintraege = Preislistenartikel.objects.in_bulk([e.pk for e, _ in neue])  # alle Felder (Bezeichnung, EAN, Maße)
             for stelle, (e, regel) in enumerate(neue):

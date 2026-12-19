@@ -712,6 +712,8 @@ def artikel_aus_preisliste(eintrag):
             nummer=nummer, typ="A", bezeichnung=eintrag.bezeichnung, herstellernummer=eintrag.herstellernummer, ean=eintrag.ean,
             hersteller=hersteller, gewicht_kg=eintrag.gewicht_kg,
             laenge_cm=eintrag.laenge_cm, breite_cm=eintrag.breite_cm, hoehe_cm=eintrag.hoehe_cm, steuersatz=steuer)
+        from apps.shop.katalog_seo import auf_artikel_uebertragen
+        auf_artikel_uebertragen(artikel, herstellernr)  # SEO-Texte des Katalogartikels gehen mit (Wunsch des Nutzers 19.12.2026)
     eintrag.artikel = artikel
     eintrag.save(update_fields=["artikel"])
     ArtikelLieferant.objects.get_or_create(

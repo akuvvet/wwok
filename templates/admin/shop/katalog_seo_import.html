@@ -1,0 +1,59 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Start</a> › <a href="{{ liste_url }}">{{ opts.verbose_name_plural|capfirst }}</a> › SEO-Import</div>
+{% endblock %}
+{% block content %}<div id="content-main">
+<style>
+  .seo-tabelle { width:100%; border-collapse:collapse; margin:8px 0 16px; }
+  .seo-tabelle th, .seo-tabelle td { vertical-align:top; padding:4px 8px; border-bottom:1px solid var(--hairline-color, #ddd); text-align:left; }
+  .seo-tabelle .alt { color:var(--body-quiet-color, #666); text-decoration:line-through; }
+  .seo-tabelle .wert { max-width:520px; overflow-wrap:anywhere; }
+  .seo-zahlen { font-size:15px; }
+</style>
+{% if fehler %}<ul class="errorlist">{% for f in fehler %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+
+{% if not plan %}
+<p>Übernimmt SEO-Texte für Katalogartikel (Lieferantenartikel im Shop). Am einfachsten: unter Katalogartikel „Excel-Export“ herunterladen, die SEO-Spalten ausfüllen und die Datei hier hochladen.</p>
+<ul>
+  <li>Erkannte Spalten: <strong>Produktnummer</strong> (Pflicht), <strong>Metatitel, Meta-Description, Meta-Keywords, Suchbegriffe, Kurzbeschreibung</strong>, wahlweise <strong>Hinweis</strong>. Alle anderen Spalten werden nicht verwendet.</li>
+  <li>Leere Zellen lassen den alten Wert stehen. Nummern, die im gewählten Shop kein Katalogartikel sind, werden gemeldet und übersprungen.</li>
+  <li>Die Texte bleiben je Shop und Produktnummer gespeichert, auch wenn der Artikel zeitweise aus dem Shop fällt. Wird nach dem Wareneingang ein eigener Artikel daraus, übernimmt er sie.</li>
+  <li>Zuerst kommt eine Vorschau; gespeichert wird erst nach „Übernehmen“. Der nächste Katalogabgleich schickt die Texte an den Shop.</li>
+</ul>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+  <p><label>Shop: <select name="shop" required>{% if not shop %}<option value="">– bitte wählen –</option>{% endif %}
+    {% for s in shops %}<option value="{{ s.pk }}"{% if shop and s.pk == shop.pk %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+  </select></label></p>
+  <p><input type="file" name="datei" accept=".csv,.txt,.xlsx,.xls" required></p>
+  <input type="submit" value="Vorschau" class="default">
+</form>
+
+{% else %}
+<p class="seo-zahlen">Shop <strong>{{ shop.name }}</strong>, Datei <strong>{{ dateiname }}</strong>: <strong>{{ plan.aenderungen|length }}</strong> Katalogartikel werden geändert, {{ plan.unveraendert }} bleiben unverändert{% if plan.fehler %}, <strong>{{ plan.fehler|length }}</strong> Zeile(n) werden übersprungen{% endif %}.<br>
+  Übernommene Felder: {{ plan.felder|join:", " }}.</p>
+
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="shop" value="{{ shop.pk }}">
+  <input type="hidden" name="daten" value="{{ daten }}">
+  <input type="hidden" name="dateiname" value="{{ dateiname }}">
+  {% if plan.aenderungen %}<input type="submit" name="bestaetigen" value="{{ plan.aenderungen|length }} Katalogartikel übernehmen" class="default">{% endif %}
+  <a href="{% url 'admin:shop_katalogartikel_seo_import' %}?shop={{ shop.pk }}" class="button">Andere Datei</a>
+</form>
+
+{% if plan.hinweise %}<h2>Hinweise aus der Datei ({{ plan.hinweise|length }}) – bitte von Hand prüfen</h2>
+<ul>{% for h in plan.hinweise %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+
+{% if plan.fehler %}<h2>Übersprungen ({{ plan.fehler|length }})</h2>
+<ul class="errorlist">{% for f in plan.fehler|slice:":200" %}<li>{{ f }}</li>{% endfor %}{% if plan.fehler|length > 200 %}<li>… und {{ plan.fehler|length|add:"-200" }} weitere</li>{% endif %}</ul>{% endif %}
+
+{% if plan.aenderungen %}<h2>Änderungen</h2>
+<table class="seo-tabelle">
+  <thead><tr><th>Produktnummer</th><th>Feld</th><th>bisher</th><th>neu</th></tr></thead>
+  <tbody>{% for e in plan.aenderungen|slice:":300" %}{% for feld, alt, neu in e.liste %}<tr>
+    {% if forloop.first %}<td rowspan="{{ e.liste|length }}">{{ e.nummer }}</td>{% endif %}
+    <td>{{ feld }}</td><td class="wert alt">{{ alt|default:"–"|truncatechars:160 }}</td><td class="wert">{{ neu|truncatechars:300 }}</td>
+  </tr>{% endfor %}{% endfor %}</tbody>
+</table>{% if plan.aenderungen|length > 300 %}<p>… und {{ plan.aenderungen|length|add:"-300" }} weitere Katalogartikel.</p>{% endif %}{% endif %}
+{% endif %}
+</div>
+{% endblock %}
