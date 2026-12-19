@@ -18,6 +18,10 @@
   /* Knöpfe „Importieren“, „… hinzufügen“, „Verlauf“: Django zieht sie mit margin-top:-48px neben die Überschrift; im
      scrollenden #content-main würden sie dort abgeschnitten (27.11.2026) – deshalb oben rechts im Inhaltsbereich */
   #content > #content-main > .object-tools { margin-top:0; margin-bottom:10px; }
+  /* Listen ohne Suchleiste: die Knöpfe standen rechts über dem Filterkasten; sie gehören links über die Liste
+     (Wunsch des Nutzers 19.12.2026) */
+  #content > #content-main > .object-tools { float:none; display:flex; justify-content:flex-start; gap:8px; flex-wrap:wrap; }
+  #content > #content-main > .object-tools li { float:none; margin:0; }
   /* Listen mit Suchleiste: die Knöpfe stehen rechts in der Suchleiste (Wunsch des Nutzers 27.11.2026) */
   #toolbar.wwok-mit-knoepfen { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   #toolbar.wwok-mit-knoepfen > form { flex:1 1 auto; min-width:0; }
