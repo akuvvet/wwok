@@ -114,16 +114,22 @@ def ssd(t: str) -> str:
 
 def ssd_mit_position(t: str) -> tuple:
     """SSD-Größe: ausdrücklich („512GB SSD“, „SSD 1TB“, „512 SSD“), sonst eine große Angabe ab 120 GB bzw. in TB, die keine Festplatte ist."""
-    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(GB|TB)?\s*(?:PCIe\s*|NVMe\s*|M\.2\s*)*(?:SSD|NVMe)\b", t, re.I)
+    m = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(GB|TB)\s*(?:PCIe\s*|NVMe\s*|M\.2\s*)*(?:SSD|NVMe)\b", t, re.I)
     if m:
-        wert, einheit = _zahl(m.group(1)), (m.group(2) or "").upper()
-        if not einheit:
-            einheit = "TB" if wert <= 8 else "GB"
+        wert, einheit = _zahl(m.group(1)), m.group(2).upper()
         if wert > 0 and (einheit == "TB" or wert >= 16):
             return _groesse(wert, einheit)
     m = re.search(r"\bSSD\s*:?\s*(\d+(?:[.,]\d+)?)\s*(GB|TB)\b", t, re.I)
     if m:
         return _groesse(_zahl(m.group(1)), m.group(2).upper())
+    # Ohne Einheit („512 SSD“, „1 SSD“): nur übliche Größen. Anschluss-Angaben sind keine Größe: „PCIe Gen4 x4 NVMe“ war sonst
+    # „4 TB“ und „M.2 NVMe“ „2 TB“ (Meldung des Nutzers 21.12.2026)
+    for m in re.finditer(r"(?<![\w.,×-])(\d+)\s*(?:PCIe\s*|NVMe\s*|M\.2\s*)*(?:SSD|NVMe)\b", t, re.I):
+        wert = int(m.group(1))
+        if re.search(r"(?:Gen|PCI-?E(?:xpress)?|[x×])\s*\.?\s*$", t[max(0, m.start() - 12):m.start()], re.I):
+            continue
+        if wert in (1, 2, 4, 8) or 120 <= wert <= 8192:
+            return _groesse(wert, "TB" if wert <= 8 else "GB")
     for m in re.finditer(r"(?<![\d.,x×])(\d+(?:[.,]\d+)?)\s*(GB|TB)\b", t, re.I):
         wert, einheit = _zahl(m.group(1)), m.group(2).upper()
         if re.match(r"\s*(?:HDD|Festplatte|SATA\s*HDD|eMMC)", t[m.end():m.end() + 14], re.I):

@@ -55,6 +55,12 @@ class ErkennungTest(SimpleTestCase):
         self.assertEqual(merkmale.ssd("16GB/1024GB SSD"), "1 TB")
         self.assertEqual(merkmale.ssd("SSD 2TB"), "2 TB")
         self.assertEqual(merkmale.ssd("i5 / 16GB / 512 SSD"), "512 GB")
+        self.assertEqual(merkmale.ssd("i5 / 16GB / 1 SSD"), "1 TB")
+        # Anschluss und Modellnummer sind keine Größe (Meldung des Nutzers 21.12.2026: 500-GB-SSD stand mit 4 TB im Shop)
+        for text, soll in (("SSD 500GB MSI Spatium M452 (M.2 2280) PCIe Gen4 x4 NVMe", "500 GB"), ("SSD 1TB Gen 4 NVMe", "1 TB"),
+                           ("SSD 2TB PCIe 4.0 NVMe", "2 TB"), ("SSD 1TB M.2 WD Green 2280 NVMe SN3000", "1 TB"),
+                           ("SSD M.2 2TB WD Green SN3000 NVMe PCIe 4.0 x 4", "2 TB"), ("Gehäuse für M.2 NVMe SSD", "")):
+            self.assertEqual(merkmale.ssd(text), soll, text)
 
 
 class Basis(TestCase):
