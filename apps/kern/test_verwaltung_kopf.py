@@ -46,12 +46,14 @@ class VerwaltungKopfTest(TestCase):
         self.assertContains(r, "#toolbar.wwok-mit-knoepfen > .object-tools { float:none; margin:0 0 0 auto;")
         self.assertContains(r, 'id="toolbar"')
 
-    def test_knoepfe_ohne_suchleiste_links_ueber_der_liste(self):
-        # Liste ohne Suchfeld (Preislistenprofile): der Knopf stand rechts neben dem Filterkasten, jetzt links (19.12.2026)
+    def test_liste_ohne_suchfeld_bekommt_leiste_mit_knoepfen(self):
+        # Liste ohne Suchfeld (Preislistenprofile): Knopf stand rechts neben dem Filterkasten; jetzt in einer Leiste
+        # über der Liste wie bei Listen mit Suchfeld (RMA), Wunsch des Nutzers 20.12.2026
         r = self.client.get(reverse("admin:einkauf_preislistenprofil_changelist"))
         self.assertContains(r, reverse("admin:einkauf_preislistenprofil_add"))
-        self.assertNotContains(r, 'id="toolbar"')
-        self.assertContains(r, "#content > #content-main > .object-tools { float:none; display:flex; justify-content:flex-start;")
+        self.assertNotContains(r, 'id="toolbar"')  # Django liefert keine Leiste, das Skript legt sie an
+        self.assertContains(r, "werkzeug.className = 'wwok-leiste-ohne-suche';")
+        self.assertContains(r, "liste.insertBefore(werkzeug, liste.firstChild);")
 
     def test_startseite_neueste_aktionen_rechts_als_spalte(self):
         html = self.client.get(reverse("admin:index")).content.decode()
