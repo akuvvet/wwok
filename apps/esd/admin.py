@@ -11,8 +11,8 @@ from .models import ESDKey, ESDVergabe
 
 @admin.register(ESDKey)
 class ESDKeyAdmin(admin.ModelAdmin):
-    list_display = ["artikel", "key", "mandant", "max_vergaben", "vergeben", "status"]
-    list_filter = ["mandant", "status"]
+    list_display = ["artikel", "key", "mandant", "max_vergaben", "vergeben", "status", "gueltig_bis"]
+    list_filter = ["mandant", "status", "gueltig_bis"]
     search_fields = ["key", "artikel__nummer", "artikel__bezeichnung"]
     autocomplete_fields = ["artikel"]  # Suchfeld statt Liste mit allen Artikeln
     change_list_template = "admin/esd/esdkey/change_list.html"

@@ -16,6 +16,11 @@ class KeyStatus(models.TextChoices):
     GESPERRT = "gesperrt", "gesperrt"
 
 
+def gueltig_q(prefix="") -> models.Q:
+    """Keys ohne Ablaufdatum oder mit „gültig bis“ heute oder später (Auftrag des Nutzers 21.12.2026)."""
+    return models.Q(**{f"{prefix}gueltig_bis__isnull": True}) | models.Q(**{f"{prefix}gueltig_bis__gte": timezone.localdate()})
+
+
 class ESDKey(models.Model):
     mandant = models.ForeignKey(Mandant, on_delete=models.PROTECT, related_name="esd_keys")
     artikel = models.ForeignKey(Artikel, on_delete=models.PROTECT, related_name="esd_keys")
@@ -24,6 +29,9 @@ class ESDKey(models.Model):
     vergeben = models.PositiveIntegerField("bereits vergeben", default=0, editable=False)
     status = models.CharField(max_length=8, choices=KeyStatus.choices, default=KeyStatus.AKTIV, db_index=True)
     importiert_am = models.DateTimeField(default=timezone.now)
+    gueltig_bis = models.DateField(
+        "gültig bis", null=True, blank=True, db_index=True,
+        help_text="Leer = unbeschränkt. Nach diesem Tag wird der Key nicht mehr vergeben, auch wenn er noch frei ist.")
 
     class Meta:
         verbose_name = "ESD-Key"
@@ -32,8 +40,13 @@ class ESDKey(models.Model):
         constraints = [models.UniqueConstraint(fields=["mandant", "artikel", "key"], name="esdkey_eindeutig")]
 
     @property
+    def abgelaufen(self) -> bool:
+        """Gültigkeit überschritten (der Tag „gültig bis“ zählt noch mit)."""
+        return self.gueltig_bis is not None and self.gueltig_bis < timezone.localdate()
+
+    @property
     def frei(self) -> int:
-        return 0 if self.status == KeyStatus.GESPERRT else max(self.max_vergaben - self.vergeben, 0)
+        return 0 if self.status == KeyStatus.GESPERRT or self.abgelaufen else max(self.max_vergaben - self.vergeben, 0)
 
     @property
     def erschoepft(self) -> bool:

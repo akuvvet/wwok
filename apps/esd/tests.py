@@ -38,7 +38,7 @@ class ESDTest(TestCase):
         neu, doppelt = services.importieren(self.m, self.win, "KEY-A\nKEY-B\n\nVOL-1;3\nKEY-A")
         self.assertEqual((neu, doppelt), (3, 1))
         services.importieren(self.m2, self.win, "KEY-A")  # gleicher Key bei anderem Mandanten ist ein anderer Bestand
-        self.assertEqual(services.bestand(self.m, self.win), {"keys": 3, "frei": 5, "gesperrt": 0, "vergeben": 0})
+        self.assertEqual(services.bestand(self.m, self.win), {"keys": 3, "frei": 5, "gesperrt": 0, "vergeben": 0, "abgelaufen": 0})
         self.assertEqual(services.bestand(self.m2, self.win)["frei"], 1)
 
     def test_automatische_zuordnung_beim_abschluss_und_pdf(self):
@@ -133,7 +133,7 @@ class ESDTest(TestCase):
         services.rueckgabe(v1, "freigeben")
         services.rueckgabe(v2, "sperren")
         self.assertEqual((v1.status, v2.status), (VergabeStatus.FREIGEGEBEN, VergabeStatus.GESPERRT))
-        self.assertEqual(services.bestand(self.m, self.win), {"keys": 2, "frei": 1, "gesperrt": 1, "vergeben": 1})
+        self.assertEqual(services.bestand(self.m, self.win), {"keys": 2, "frei": 1, "gesperrt": 1, "vergeben": 1, "abgelaufen": 0})
         with self.assertRaises(ValueError):
             services.rueckgabe(v1, "freigeben")  # nur einmal
         b2 = self.beleg(self.k2)

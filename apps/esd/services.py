@@ -5,7 +5,21 @@ from django.db.models import F, Sum
 
 from apps.verkauf.models import Belegart
 
-from .models import ESDKey, ESDVergabe, KeyStatus, VergabeStatus
+from .models import ESDKey, ESDVergabe, KeyStatus, VergabeStatus, gueltig_q
+
+
+def datum_lesen(text):
+    """„gültig bis“ aus Eingabe oder CSV: TT.MM.JJJJ oder JJJJ-MM-TT; leer = unbeschränkt (None)."""
+    from datetime import datetime
+    text = (text or "").strip()
+    if not text:
+        return None
+    for muster in ("%d.%m.%Y", "%Y-%m-%d", "%d.%m.%y"):
+        try:
+            return datetime.strptime(text, muster).date()
+        except ValueError:
+            pass
+    raise ValueError(f"Datum „{text}“ nicht lesbar – bitte TT.MM.JJJJ angeben.")
 
 
 def zeilen(text: str) -> list:
@@ -22,14 +36,20 @@ def zeilen(text: str) -> list:
 
 
 @transaction.atomic
-def importieren(mandant, artikel, text, max_vergaben=1):
-    """Legt Keys an; bereits vorhandene Keys werden gezählt, nicht doppelt angelegt. Rückgabe: (neu, doppelt)."""
+def importieren(mandant, artikel, text, max_vergaben=1, gueltig_bis=None):
+    """Legt Keys an; bereits vorhandene Keys werden gezählt, nicht doppelt angelegt. Rückgabe: (neu, doppelt).
+    gueltig_bis gilt für alle Keys der Eingabe; bei bereits vorhandenen Keys wird es übernommen (so lässt sich die
+    Gültigkeit vorhandener Keys nachtragen). Ohne Datum bleibt die Gültigkeit vorhandener Keys unverändert."""
     if max_vergaben < 1:
         raise ValueError("Die maximale Vergabeanzahl muss mindestens 1 sein.")
     neu = doppelt = 0
     for key, anzahl in zeilen(text):
-        _, angelegt = ESDKey.objects.get_or_create(
-            mandant=mandant, artikel=artikel, key=key, defaults={"max_vergaben": anzahl or max_vergaben})
+        k, angelegt = ESDKey.objects.get_or_create(
+            mandant=mandant, artikel=artikel, key=key,
+            defaults={"max_vergaben": anzahl or max_vergaben, "gueltig_bis": gueltig_bis})
+        if not angelegt and gueltig_bis and k.gueltig_bis != gueltig_bis:
+            k.gueltig_bis = gueltig_bis
+            k.save(update_fields=["gueltig_bis"])
         neu += angelegt
         doppelt += not angelegt
     return neu, doppelt
@@ -46,7 +66,8 @@ class CsvFehler(ValueError):
 
 
 def csv_importieren(inhalt: bytes):
-    """CSV mit vier Spalten: Mandant (Kurzname); Artikelnummer; Key; Anzahl Vergaben. Alles oder nichts:
+    """CSV mit vier Spalten: Mandant (Kurzname); Artikelnummer; Key; Anzahl Vergaben; optional fünfte Spalte „gültig bis“
+    (TT.MM.JJJJ, leer = unbeschränkt; bei vorhandenen Keys wird ein angegebenes Datum übernommen). Alles oder nichts:
     bei Fehlern (CsvFehler mit Zeilenmeldungen) wird nichts angelegt. Rückgabe: (neu, doppelt, artikel_anzahl)."""
     import csv
 
@@ -92,24 +113,32 @@ def csv_importieren(inhalt: bytes):
         if kategorien is not None and artikel.kategorie_id not in kategorien:
             fehler.append(f"Zeile {nr}: Artikel „{teile[1]}“ gehört nicht zur Kategorie Software.")
             continue
+        try:
+            gueltig_bis = datum_lesen(teile[4]) if len(teile) > 4 else None
+        except ValueError as fehler_datum:
+            fehler.append(f"Zeile {nr}: {fehler_datum}")
+            continue
         schluessel = (mandant.pk, artikel.pk, teile[2])
         if schluessel in gesehen:
             fehler.append(f"Zeile {nr}: Key {teile[2]} steht in der Datei mehrfach.")
             continue
         gesehen.add(schluessel)
-        eintraege.append((mandant, artikel, teile[2], int(teile[3])))
+        eintraege.append((mandant, artikel, teile[2], int(teile[3]), gueltig_bis))
     if fehler:
         raise CsvFehler(fehler)
     if not eintraege:
         raise ValueError("Die Datei enthält keine Keys.")
     neu = doppelt = 0
     with transaction.atomic():
-        for mandant, artikel, key, anzahl in eintraege:
+        for mandant, artikel, key, anzahl, gueltig_bis in eintraege:
             if not artikel.esd_key:
                 artikel.esd_key = True
                 artikel.save()
-            _, angelegt = ESDKey.objects.get_or_create(mandant=mandant, artikel=artikel, key=key,
-                                                       defaults={"max_vergaben": anzahl})
+            k, angelegt = ESDKey.objects.get_or_create(mandant=mandant, artikel=artikel, key=key,
+                                                       defaults={"max_vergaben": anzahl, "gueltig_bis": gueltig_bis})
+            if not angelegt and gueltig_bis and k.gueltig_bis != gueltig_bis:
+                k.gueltig_bis = gueltig_bis
+                k.save(update_fields=["gueltig_bis"])
             neu += angelegt
             doppelt += not angelegt
     return neu, doppelt, len({e[1].pk for e in eintraege})
@@ -117,10 +146,11 @@ def csv_importieren(inhalt: bytes):
 
 def bestand(mandant, artikel) -> dict:
     keys = ESDKey.objects.filter(mandant=mandant, artikel=artikel)
-    aktiv = keys.filter(status=KeyStatus.AKTIV)
+    aktiv = keys.filter(gueltig_q(), status=KeyStatus.AKTIV)  # abgelaufene Keys zählen nicht als vergebbar
     frei = aktiv.aggregate(s=Sum(F("max_vergaben") - F("vergeben")))["s"] or 0
     return {"keys": keys.count(), "frei": max(frei, 0), "gesperrt": keys.filter(status=KeyStatus.GESPERRT).count(),
-            "vergeben": keys.aggregate(s=Sum("vergeben"))["s"] or 0}
+            "vergeben": keys.aggregate(s=Sum("vergeben"))["s"] or 0,
+            "abgelaufen": keys.exclude(gueltig_q()).filter(status=KeyStatus.AKTIV).count()}
 
 
 def hat_key_vom_kunden(key, kunde) -> bool:
@@ -138,8 +168,8 @@ def zuordnen(position, anzahl, erlaube_doppelt=False, bemerkung="", benutzer=Non
         raise ValueError("Für die erneute Vergabe an denselben Kunden bitte eine Begründung angeben.")
     vergaben = []
     ausgeschlossen = 0
-    kandidaten = list(ESDKey.objects.select_for_update().filter(
-        mandant=beleg.mandant, artikel=artikel, status=KeyStatus.AKTIV, vergeben__lt=F("max_vergaben")).order_by("-vergeben", "id"))
+    kandidaten = list(ESDKey.objects.select_for_update().filter(  # abgelaufene Keys nie vergeben, auch wenn noch frei
+        gueltig_q(), mandant=beleg.mandant, artikel=artikel, status=KeyStatus.AKTIV, vergeben__lt=F("max_vergaben")).order_by("-vergeben", "id"))
     for _ in range(anzahl):
         key = None
         for k in kandidaten:
