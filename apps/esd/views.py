@@ -11,7 +11,7 @@ from apps.verkauf.models import Beleg, Belegart, Position
 from apps.verkauf.views import mit_mandant
 
 from . import services
-from .models import ESDKey, ESDVergabe, KeyStatus, VergabeStatus
+from .models import ESDKey, ESDVergabe, KeyStatus, VergabeStatus, gueltig_q
 
 
 def software_kategorien():
@@ -29,15 +29,16 @@ def software_kategorien():
 def uebersicht(request):
     # Bestand je Artikel in einer Abfrage (gleiche Zahlen wie services.bestand)
     mand = Q(esd_keys__mandant=request.mandant)
-    aktiv = mand & Q(esd_keys__status=KeyStatus.AKTIV)
+    aktiv = mand & Q(esd_keys__status=KeyStatus.AKTIV) & gueltig_q("esd_keys__")  # abgelaufene Keys sind nicht vergebbar
     artikel_liste = Artikel.objects.filter(esd_key=True).annotate(
         n_keys=Count("esd_keys", filter=mand),
         n_gesperrt=Count("esd_keys", filter=mand & Q(esd_keys__status=KeyStatus.GESPERRT)),
+        n_abgelaufen=Count("esd_keys", filter=mand & Q(esd_keys__status=KeyStatus.AKTIV) & ~gueltig_q("esd_keys__")),
         n_vergeben=Sum("esd_keys__vergeben", filter=mand),
         n_max=Sum("esd_keys__max_vergaben", filter=aktiv),
         n_aktiv_vergeben=Sum("esd_keys__vergeben", filter=aktiv)).order_by("nummer")
     zeilen = [{"artikel": a, "keys": a.n_keys, "frei": max((a.n_max or 0) - (a.n_aktiv_vergeben or 0), 0),
-               "gesperrt": a.n_gesperrt, "vergeben": a.n_vergeben or 0} for a in artikel_liste]
+               "gesperrt": a.n_gesperrt, "abgelaufen": a.n_abgelaufen, "vergeben": a.n_vergeben or 0} for a in artikel_liste]
     q = request.GET.get("q", "").strip()
     ids = software_kategorien()
     kandidaten = []
@@ -90,7 +91,8 @@ def artikel(request, artikel_id):
     if request.method == "POST":
         try:
             maximal = int(request.POST.get("max_vergaben") or 1)
-            neu, doppelt = services.importieren(request.mandant, a, request.POST.get("keys", ""), maximal)
+            gueltig_bis = services.datum_lesen(request.POST.get("gueltig_bis"))
+            neu, doppelt = services.importieren(request.mandant, a, request.POST.get("keys", ""), maximal, gueltig_bis)
             messages.success(request, f"{neu} Key(s) importiert, {doppelt} bereits vorhanden.")
         except ValueError as fehler:
             messages.error(request, str(fehler))
@@ -98,7 +100,9 @@ def artikel(request, artikel_id):
     status = request.GET.get("status", "")
     keys = ESDKey.objects.filter(mandant=request.mandant, artikel=a).prefetch_related("vergaben__kunde")
     if status == "frei":
-        keys = keys.filter(status=KeyStatus.AKTIV, vergeben__lt=F("max_vergaben"))
+        keys = keys.filter(gueltig_q(), status=KeyStatus.AKTIV, vergeben__lt=F("max_vergaben"))
+    elif status == "abgelaufen":
+        keys = keys.exclude(gueltig_q())
     elif status in KeyStatus.values:
         keys = keys.filter(status=status)
     seite = Paginator(keys, 50).get_page(request.GET.get("seite"))
