@@ -80,8 +80,9 @@ def _ist_gpu_speicher(t: str, start: int, ende: int) -> bool:
 def ram(t: str) -> str:
     """Arbeitsspeicher in GB: zuerst ausdrücklich („16GB RAM“, „RAM 16 GB“, „16GB DDR5“), sonst die erste kleine GB-Angabe,
     die nicht zu SSD, Festplatte oder Grafikkarte gehört."""
-    for muster in (r"(\d{1,3})\s*GB\s*(?:RAM|DDR\d|LPDDR\d\w*|Arbeitsspeicher|Hauptspeicher)\b",
-                   r"(?:RAM|Arbeitsspeicher|Hauptspeicher)\s*:?\s*(\d{1,3})\s*GB\b", r"(\d)\s*[x×]\s*(\d{1,2})\s*GB\b"):
+    # Kit zuerst: „2x 16 GB RAM“ sind 32 GB, nicht 16
+    for muster in (r"(?<!\d)(\d)\s*[x×]\s*(\d{1,2})\s*GB\b(?!\s*(?:GDDR|SSD|NVMe))", r"(\d{1,3})\s*GB\s*(?:RAM|DDR\d|LPDDR\d\w*|Arbeitsspeicher|Hauptspeicher)\b",
+                   r"(?:RAM|Arbeitsspeicher|Hauptspeicher)\s*:?\s*(\d{1,3})\s*GB\b"):
         m = re.search(muster, t, re.I)
         if m:
             wert = int(m.group(1)) * int(m.group(2)) if m.re.groups == 2 else int(m.group(1))
@@ -112,30 +113,46 @@ def ssd(t: str) -> str:
     return ssd_mit_position(t)[0]
 
 
+# Größen, die es bei SSDs gibt; alles andere (Anschluss, Modellnummer, Lesefehler) wird nicht übernommen
+SSD_GB = {16, 32, 64, 120, 128, 180, 192, 200, 240, 250, 256, 275, 300, 320, 400, 480, 500, 512, 525, 600, 640, 750, 800, 960, 1000, 1024,
+          1920, 2000, 2048, 3840, 4000, 4096, 7680, 8000, 8192}
+SSD_TB = {0.5, 1, 1.5, 1.6, 1.92, 2, 3, 3.2, 3.84, 4, 6.4, 7.68, 8}
+_ANGABE = r"(?<![\d.])(\d[.,]\d{1,2}|\d{1,4})\s*(GB|TB)"
+_BUS = r"\s*(?:PCIe\s*|NVMe\s*|M\.2\s*)*(?:SSD|NVMe)\b"
+
+
+def _ssd_groesse(wert: float, einheit: str):
+    return _groesse(wert, einheit) if wert in (SSD_TB if einheit == "TB" else SSD_GB) else None
+
+
 def ssd_mit_position(t: str) -> tuple:
-    """SSD-Größe: ausdrücklich („512GB SSD“, „SSD 1TB“, „512 SSD“), sonst eine große Angabe ab 120 GB bzw. in TB, die keine Festplatte ist."""
-    m = re.search(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(GB|TB)\s*(?:PCIe\s*|NVMe\s*|M\.2\s*)*(?:SSD|NVMe)\b", t, re.I)
-    if m:
-        wert, einheit = _zahl(m.group(1)), m.group(2).upper()
-        if wert > 0 and (einheit == "TB" or wert >= 16):
-            return _groesse(wert, einheit)
-    m = re.search(r"\bSSD\s*:?\s*(\d+(?:[.,]\d+)?)\s*(GB|TB)\b", t, re.I)
-    if m:
-        return _groesse(_zahl(m.group(1)), m.group(2).upper())
-    # Ohne Einheit („512 SSD“, „1 SSD“): nur übliche Größen. Anschluss-Angaben sind keine Größe: „PCIe Gen4 x4 NVMe“ war sonst
-    # „4 TB“ und „M.2 NVMe“ „2 TB“ (Meldung des Nutzers 21.12.2026)
-    for m in re.finditer(r"(?<![\w.,×-])(\d+)\s*(?:PCIe\s*|NVMe\s*|M\.2\s*)*(?:SSD|NVMe)\b", t, re.I):
+    """SSD-Größe: ausdrücklich („512GB SSD“, „SSD 1TB“, „512 SSD“), sonst eine große Angabe ab 120 GB bzw. in TB, die keine Festplatte ist.
+    Nur übliche SSD-Größen; was nicht sicher ablesbar ist, fehlt."""
+    t = re.sub(r"(?<=[A-Za-z]\d),(?=\d)", ", ", t)  # „DDR4,1TB“ ist DDR4 und 1 TB, nicht 4,1 TB
+    for muster in (_ANGABE + _BUS, r"\bSSD\s*:?\s*" + _ANGABE + r"\b"):
+        for m in re.finditer(muster, t, re.I):
+            if m.group(2).upper() == "GB" and _zahl(m.group(1)) < 120 and re.match(r"\s*:?\s*\d+(?:[.,]\d+)?\s*(?:GB|TB)\b", t[m.end():], re.I):
+                continue  # „16GB SSD 512GB“: die 16 GB sind der Arbeitsspeicher
+            g = _ssd_groesse(_zahl(m.group(1)), m.group(2).upper())
+            if g:
+                return g
+    # Ohne Einheit („512 SSD“, „1 SSD“). Anschluss-Angaben sind keine Größe: „PCIe Gen4 x4 NVMe“ war sonst „4 TB“ und
+    # „M.2 NVMe“ „2 TB“ (Meldung des Nutzers 21.12.2026)
+    for m in re.finditer(r"(?<![\w.,×-])(\d+)" + _BUS, t, re.I):
         wert = int(m.group(1))
         if re.search(r"(?:Gen|PCI-?E(?:xpress)?|[x×])\s*\.?\s*$", t[max(0, m.start() - 12):m.start()], re.I):
             continue
-        if wert in (1, 2, 4, 8) or 120 <= wert <= 8192:
-            return _groesse(wert, "TB" if wert <= 8 else "GB")
-    for m in re.finditer(r"(?<![\d.,x×])(\d+(?:[.,]\d+)?)\s*(GB|TB)\b", t, re.I):
+        g = _ssd_groesse(wert, "TB") if wert <= 8 else _ssd_groesse(wert, "GB") if wert >= 120 else None
+        if g:
+            return g
+    for m in re.finditer(r"(?<![x×])" + _ANGABE + r"\b", t, re.I):
         wert, einheit = _zahl(m.group(1)), m.group(2).upper()
         if re.match(r"\s*(?:HDD|Festplatte|SATA\s*HDD|eMMC)", t[m.end():m.end() + 14], re.I):
             continue
-        if einheit == "TB" and wert <= 8 or einheit == "GB" and 120 <= wert <= 8192:
-            return _groesse(wert, einheit)
+        if einheit == "TB" or wert >= 120:
+            g = _ssd_groesse(wert, einheit)
+            if g:
+                return g
     return "", 0
 
 
