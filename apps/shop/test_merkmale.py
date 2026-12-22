@@ -62,6 +62,18 @@ class ErkennungTest(SimpleTestCase):
                            ("SSD M.2 2TB WD Green SN3000 NVMe PCIe 4.0 x 4", "2 TB"), ("Gehäuse für M.2 NVMe SSD", "")):
             self.assertEqual(merkmale.ssd(text), soll, text)
 
+    def test_ram_kit_zaehlt_zusammen(self):
+        for text, soll in (("Asus NUC 15 PRO+ 2x 16 GB RAM 1 TB SSD", "32 GB"), ("PC i5 16GB (2x8GB) DDR5 512GB SSD", "16 GB"),
+                           ("PC i5 1x16GB DDR4", "16 GB"), ("PC i5 8GB RAM 512GB SSD", "8 GB")):
+            self.assertEqual(merkmale.ram(text), soll, text)
+
+    def test_ssd_nur_uebliche_groessen(self):
+        """Absicherung (Nachfrage des Nutzers 22.12.2026): Was keine übliche SSD-Größe ist, wird nicht übernommen."""
+        for text, soll in (("PC Gaming i5 12400F, 32GB DDR4,1TB M.2 SSD,VGA 12GB", "1 TB"), ("i5, 16GB DDR4-3200,1TB SSD", "1 TB"),
+                           ("Server 1,92TB SSD", "1,92 TB"), ("PC i5 16GB SSD 5TB", ""), ("PC i5 16GB SSD 512GB", "512 GB"), ("SSD SN5000 NVMe", ""), ("SSD 2280 NVMe", ""),
+                           ("SSD 2280GB", "")):
+            self.assertEqual(merkmale.ssd(text), soll, text)
+
 
 class Basis(TestCase):
     def setUp(self):
