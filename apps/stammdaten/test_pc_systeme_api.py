@@ -226,6 +226,24 @@ class PcSystemeAnlegenTest(TestCase):
         r3 = self.client.post(url, daten(sys_preisart="marge", sys_preiswert="100"))
         self.assertEqual(r3.status_code, 422)
         self.assertContains(r3, "Marge unter 100", status_code=422)
+        self.assertEqual(self.client.post(url, daten(sys_preisart="marge", sys_preiswert="NaN")).status_code, 422)
+        # eigener Aufschlag nur für VK2 (Wunsch des Nutzers 23.12.2026): VK1 und VK3 folgen weiter der Regel
+        nach_regel = v.artikel.vk1
+        r4 = self.client.post(url, daten(sys_preisart="marge", sys_preiswert="25,00", sys_aufschlag_vk1="", sys_aufschlag_vk2="5,5", sys_aufschlag_vk3=""))
+        self.assertEqual(r4.status_code, 200, r4.content.decode()[:2000])
+        v.refresh_from_db()
+        v.artikel.refresh_from_db()
+        self.assertEqual((v.aufschlag_vk1, v.aufschlag_vk2, v.aufschlag_vk3), (None, D("5.50"), None))
+        self.assertEqual((v.artikel.vk1, v.artikel.vk3), (nach_regel, nach_regel))
+        self.assertLess(v.artikel.vk2, nach_regel)
+        self.assertContains(self.client.get(url), 'value="5,50"')
+        for falsch in ("-1", "abc", "NaN", "10000"):
+            r5 = self.client.post(url, daten(sys_preisart="marge", sys_preiswert="25,00", sys_aufschlag_vk2=falsch))
+            self.assertContains(r5, "Aufschlag VK2", status_code=422)
+        self.client.post(url, daten(sys_preisart="marge", sys_preiswert="25,00", sys_aufschlag_vk2=""))  # geleert: Regel gilt wieder
+        v.refresh_from_db()
+        v.artikel.refresh_from_db()
+        self.assertEqual((v.aufschlag_vk2, v.artikel.vk2), (None, nach_regel))
 
     def test_preis_marge_auf_teile_windows_mit_eigenem_vk(self):
         """Entscheidung des Nutzers 17.12.2026: 20 % Marge nur auf die Preislistenteile, Windows mit seinem VK1 (24 €);

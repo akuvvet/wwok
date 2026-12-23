@@ -864,7 +864,7 @@ class SystemvorlageAdmin(admin.ModelAdmin):
     actions = ["pruefen", "neu_zusammenstellen"]
     fieldsets = [
         ("Vorlage", {"fields": ["name", ("aktiv", "im_shop"), "artikel", "kategorie", "namensmuster"]}),
-        ("Preis", {"fields": [("preisart", "preiswert"), "montage", "ek_budget", "ein_lieferant", "lieferant"]}),
+        ("Preis", {"fields": [("preisart", "preiswert"), ("aufschlag_vk1", "aufschlag_vk2", "aufschlag_vk3"), "montage", "ek_budget", "ein_lieferant", "lieferant"]}),
         ("Stand", {"fields": ["stand", "letzter_lauf", "knopf", "varianten_anzeige"]}),
     ]
 
