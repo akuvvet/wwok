@@ -127,6 +127,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # Importe mit Vorschau schicken die Datei beim „Übernehmen“ als Base64-Formularfeld zurück (SEO-Import Katalogartikel bis 8 MB)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
+# Alle Katalogregeln eines Shops stehen in einem Formular (17 Felder je Regel); mit Djangos Grenze von 1000 Feldern
+# scheiterte das Sichern ab etwa 57 Regeln mit „Bad Request (400)“
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 20000
 
 LANGUAGE_CODE = "de-de"
 TIME_ZONE = "Europe/Berlin"
