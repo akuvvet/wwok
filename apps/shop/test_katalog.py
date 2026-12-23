@@ -107,6 +107,19 @@ class AuswahlTest(Basis):
         self.regel.hersteller = "gskill\nInnovation\nCORSAIR"
         self.assertEqual(sorted(katalog.treffer(self.regel).values_list("herstellernummer", flat=True)), ["A", "B", "C", "D"])
 
+    def test_herstellernamen_einmal_je_lieferant(self):
+        # Fehler 23.12.2026: Die Standardsortierung kam ins DISTINCT, jede Regel lud die ganze Preisliste (Seite brach nach 30 s ab)
+        for i in range(5):
+            self.p(str(i), f"H{i}", bezeichnung=f"Maus {i}")
+        self.assertEqual(katalog.hersteller_namen(self.lf.pk), ["Lenovo"])
+        self.regel.hersteller = "lenovo"
+        self.regel.save()
+        KatalogRegel.objects.create(shop=self.shop, name="Zweite", lieferant=self.lf, hersteller="lenovo", aufschlag=D("20"), kategorie=self.kat)
+        with mock.patch.object(katalog, "hersteller_namen", wraps=katalog.hersteller_namen) as namen, self.assertNumQueries(5):
+            zeilen = katalog.regel_stand(self.shop)  # online, Regeln, Hersteller (nur einmal), 2 × zählen
+        self.assertEqual(namen.call_count, 2)
+        self.assertEqual([z["treffer"] for z in zeilen], [5, 5])
+
     def test_befehl_cpu_ram_regeln_ohne_doppelte(self):
         from io import StringIO
 

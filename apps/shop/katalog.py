@@ -46,7 +46,18 @@ def hersteller_schluessel(name: str) -> str:
     return re.sub(r"[\s.\-_]", "", (name or "").casefold())
 
 
-def treffer(regel):
+def hersteller_namen(lieferant_id, cache=None) -> list:
+    """Verschiedene Herstellernamen eines Lieferanten; mit 'cache' je Lieferant nur eine Abfrage für alle Regeln.
+    order_by() ist nötig: Sonst nimmt Django die Standardsortierung (Bezeichnung) ins DISTINCT und liefert jede Preislistenzeile."""
+    if cache is not None and lieferant_id in cache:
+        return cache[lieferant_id]
+    namen = list(Preislistenartikel.objects.filter(lieferant_id=lieferant_id).order_by().values_list("hersteller", flat=True).distinct())
+    if cache is not None:
+        cache[lieferant_id] = namen
+    return namen
+
+
+def treffer(regel, namen_cache=None):
     """Preislistenartikel, auf die die Regel zutrifft (ohne Abgleich mit anderen Regeln und eigenen Artikeln)."""
     qs = Preislistenartikel.objects.filter(lieferant=regel.lieferant, bestand__gte=regel.mindestbestand, ek__gt=0) \
         .exclude(herstellernummer="")
@@ -58,7 +69,7 @@ def treffer(regel):
     if regel.hersteller_liste:
         gesucht = [hersteller_schluessel(h) for h in regel.hersteller_liste]
         gesucht = [g for g in gesucht if g]
-        namen = Preislistenartikel.objects.filter(lieferant=regel.lieferant).values_list("hersteller", flat=True).distinct()
+        namen = hersteller_namen(regel.lieferant_id, namen_cache)
         qs = qs.filter(hersteller__in=[n for n in namen if any(hersteller_schluessel(n).startswith(g) for g in gesucht)])
     if regel.einschluss_liste:
         bedingung = Q()
@@ -89,9 +100,9 @@ def gewuenscht(shop) -> dict:
         if hnr.strip():
             eigene.add(hnr.strip().casefold())
     nummern = {n.strip().casefold() for n in Artikel.objects.values_list("nummer", flat=True)}  # Produktnummer darf keiner Artikelnummer gleichen
-    ergebnis = {}
+    ergebnis, namen_cache = {}, {}
     for regel in wirksame_regeln(shop):
-        for e in treffer(regel).only("pk", "herstellernummer", "bezeichnung", "ek", "bestand", "lieferant_id", "artikel_id").iterator(chunk_size=2000):
+        for e in treffer(regel, namen_cache).only("pk", "herstellernummer", "bezeichnung", "ek", "bestand", "lieferant_id", "artikel_id").iterator(chunk_size=2000):
             nummer = e.herstellernummer.strip()
             key = nummer.casefold()
             if not nummer or len(nummer) > MAX_NUMMER or "|" in nummer or key in eigene or key in nummern:  # „|“ trennt in der Shop-Suche
@@ -107,11 +118,11 @@ def regel_stand(shop) -> list:
     online = {}
     for regel_id in KatalogArtikel.objects.filter(shop=shop, im_shop_aktiv=True).values_list("regel_id", flat=True):
         online[regel_id] = online.get(regel_id, 0) + 1
-    zeilen = []
+    zeilen, namen_cache = [], {}
     for regel in shop.katalogregeln.select_related("kategorie", "lieferant"):
         wirksam = regel.aktiv and not regel.lieferant.gesperrt and regel.kategorie.wirksam_online
         grund = "" if wirksam else "aus" if not regel.aktiv else "Lieferant gesperrt" if regel.lieferant.gesperrt else "Kategorie offline"
-        zeilen.append({"regel": regel, "treffer": treffer(regel).count(), "online": online.get(regel.pk, 0), "grund": grund})
+        zeilen.append({"regel": regel, "treffer": treffer(regel, namen_cache).count(), "online": online.get(regel.pk, 0), "grund": grund})
     return zeilen
 
 
