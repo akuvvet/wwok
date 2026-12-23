@@ -1402,6 +1402,13 @@ class Systemvorlage(Zeitstempel):
     preisart = models.CharField("Preisbildung", max_length=10, choices=Preisart.choices, default=Preisart.AUFSCHLAG)
     preiswert = models.DecimalField("Wert", max_digits=10, decimal_places=2, default=Decimal("15"),
                                     help_text="Prozent bzw. Euro netto, je nach Preisbildung; gilt auf die Summe der Komponenten-EK.")
+    # eigener Aufschlag je Preisstufe statt der Preisbildung (Wunsch des Nutzers 23.12.2026); leer = Preisbildung
+    aufschlag_vk1 = models.DecimalField("eigener Aufschlag VK1 %", max_digits=6, decimal_places=2, null=True, blank=True,
+                                       validators=[MinValueValidator(0)], help_text="Leer = Preisbildung oben.")
+    aufschlag_vk2 = models.DecimalField("eigener Aufschlag VK2 %", max_digits=6, decimal_places=2, null=True, blank=True,
+                                       validators=[MinValueValidator(0)])
+    aufschlag_vk3 = models.DecimalField("eigener Aufschlag VK3 %", max_digits=6, decimal_places=2, null=True, blank=True,
+                                       validators=[MinValueValidator(0)])
     montage = models.ForeignKey(Artikel, on_delete=models.PROTECT, null=True, blank=True, related_name="montage_in_systemen",
                                 verbose_name="Montage (Leistung)", limit_choices_to={"typ": Artikeltyp.L},
                                 help_text="Wird als Komponente angehängt; ihr VK1 kommt auf den Preis, ihre Kosten zählen für die Marge.")

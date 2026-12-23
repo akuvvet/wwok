@@ -52,6 +52,26 @@ class SystemBasis(TestCase):
         return {k.platz.art: k.preislistenartikel for k in self.v.artikel.komponenten.filter(platz__isnull=False)}
 
 
+class EigenerAufschlagTest(SystemBasis):
+    """Eigener Aufschlag je Preisstufe; ohne Eintrag gilt die Preisregel (Wunsch des Nutzers 23.12.2026)."""
+
+    def test_je_stufe_sonst_regel(self):
+        self.grundausstattung()  # Teile-EK 40 + 150 + 2 × 45 = 280, Regel 10 %, Montage 50
+        self.v.aufschlag_vk2, self.v.aufschlag_vk3 = D("5"), D("0")
+        self.v.save()
+        e = self.zusammen()
+        a = self.v.artikel
+        self.assertEqual((a.vk1, a.vk2, a.vk3), (D("358"), D("344"), D("330")))
+        self.assertIn("358.00 / 344.00 / 330.00", e["meldung"])
+        self.v.aufschlag_vk1 = D("20")
+        self.v.save()
+        self.zusammen()
+        a.refresh_from_db()
+        self.assertEqual((a.vk1, a.vk2), (D("386"), D("344")))
+        from .preise import gruppen_kalkulation
+        self.assertEqual(gruppen_kalkulation(a)["vk"], D("386"))  # Summe der Teile bleibt der Systempreis
+
+
 class ZusammenstellenTest(SystemBasis):
     def test_erstes_zusammenstellen_legt_g_artikel_aus_p_komponenten_an(self):
         self.grundausstattung()

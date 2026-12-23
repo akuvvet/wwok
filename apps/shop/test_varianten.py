@@ -52,6 +52,13 @@ class VariantenBerechnenTest(GehaeuseauswahlBasis):
         # EK 280 → 300 (Gehäuse 60 statt 40): 330 + 50 = 380 statt 358 → Aufpreis 22 €
         self.assertEqual((teuer["aufpreis"], teuer["bestand"], teuer["gehaeuse"]), (D("22.00"), D("5"), self.teuer))
 
+    def test_aufpreis_je_preisstufe_mit_eigenem_aufschlag(self):
+        self.v.aufschlag_vk2 = D("50")  # EK 20 € mehr: Regel 10 % = 22 €, VK2 mit eigenem Aufschlag 50 % = 30 €
+        self.v.save()
+        self.zusammen()
+        teuer = systeme.varianten(self.g)[1]
+        self.assertEqual((teuer["aufpreis"], teuer["aufpreise"]), (D("22.00"), {1: D("22.00"), 2: D("30.00"), 3: D("22.00")}))
+
     def test_bestand_mit_gewaehltem_gehaeuse(self):
         self.teuer.preislisteneintraege.update(bestand=6)
         self.ram_p = self.g.komponenten.get(platz=self.ram).preislistenartikel

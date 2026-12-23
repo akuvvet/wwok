@@ -148,24 +148,33 @@ aus dem EK nach (data-ek an den VK-Feldern), „fix“ wählt je Stufe VK oder A
     function geld(z) { return z.toFixed(2).replace('.', ','); }
     function rechnen() {
       var art = block.querySelector('[name=sys_preisart]').value, w = lesen(block.querySelector('[name=sys_preiswert]'));
-      var aus = block.querySelector('[data-systempreis-ergebnis]');
-      if (w === null || w < 0 || (art === 'marge' && w >= 100)) { aus.textContent = 'Wert prüfen'; return; }
-      var ek = n(d.ekTeile), vk = 0;
-      if (ek > 0) vk = art === 'marge' ? ek / (1 - w / 100) : art === 'pauschal' ? ek + w : ek * (100 + w) / 100;
-      vk = vk + n(d.vkEigen) + n(d.montage);
-      vk = d.rund99 === '1' ? Math.ceil(Math.round((vk - 0.99) * 100) / 100) + 0.99 : Math.round(vk * 100) / 100;
-      var gesamt = n(d.ekGesamt), aufschlag = gesamt ? (vk / gesamt - 1) * 100 : null;
+      var aus = block.querySelector('[data-systempreis-ergebnis]'), ek = n(d.ekTeile), gesamt = n(d.ekGesamt);
+      var regelOk = w !== null && w >= 0 && !(art === 'marge' && w >= 100);
+      aus.textContent = '';
       [1, 2, 3].forEach(function (stufe) {
+        var feld = block.querySelector('[name=sys_aufschlag_vk' + stufe + ']'), eigen = feld ? lesen(feld) : null;
+        var belegt = !!(feld && feld.value.trim());  // eigener Aufschlag der Stufe, sonst die Preisregel (wie regel_vk am Server)
+        var zeile = document.createElement('div'); aus.appendChild(zeile);
+        if (belegt ? (eigen === null || eigen < 0) : !regelOk) { zeile.textContent = 'VK' + stufe + ': Wert prüfen'; return; }
+        var vk = 0;
+        if (ek > 0) vk = belegt ? ek * (100 + eigen) / 100 : art === 'marge' ? ek / (1 - w / 100) : art === 'pauschal' ? ek + w : ek * (100 + w) / 100;
+        vk = vk + n(d.vkEigen) + n(d.montage);
+        vk = d.rund99 === '1' ? Math.ceil(Math.round((vk - 0.99) * 100) / 100) + 0.99 : Math.round(vk * 100) / 100;
+        var aufschlag = gesamt ? (vk / gesamt - 1) * 100 : null;
         var f = wurzel.querySelector('[name=vk' + stufe + ']'); if (f) { f.value = f.type === 'number' ? vk.toFixed(2) : geld(vk); f.readOnly = true; }
         var a = wurzel.querySelector('[name=aufschlag_vk' + stufe + ']');
-        if (a) { a.value = aufschlag === null ? '' : (a.type === 'number' ? aufschlag.toFixed(2) : geld(aufschlag)); a.disabled = true; }
+        if (a) {  // Gesamtaufschlag steht im Ergebnis; das gesperrte Feld wäre mit „Eigener Aufschlag“ zu verwechseln
+          a.disabled = true;
+          var huelle = a.closest('.mfeld'); if (huelle) huelle.hidden = true;
+        }
         wurzel.querySelectorAll('[name=fix_vk' + stufe + ']').forEach(function (r) { r.checked = r.value === 'vk'; });
+        zeile.textContent = 'VK' + stufe + ' ' + geld(vk) + ' € · ' + (belegt ? 'eigener Aufschlag' : 'Preisregel')
+          + (aufschlag === null ? '' : ' · gesamt ' + geld(aufschlag) + ' %');
       });
       wurzel.querySelectorAll('[name=vk1_fuer_alle],[name=aufschlag_vk1_fuer_alle]').forEach(function (r) { r.checked = false; r.disabled = true; });
-      aus.textContent = 'VK1–VK3 ' + geld(vk) + ' € netto' + (aufschlag === null ? '' : ' · Aufschlag gesamt ' + geld(aufschlag) + ' %');
     }
     block.querySelector('[name=sys_preisart]').addEventListener('change', rechnen);
-    block.querySelector('[name=sys_preiswert]').addEventListener('input', rechnen);
+    block.querySelectorAll('input').forEach(function (f) { f.addEventListener('input', rechnen); });
     rechnen();
   };
 </script>

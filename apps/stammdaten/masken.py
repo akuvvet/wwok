@@ -499,11 +499,12 @@ def artikel_bearbeiten(request, pk=None):
                     if we_bezug:  # gleiche Transaktion: ist der Wareneingang inzwischen gebucht, wird auch nichts angelegt
                         from apps.einkauf.services import we_artikel_uebernehmen
                         we_artikel_uebernehmen(we_bezug, objekt)
-                    if regel is not None and (system_vorlage.preisart, system_vorlage.preiswert) != regel:
-                        # neue Preisregel: in die Vorlage, das System gleich neu rechnen (VK1–VK3 kommen aus der Vorlage)
+                    if regel is not None and any(getattr(system_vorlage, feld) != wert for feld, wert in regel.items()):
+                        # neue Preisregel oder eigener Aufschlag: in die Vorlage, das System gleich neu rechnen (VK1–VK3 kommen aus der Vorlage)
                         from .systeme import zusammenstellen
-                        system_vorlage.preisart, system_vorlage.preiswert = regel
-                        system_vorlage.save(update_fields=["preisart", "preiswert"])
+                        for feld, wert in regel.items():
+                            setattr(system_vorlage, feld, wert)
+                        system_vorlage.save(update_fields=list(regel))
                         zusammenstellen(system_vorlage)
                     bilder_speichern(objekt, bilderplan)  # zuletzt: Dateien erst, wenn alles andere gelungen ist
             except (IntegrityError, ArtikelnummerVergeben) as grund:

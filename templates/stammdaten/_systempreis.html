@@ -1,15 +1,21 @@
 {% comment %}PC-System: Preisregel der Vorlage im Reiter Preise (Wunsch des Nutzers 18.12.2026). VK1–VK3 kommen aus der Regel und
 rechnen sich beim Tippen live (wie systeme.preis am Server): Regel auf den EK der Preislistenteile, eigene Artikel (Windows …) mit
-ihrem VK, dazu die Montage, ggf. ,99-Rundung. Beim Speichern geht die Regel in die Vorlage, das System wird neu gerechnet.{% endcomment %}
+ihrem VK, dazu die Montage, ggf. ,99-Rundung. Ein eigener Aufschlag je Stufe ersetzt die Regel für diese Stufe (Wunsch des Nutzers 23.12.2026). Beim Speichern geht die Regel in die Vorlage, das System wird neu gerechnet.{% endcomment %}
 <div class="systempreis" data-systempreis data-ek-teile="{{ s.ek_teile }}" data-vk-eigen="{{ s.vk_eigen }}" data-montage="{{ s.montage }}"
      data-ek-gesamt="{{ s.ek_gesamt }}" data-rund99="{{ s.rund99 }}" style="margin-bottom:12px">
   <p class="fein" style="margin-top:0">PC-System aus der Vorlage <strong>{{ s.vorlage.name }}</strong>: VK1–VK3 ergeben sich aus der Preisregel
-    (eigene Artikel wie Windows mit ihrem VK, dazu die Montage). Die Regel hier ändern; beim Speichern gilt sie für die Vorlage.</p>
+    (eigene Artikel wie Windows mit ihrem VK, dazu die Montage). Ein eigener Aufschlag ersetzt die Regel nur für diese Preisstufe;
+    leer gilt die Regel. Beim Speichern gehen die Werte in die Vorlage.</p>
   <div class="mraster">
     <div class="mfeld"><label for="sys_preisart">Preisregel</label>
       <select name="sys_preisart" id="sys_preisart">{% for wert, text in s.arten %}<option value="{{ wert }}"{% if wert == s.vorlage.preisart %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
     <div class="mfeld"><label for="sys_preiswert">Wert</label>
       <input type="text" inputmode="decimal" name="sys_preiswert" id="sys_preiswert" value="{{ s.vorlage.preiswert|floatformat:2 }}"></div>
-    <div class="mfeld"><label>Ergebnis</label><div data-systempreis-ergebnis style="padding-top:6px"></div></div>
   </div>
+  <div class="mraster preisraster">
+    {% for stufe, wert in s.aufschlaege %}<div class="mfeld"><label for="sys_aufschlag_vk{{ stufe }}">Eigener Aufschlag VK{{ stufe }} %</label>
+      <input type="text" inputmode="decimal" name="sys_aufschlag_vk{{ stufe }}" id="sys_aufschlag_vk{{ stufe }}" placeholder="leer = Preisregel" value="{% if wert is not None %}{{ wert|floatformat:2 }}{% endif %}"></div>
+    {% endfor %}
+  </div>
+  <div class="mfeld"><label>Ergebnis (netto)</label><div data-systempreis-ergebnis></div></div>
 </div>

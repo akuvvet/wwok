@@ -33,7 +33,7 @@ def _preis(shop, artikel, v, stufe=None):
     netto, _ = verkaufspreis(shop, artikel, stufe)
     if netto is None:
         return None, None
-    netto = netto + v["aufpreis"]
+    netto = netto + v["aufpreise"][int(stufe or shop.preisstufe)]  # Aufpreis derselben Preisstufe
     return netto, (netto * (1 + artikel.steuersatz.prozent / 100)).quantize(CENT, rounding=ROUND_HALF_UP)
 
 

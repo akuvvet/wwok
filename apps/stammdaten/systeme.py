@@ -185,8 +185,12 @@ def bezeichnung(vorlage, wahl: dict) -> str:
     return (text or vorlage.name)[:255]
 
 
-def regel_vk(vorlage, ek: Decimal, ek_summe: Decimal = None) -> Decimal:
-    """VK nach der Regel der Vorlage für einen EK (ungerundet). Pauschale: anteilig nach EK an ek_summe (Anzeige je Teil)."""
+def regel_vk(vorlage, ek: Decimal, ek_summe: Decimal = None, stufe: int = 1) -> Decimal:
+    """VK einer Preisstufe für einen EK (ungerundet): eigener Aufschlag der Stufe, sonst die Regel der Vorlage
+    (Wunsch des Nutzers 23.12.2026). Pauschale: anteilig nach EK an ek_summe (Anzeige je Teil)."""
+    eigener = getattr(vorlage, f"aufschlag_vk{stufe}")
+    if eigener is not None:
+        return ek * (100 + eigener) / 100
     w = vorlage.preiswert or Decimal("0")
     if vorlage.preisart == Systemvorlage.Preisart.MARGE:
         return ek / (1 - w / 100)
@@ -195,12 +199,12 @@ def regel_vk(vorlage, ek: Decimal, ek_summe: Decimal = None) -> Decimal:
     return ek * (100 + w) / 100
 
 
-def preis(vorlage, ek_ware: Decimal, vk_eigen: Decimal = Decimal("0")):
-    """Netto-VK des Systems oder None ohne EK. Regel (Marge/Aufschlag/Pauschale) nur auf die Preislistenteile (ek_ware);
+def preis(vorlage, ek_ware: Decimal, vk_eigen: Decimal = Decimal("0"), stufe: int = 1):
+    """Netto-VK des Systems (Preisstufe 1–3) oder None ohne EK. Regel (Marge/Aufschlag/Pauschale) nur auf die Preislistenteile (ek_ware);
     eigene Artikel (z. B. Windows) zählen mit ihrem eigenen VK1 (vk_eigen, Entscheidung des Nutzers 17.12.2026), dazu die Montage."""
     if ek_ware is None or (ek_ware <= 0 and not vk_eigen):
         return None
-    vk = (regel_vk(vorlage, ek_ware) if ek_ware > 0 else Decimal("0")) + vk_eigen
+    vk = (regel_vk(vorlage, ek_ware, stufe=stufe) if ek_ware > 0 else Decimal("0")) + vk_eigen
     if vorlage.montage_id and vorlage.montage.vk1 is not None:
         vk += vorlage.montage.vk1
     from .preise import runden
@@ -340,13 +344,14 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
         ek_ware = ek_teile + ek_eigen
         if vorlage.ek_budget is not None and ek_ware > vorlage.ek_budget:
             fehlt.append(f"EK {ek_ware:.2f} € über Budget {vorlage.ek_budget:.2f} €")
-        vk = preis(vorlage, ek_teile, vk_eigen) if not fehlt else None
+        vks = [preis(vorlage, ek_teile, vk_eigen, stufe) if not fehlt else None for stufe in (1, 2, 3)]
+        vk = vks[0]
         vollstaendig = not fehlt
         name = bezeichnung(vorlage, {pl.art: (pl.artikel if pl.artikel_id else wahl.get(pl.pk)) for pl in alle_plaetze})
         geaendert = []
         for feld, wert in (("bezeichnung", name), ("online", vollstaendig and vorlage.im_shop),
                            *((("kategorie_id", vorlage.kategorie_id),) if vorlage.kategorie_id else ()),
-                           *((("vk1", vk), ("vk2", vk), ("vk3", vk)) if vk is not None else ())):
+                           *((("vk1", vks[0]), ("vk2", vks[1]), ("vk3", vks[2])) if vk is not None else ())):
             if getattr(artikel, feld) != wert:
                 setattr(artikel, feld, wert)
                 geaendert.append(feld.removesuffix("_id"))
@@ -357,7 +362,8 @@ def zusammenstellen(vorlage, neu_waehlen: bool = False) -> dict:
         else:
             fehlt_hinweis = ""
         meldung = ("vollständig" if vollstaendig else "offline: " + "; ".join(fehlt)) + f" · EK {ek_ware:.2f} €" + \
-                  (f" · VK {vk:.2f} € netto" if vk is not None else "") + fehlt_hinweis
+                  ("" if vk is None else f" · VK {vk:.2f} € netto" if len(set(vks)) == 1
+                   else " · VK1–VK3 " + " / ".join(f"{x:.2f}" for x in vks) + " € netto") + fehlt_hinweis
         vorlage.vollstaendig, vorlage.meldung, vorlage.letzter_lauf = vollstaendig, meldung[:500], timezone.now()
         vorlage.save(update_fields=["vollstaendig", "meldung", "letzter_lauf"])
         return {"vollstaendig": vollstaendig, "meldung": meldung, "wechsel": wechsel, "ek": ek_ware, "vk": vk}
@@ -444,7 +450,8 @@ def varianten(gruppe, mandant=None) -> list:
     ek_teile = sum((k.preislistenartikel.ek * k.menge for k in komps if k.preislistenartikel_id), Decimal("0"))
     vk_eigen = sum(((stufenpreis(k.komponente, 1) or Decimal("0")) * k.menge for k in komps if k.komponente_id and k.platz_id),
                    Decimal("0"))
-    basis = preis(vorlage, ek_teile, vk_eigen)
+    basen = {stufe: preis(vorlage, ek_teile, vk_eigen, stufe) for stufe in (1, 2, 3)}
+    basis = basen[1]
     if basis is None:
         return []
     if std.preislistenartikel_id:
@@ -463,7 +470,8 @@ def varianten(gruppe, mandant=None) -> list:
             mengen.append((Decimal(menge_gehaeuse or 0) / std.menge).to_integral_value(rounding="ROUND_FLOOR"))
         return max(min(mengen), Decimal("0")) if mengen else Decimal("0")
 
-    standard = {"schluessel": "S", "gehaeuse": None, "listung": std_p, "aufpreis": Decimal("0"), "bestand": bestand_mit(std_bestand),
+    standard = {"schluessel": "S", "gehaeuse": None, "listung": std_p, "aufpreis": Decimal("0"),
+                "aufpreise": {1: Decimal("0"), 2: Decimal("0"), 3: Decimal("0")}, "bestand": bestand_mit(std_bestand),
                 "name": std_name[:255], "bild_artikel": std_artikel}  # Bild der Standardvariante: das Standardgehäuse
     wahl = []
     for g in platz.wahlliste.artikel.order_by("nummer")[:MAX_WAHL]:
@@ -488,7 +496,8 @@ def varianten(gruppe, mandant=None) -> list:
         neu = preis(vorlage, ek_neu, vk_neu)
         aufpreis = (neu - basis) if neu is not None else Decimal("0")
         if aufpreis > 0:  # günstigere oder gleich teure Gehäuse: kein Abschlag (Entscheidung 17.12.2026)
-            wahl.append({"schluessel": str(g.pk), "gehaeuse": g, "listung": p, "aufpreis": aufpreis, "bestand": bestand_mit(menge),
+            aufpreise = {stufe: max(preis(vorlage, ek_neu, vk_neu, stufe) - basen[stufe], Decimal("0")) for stufe in (1, 2, 3)}
+            wahl.append({"schluessel": str(g.pk), "gehaeuse": g, "listung": p, "aufpreis": aufpreis, "aufpreise": aufpreise, "bestand": bestand_mit(menge),
                          "name": g.bezeichnung[:255]})
     wahl.sort(key=lambda v: (v["aufpreis"], v["name"]))
     return [standard, *wahl] if wahl else []
@@ -521,11 +530,13 @@ def preisdaten(vorlage, gruppe) -> dict:
     montage = vorlage.montage.vk1 if vorlage.montage_id and vorlage.montage.vk1 is not None else Decimal("0")
     vorgabe = PreisVorgabe.objects.first()
     return {"vorlage": vorlage, "arten": Systemvorlage.Preisart.choices, "ek_teile": f"{ek_teile:f}", "vk_eigen": f"{vk_eigen:f}",
-            "montage": f"{montage:f}", "ek_gesamt": f"{ek_teile + ek_eigen:f}", "rund99": "1" if vorgabe and vorgabe.rundung_99 else ""}
+            "montage": f"{montage:f}", "ek_gesamt": f"{ek_teile + ek_eigen:f}", "rund99": "1" if vorgabe and vorgabe.rundung_99 else "",
+            "aufschlaege": [(stufe, getattr(vorlage, f"aufschlag_vk{stufe}")) for stufe in (1, 2, 3)]}
 
 
 def regel_lesen(daten, vorlage):
-    """Preisart und Wert aus der Maske; Rückgabe (Preisart, Wert) oder None ohne Eingabe; ValueError mit Text bei Fehlern."""
+    """Preisregel und eigene Aufschläge aus der Maske; Rückgabe {Feld der Vorlage: Wert} oder None ohne Eingabe;
+    ValueError mit Text bei Fehlern. Leerer Aufschlag = None, dann gilt für diese Stufe die Preisregel."""
     art, text = (daten.get("sys_preisart") or "").strip(), (daten.get("sys_preiswert") or "").strip()
     if not art and not text:
         return None
@@ -535,6 +546,19 @@ def regel_lesen(daten, vorlage):
         wert = Decimal(text.replace(".", "").replace(",", ".") if "," in text else text)
     except (ArithmeticError, ValueError):
         raise ValueError("Preisregel: Wert ist keine Zahl.") from None
-    if wert < 0 or (art == Systemvorlage.Preisart.MARGE and wert >= 100) or wert >= Decimal("100000"):
+    if not wert.is_finite() or wert < 0 or (art == Systemvorlage.Preisart.MARGE and wert >= 100) or wert >= Decimal("100000"):
         raise ValueError("Preisregel: Wert nicht möglich (Marge unter 100 %, nicht negativ).")
-    return art, wert.quantize(Decimal("0.01"))
+    werte = {"preisart": art, "preiswert": wert.quantize(Decimal("0.01"))}
+    for stufe in (1, 2, 3):
+        name = f"sys_aufschlag_vk{stufe}"
+        if name not in daten:
+            continue
+        text = (daten.get(name) or "").strip().removesuffix("%").strip()
+        try:
+            aufschlag = Decimal(text.replace(".", "").replace(",", ".") if "," in text else text) if text else None
+        except (ArithmeticError, ValueError):
+            raise ValueError(f"Aufschlag VK{stufe}: Wert ist keine Zahl.") from None
+        if aufschlag is not None and (not aufschlag.is_finite() or not 0 <= aufschlag < 10000):
+            raise ValueError(f"Aufschlag VK{stufe}: Wert nicht möglich (0 bis 9999,99 %).")
+        werte[f"aufschlag_vk{stufe}"] = aufschlag.quantize(Decimal("0.01")) if aufschlag is not None else None
+    return werte
