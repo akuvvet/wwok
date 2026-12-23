@@ -455,3 +455,29 @@ class KatalogSeiteTest(Basis):
         self.assertContains(r, "Alle zuklappen")
         self.assertContains(r, ".inline-related.kr-zu > fieldset { display:none; }")
         self.assertContains(r, 'id="katalogregeln-group"')  # Gruppe, an der das Skript hängt
+
+    def test_sichern_mit_vielen_regeln_und_komma_im_stichwort(self):
+        # Meldung des Nutzers 23.12.2026: Sichern mit 15,6" schlug fehl; Ursache war die Grenze von 1000 Formularfeldern
+        KatalogRegel.objects.bulk_create([
+            KatalogRegel(shop=self.shop, name=f"R{i:02}", lieferant=self.regel.lieferant, aufschlag=D("10"), kategorie=self.kat) for i in range(69)])
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x" * 14))
+        url = reverse("admin:shop_shop_change", args=[self.shop.pk])
+        r = self.client.get(url)
+        formset = r.context["inline_admin_formsets"][0].formset
+        daten = {"_save": "1"}
+        for form in [r.context["adminform"].form, formset.management_form, *formset.forms]:
+            for feld in form:
+                wert = feld.value()
+                if wert is True:
+                    daten[feld.html_name] = "on"
+                elif wert is not False:
+                    daten[feld.html_name] = "" if wert is None else getattr(wert, "pk", wert)
+        self.assertGreater(len(daten), 1000)
+        stelle = next(f.prefix for f in formset.forms if f.instance.pk == self.regel.pk)
+        daten[f"{stelle}-ausschluss"] = '15,6"\r\n15,4"'
+        self.assertEqual(self.client.post(url, daten).status_code, 302)
+        self.regel.refresh_from_db()
+        self.assertEqual(self.regel.ausschluss_liste, ['15,6"', '15,4"'])
+        self.p("1", "NB1", bezeichnung='Notebook 15,6" FHD')
+        self.p("2", "NB2", bezeichnung='Notebook 14" FHD')
+        self.assertEqual([e.herstellernummer for e in katalog.treffer(self.regel)], ["NB2"])
