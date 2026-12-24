@@ -4,6 +4,7 @@
 Automatisch geht nur raus, was eindeutig ist: alle Keys vollständig zugeordnet, Empfängeradresse vorhanden, noch nicht
 gesendet und bei Vorkasse (oder ohne Zahlungsbedingung) bereits bezahlt. Sonst bleibt es beim Handknopf, mit Meldung."""
 import logging
+from decimal import Decimal
 
 from django.contrib import messages
 from django.db import transaction
@@ -15,6 +16,7 @@ from . import services
 
 BEZUG = "ESD-Keys"  # Kennzeichen im Mailprotokoll
 VORAUS_WOERTER = ("vorkasse", "vorauskasse", "nachnahme")  # auch ohne Haken „Vorkasse“ an der Zahlungsbedingung
+CENT = Decimal("0.01")
 logger = logging.getLogger(__name__)
 
 
@@ -54,18 +56,45 @@ def zahlung_ausstehend(beleg) -> bool:
 
 
 def keys_im_pdf_zurueckhalten(beleg) -> bool:
-    """Entscheidung des Inhabers 24.12.2026: Bei Vorkasse stehen die Keys erst nach dem Zahlungseingang im Rechnungs-PDF.
-    Gilt nur bei ausdrücklicher Vorkasse (Haken oder Bezeichnung der Zahlungsbedingung) und nur für Rechnungen;
+    """Entscheidung des Inhabers 24.12.2026: Bei Vorkasse stehen die Keys erst nach dem Zahlungseingang im PDF – in der
+    Rechnung und im Lieferschein. Gilt nur bei ausdrücklicher Vorkasse (Haken oder Bezeichnung der Zahlungsbedingung);
     ohne Zahlungsbedingung bleibt es wie bisher."""
     zb = beleg.zahlungsbedingung
-    if beleg.art != Belegart.RECHNUNG or zb is None:
+    if zb is None or beleg.art not in (Belegart.RECHNUNG, Belegart.LIEFERSCHEIN, Belegart.NACHLIEFERSCHEIN):
         return False
     if not zb.vorkasse and not any(w in zb.bezeichnung.casefold() for w in VORAUS_WOERTER):
         return False
-    from decimal import Decimal
+    if beleg.art == Belegart.RECHNUNG:
+        return not _ausgeglichen(beleg)
+    return not _lieferschein_bezahlt(beleg)
 
+
+def _ausgeglichen(rechnung) -> bool:
     from apps.finanzen.services import offen
-    return offen(beleg) >= Decimal("0.01")
+    return rechnung.abgeschlossen and offen(rechnung) < CENT
+
+
+def _lieferschein_bezahlt(lieferschein) -> bool:
+    """Bezahlt ist ein Lieferschein über seine Rechnung(en) – alle ausgeglichen – oder, solange es keine gibt, über eine
+    bezahlte Proforma bzw. Rechnung der Bestellung."""
+    from apps.finanzen.anzahlung import proforma_offen
+    from apps.verkauf.models import Beleg
+    rechnungen = {r.pk: r for r in lieferschein.rechnungen.all()}
+    rechnungen.update({r.pk: r for r in lieferschein.folgebelege.filter(art=Belegart.RECHNUNG)})
+    if rechnungen:
+        return all(_ausgeglichen(r) for r in rechnungen.values())
+    auftrag = lieferschein.vorgaenger
+    if auftrag is None or auftrag.art != Belegart.AUFTRAG:
+        return False
+    for folge in Beleg.objects.filter(vorgaenger=auftrag, art__in=(Belegart.PROFORMA, Belegart.RECHNUNG), abgeschlossen=True):
+        if folge.art == Belegart.RECHNUNG:
+            if _ausgeglichen(folge):
+                return True
+        elif folge.proforma_storno is None:
+            rechnung = folge.proforma_rechnung
+            if _ausgeglichen(rechnung) if rechnung else proforma_offen(folge) < CENT:
+                return True
+    return False
 
 
 def schon_gesendet(beleg) -> bool:

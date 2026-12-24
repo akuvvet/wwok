@@ -273,13 +273,18 @@ def verrechnung_aufheben(verrechnung, grund, benutzer=None) -> Gutschriftverrech
         betrag=-verrechnung.betrag, benutzer=benutzer, storno_zu=verrechnung, storno_grund=grund[:300])
 
 
+KEINE_MAHNUNG_LASTSCHRIFT = ("Der Kunde ist Lastschriftkunde (Kunde → Steuer & Bank): keine Mahnung – die Rechnung wird "
+                             "über Finanzen → Zahlungen Kunden → Lastschrift-Einzug eingezogen.")
+
+
 def mahnvorschlag(mandant, heute=None):
-    """Rechnungen, für die jetzt die nächste Mahnstufe fällig ist."""
+    """Rechnungen, für die jetzt die nächste Mahnstufe fällig ist. Lastschriftkunden werden nie gemahnt (Vorgabe des
+    Nutzers 24.12.2026): ihre Rechnungen stehen im Lastschrift-Einzug."""
     heute = heute or timezone.localdate()
     alle = stufen(mandant)
     vorschlag = []
     eingezogen = Lastschrift.objects.filter(beleg=models.OuterRef("pk"), aufgehoben=False)
-    for z in offene_rechnungen_zeilen(_rechnungen_mit_summen(mandant).exclude(models.Exists(eingezogen))):  # per Lastschrift eingezogen: keine Mahnung
+    for z in offene_rechnungen_zeilen(_rechnungen_mit_summen(mandant).exclude(kunde__lastschrift=True).exclude(models.Exists(eingezogen))):  # per Lastschrift eingezogen: keine Mahnung
         if z["offen"] <= 0:
             continue
         b = z["beleg"]
@@ -300,6 +305,8 @@ def mahnung_erstellen(beleg, stufe_nr, benutzer=None, heute=None) -> Mahnung:
     heute = heute or timezone.localdate()
     if beleg.art != Belegart.RECHNUNG or not beleg.abgeschlossen:
         raise ValueError("Gemahnt werden nur abgeschlossene Rechnungen.")
+    if beleg.kunde.lastschrift:
+        raise ValueError(KEINE_MAHNUNG_LASTSCHRIFT)
     bisher = beleg.mahnungen.aggregate(m=models.Max("stufe"))["m"] or 0
     if stufe_nr != bisher + 1:
         raise ValueError(f"Als Nächstes ist Mahnstufe {bisher + 1} dran, nicht {stufe_nr}.")

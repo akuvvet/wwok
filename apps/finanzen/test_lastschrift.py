@@ -69,6 +69,42 @@ class LastschriftTest(TestCase):
         Kunde.objects.filter(pk=kein.pk).update(lastschrift=True)
         self.assertEqual(self.export([re_kein]).status_code, 200)
 
+    def test_lastschriftkunde_wird_nicht_gemahnt(self):
+        """Vorgabe des Nutzers 24.12.2026: weder Mahnvorschlag noch Zahlungserinnerung, Erstellen und Senden gesperrt."""
+        from apps.verkauf.mail import MailFehler
+
+        from . import erinnerung, mahnversand, services
+        selbst = Kunde.objects.create(nummer="4", name1="Zahlt selbst", email="selbst@example.test")
+        andere = self.rechnung(selbst)
+        alt = date.today() - timedelta(days=60)
+        Beleg.objects.filter(pk__in=[self.re.pk, andere.pk]).update(belegdatum=alt)
+        self.assertEqual([z["beleg"].pk for z in services.mahnvorschlag(self.m)], [andere.pk])
+        self.assertEqual([z["beleg"].pk for z in erinnerung.kandidaten(self.m)], [andere.pk])
+        with self.assertRaisesMessage(ValueError, "Lastschriftkunde"):
+            services.mahnung_erstellen(self.re, 1)
+        mahnung = services.mahnung_erstellen(andere, 1)  # vor dem Mandat erstellt: geht danach nicht mehr raus
+        Kunde.objects.filter(pk=selbst.pk).update(lastschrift=True)
+        mahnung.refresh_from_db()
+        with self.assertRaisesMessage(MailFehler, "Lastschriftkunde"):
+            mahnversand.mahnung_senden(mahnung)
+        self.assertIsNone(mahnung.gesendet_am)
+
+    def test_rechnung_ohne_lastschrift_einziehbar_mit_hinweis(self):
+        """Vorgabe des Nutzers 24.12.2026: Mandat nach der Rechnung erteilt – Einzug möglich, die Zeile trägt den Hinweis."""
+        from apps.stammdaten.models import Zahlungsbedingung
+        mit = self.rechnung(self.k)
+        ziel = self.rechnung(self.k)
+        Beleg.objects.filter(pk=mit.pk).update(
+            zahlungsbedingung=Zahlungsbedingung.objects.create(bezeichnung="Bankeinzug", lastschrift=True))
+        Beleg.objects.filter(pk=ziel.pk).update(
+            zahlungsbedingung=Zahlungsbedingung.objects.create(bezeichnung="14 Tage netto", tage_netto=14))
+        r = self.client.get(reverse("finanzen:lastschrift"))
+        zeilen = {z["beleg"].pk: z["ohne_lastschrift"] for z in r.context["zeilen"]}
+        self.assertEqual((zeilen[mit.pk], zeilen[ziel.pk], zeilen[self.re.pk]), ("", "14 Tage netto", "ohne Zahlungsbedingung"))
+        self.assertContains(r, "nicht mit Lastschrift ausgestellt (14 Tage netto)")
+        self.assertEqual(self.export([ziel]).status_code, 200)
+        self.assertTrue(Lastschrift.objects.filter(beleg=ziel).exists())
+
     def test_haken_in_der_kundenmaske(self):
         r = self.client.get(reverse("stammdaten:kunde_bearbeiten", args=[self.k.pk]))
         self.assertContains(r, 'name="lastschrift"')

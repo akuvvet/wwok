@@ -287,6 +287,8 @@ class KostenvoranschlagTest(Basis):
         self.assertEqual((self.r.kv_freigabe, self.r.kv_freigabe_am), (Freigabe.FREIGEGEBEN, date.today()))
         self.assertContains(seite, 'value="freigegeben per Telefon"')
         self.assertContains(seite, 'value="149,90"')
+        self.assertEqual(self.r.kv_brutto, Decimal("178.38"))  # netto erfasst, Endbetrag brutto wird gezeigt
+        self.assertContains(seite, "Endbetrag brutto 178,38")
         self.assertNotContains(self.liste(), "wartet auf Freigabe")
 
     def test_deutsche_schreibweise_und_mehrdeutiges(self):

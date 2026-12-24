@@ -27,6 +27,9 @@ def mahnung_senden(mahnung, an=None, betreff=None, text=None, benutzer=None):
         betreff, text = mail_fuer(mahnung)
     an = empfaenger(mahnung) if an is None else an
     beleg = mahnung.beleg
+    if beleg.kunde.lastschrift:  # auch früher erstellte Mahnungen gehen nicht mehr raus (Vorgabe des Nutzers 24.12.2026)
+        from .services import KEINE_MAHNUNG_LASTSCHRIFT
+        raise MailFehler(KEINE_MAHNUNG_LASTSCHRIFT)
     try:
         protokoll = senden(beleg, an, betreff, text, mahnung_pdf(mahnung), f"Mahnung-{beleg.nummer}-{mahnung.stufe}.pdf", benutzer)
     except MailFehler as fehler:

@@ -4,7 +4,7 @@ Rechnung oder Garantie, Übergang in die Lieferanten-RMA.
 """
 import secrets
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.db import models, transaction
@@ -14,6 +14,8 @@ from django.utils import timezone
 
 from apps.kern.models import Mandant, Zeitstempel
 from apps.stammdaten.models import Artikel, Kunde
+
+KV_STEUER = Decimal("19")  # Regelsteuersatz für den Endbetrag des Kostenvoranschlags (wie Arbeitszeit ohne Artikel)
 
 from .speicher import foto_speicher
 
@@ -97,6 +99,13 @@ class Reparatur(Zeitstempel):
     @property
     def offen(self) -> bool:
         return self.status not in BEENDET
+
+    @property
+    def kv_brutto(self):
+        """Endbetrag des Kostenvoranschlags inkl. MwSt. (Wunsch des Nutzers 24.12.2026); erfasst wird netto."""
+        if self.kv_betrag is None:
+            return None
+        return (self.kv_betrag * (100 + KV_STEUER) / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     @property
     def wartet_auf_freigabe(self) -> bool:

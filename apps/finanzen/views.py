@@ -757,6 +757,8 @@ def lastschrift(request):
         if not z["beleg"].kunde.lastschrift:  # nur Kunden mit Haken „Lastschrift“ (Wunsch des Nutzers 10.12.2026)
             continue
         z["fehlt"] = lastschriftmodul.mandat_fehlt(z["beleg"].kunde)
+        zb = z["beleg"].zahlungsbedingung  # Mandat erst nach der Rechnung erteilt: Einzug möglich, aber mit Hinweis
+        z["ohne_lastschrift"] = (zb.bezeichnung if zb else "ohne Zahlungsbedingung") if not (zb and zb.lastschrift) else ""
         z["lastschrift"] = gezogen.get(z["beleg"].pk)
         z["gezogen"] = z["lastschrift"] is not None
         z["ist_faellig"] = z["faellig"] <= heute  # fällig: rot (Wunsch des Nutzers 10.12.2026)

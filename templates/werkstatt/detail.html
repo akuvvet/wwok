@@ -119,6 +119,7 @@
     <div><label>Notiz</label><input name="kv_notiz" size="30" maxlength="200" value="{{ r.kv_notiz }}" placeholder="z. B. freigegeben per Telefon/Mail"></div>
     <button type="submit" class="leise">Speichern</button>
   </form>
+  {% if r.kv_betrag != None %}<p>Netto {{ r.kv_betrag|floatformat:2 }} € · <strong>Endbetrag brutto {{ r.kv_brutto|floatformat:2 }} €</strong> (inkl. {{ kv_steuer|floatformat:0 }} % MwSt.)</p>{% endif %}
 </div>
 
 <div class="karte">

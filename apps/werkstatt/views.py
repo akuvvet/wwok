@@ -14,7 +14,7 @@ from apps.stammdaten.models import Artikel, Kunde
 from apps.verkauf.views import dezimal, mit_mandant
 
 from . import services
-from .models import Freigabe, Reparatur, ReparaturFoto, ReparaturPosition, Status
+from .models import KV_STEUER, Freigabe, Reparatur, ReparaturFoto, ReparaturPosition, Status
 from .pdf import schein_pdf
 
 
@@ -85,7 +85,7 @@ def detail_seite(request, reparatur, **mehr):
     return render(request, "werkstatt/detail.html", {
         "r": reparatur, "positionen": reparatur.positionen.select_related("artikel"), "stati": Status.choices,
         "netto": reparatur.summe_netto, "rma": reparatur.rmas.first(), "fotos": reparatur.fotos.all(),
-        "freigaben": Freigabe.choices, "statuslink": services.statuslink(reparatur, request.build_absolute_uri), **mehr})
+        "freigaben": Freigabe.choices, "kv_steuer": KV_STEUER, "statuslink": services.statuslink(reparatur, request.build_absolute_uri), **mehr})
 
 
 @mit_mandant

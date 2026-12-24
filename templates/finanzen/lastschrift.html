@@ -8,7 +8,7 @@
     <a class="knopf" href="{% url 'finanzen:lastschrift' %}">Lastschrift-Einzug (SEPA-Datei)</a>
     <a class="knopf leise" href="{% url 'finanzen:offene_posten' %}">Zahlung von Hand: Rechnung in Offene Posten öffnen</a></p>
   {% if glaeubiger_fehlt %}<div class="warnung">Für {{ request.mandant }} fehlen IBAN oder Gläubiger-ID (Verwaltung → Mandanten). Ohne sie kann keine Datei erzeugt werden.</div>{% endif %}
-  <p style="opacity:.85">Wähle die offenen Rechnungen, die per <strong>SEPA-Basis-Lastschrift</strong> eingezogen werden sollen. Es erscheinen nur Kunden mit Haken <strong>„Lastschrift“</strong> (Kunde → Steuer &amp; Bank). Der Kunde braucht ein Mandat
+  <p style="opacity:.85">Wähle die offenen Rechnungen, die per <strong>SEPA-Basis-Lastschrift</strong> eingezogen werden sollen. Es erscheinen nur Kunden mit Haken <strong>„Lastschrift“</strong> (Kunde → Steuer &amp; Bank). Rechnungen, die nicht mit Lastschrift ausgestellt wurden (Mandat erst später erteilt), lassen sich ebenfalls einziehen und tragen einen Hinweis. Lastschriftkunden werden nicht gemahnt. Der Kunde braucht ein Mandat
      (IBAN, Mandatsreferenz und Mandatsdatum unter Kunde → Steuer &amp; Bank). Die Datei lädst du bei der Bank bzw. in StarMoney hoch.
      Der Kunde muss vorab informiert werden (Betrag, Fälligkeit und Mandatsreferenz).
      Die Zahlung wird gebucht, sobald die Gutschrift der Bank im Kontoauszug steht (Bankabgleich → Kontoauszug einlesen);
@@ -20,7 +20,7 @@
       {% for z in zeilen %}<tr>
         <td>{% if not z.fehlt and not z.gezogen %}<input type="checkbox" name="auswahl" value="{{ z.beleg.pk }}">{% endif %}</td>
         <td><a href="{% url 'finanzen:beleg' z.beleg.pk %}">{{ z.beleg.nummer }}</a></td>
-        <td>{{ z.beleg.kunde.name1 }}</td><td>{{ z.beleg.belegdatum|date:"d.m.Y" }}</td>
+        <td>{{ z.beleg.kunde.name1 }}{% if z.ohne_lastschrift %}<br><small style="color:var(--warn)" title="Die Rechnung nennt dem Kunden eine andere Zahlungsart. Sie kann trotzdem eingezogen werden – den Kunden vorab über den Einzug informieren.">Hinweis: nicht mit Lastschrift ausgestellt ({{ z.ohne_lastschrift }})</small>{% endif %}</td><td>{{ z.beleg.belegdatum|date:"d.m.Y" }}</td>
         <td{% if z.ist_faellig %} class="faellig" title="fällig"{% endif %}>{{ z.faellig|date:"d.m.Y" }}</td>
         <td class="zahl{% if z.ist_faellig %} faellig{% endif %}"><strong>{{ z.offen|floatformat:"2g" }}</strong></td>
         <td>{% if z.lastschrift %}{% if darf_zuruecksetzen %}<button type="submit" class="leise sepa-datum" form="sepa-zurueck-{{ z.lastschrift.pk }}" title="Klicken, um das Datum zurückzusetzen – danach lässt sich die Lastschrift erneut erzeugen"
