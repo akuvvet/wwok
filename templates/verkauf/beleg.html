@@ -20,7 +20,8 @@
       {% elif beleg.abgeschlossen %}<span class="marke ok">abgeschlossen</span>
       {% elif beleg.vorlaeufig %}<span class="marke gesperrt" title="Wird verworfen, wenn er nicht mit „Speichern: abschließen &amp; Nummer vergeben“ gespeichert wird">nicht gespeichert</span>
       {% else %}<span class="marke">nicht abgeschlossen</span>{% endif %}
-      {% if beleg.vorgaenger %}<span>aus <a href="{% url 'verkauf:beleg' beleg.vorgaenger.pk %}">{{ beleg.vorgaenger }}</a></span>{% endif %}
+      {% with sammel=beleg.sammel_lieferscheine %}{% if sammel|length > 1 %}<span>aus {{ sammel|length }} Lieferscheinen: {% for l in sammel %}<a href="{% url 'verkauf:beleg' l.pk %}" title="Lieferschein vom {{ l.belegdatum|date:'d.m.Y' }}">{{ l.nummer }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+      {% elif beleg.vorgaenger %}<span>aus <a href="{% url 'verkauf:beleg' beleg.vorgaenger.pk %}">{{ beleg.vorgaenger }}</a></span>{% endif %}{% endwith %}
       {% if beleg.vormals %}<span class="marke" title="Der Beleg wurde umgewandelt; die alten Nummern bleiben vergeben und suchbar">vormals {{ beleg.vormals }}</span>{% endif %}
       {% for l in beleg.lieferscheine_aus_bestellung %}<a class="marke ok" href="{% url 'verkauf:beleg' l.pk %}" title="Lieferschein aus dieser Bestellung">L · {{ l.nummer|default:"(nicht abgeschlossen)" }}</a>{% endfor %}
       {% for r in beleg.rechnungen_aus_bestellung %}<a class="marke ok" href="{% url 'verkauf:beleg' r.pk %}" title="Rechnung aus dieser Bestellung">R · {{ r.nummer|default:"(nicht abgeschlossen)" }}</a>{% endfor %}
