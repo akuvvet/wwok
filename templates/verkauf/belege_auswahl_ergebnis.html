@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titel %}{% if druck %}Gemeinsam drucken{% else %}Versand-Ergebnis{% endif %} – wwok{% endblock %}
+{% block skript %}
+{% if offen %}<script>
+  // Der Lauf arbeitet in Abschnitten (Zeitgrenze des Servers) und macht von selbst weiter
+  setTimeout(function () { document.getElementById('weiter').requestSubmit(); }, 400);
+</script>{% endif %}
+{% endblock %}
+{% block inhalt %}
+<div class="karte">
+  {% if offen %}
+  <form method="post" action="{% url 'verkauf:belege_mailen_weiter' %}" id="weiter" class="zeile">{% csrf_token %}
+    <strong>Noch {{ offen }} offen – bitte warten …</strong> <button type="submit">Fortsetzen</button>
+  </form>
+  {% endif %}
+  {% if druck %}
+  <h1>Gemeinsam drucken</h1>
+  <p style="color:var(--warn)">{{ zeilen|length }} Beleg(e) lassen sich nicht drucken{% if not uebrig %} – es wurde kein PDF erzeugt{% endif %}.</p>
+  {% else %}
+  <h1>Versand-Ergebnis</h1>
+  <p>{{ gesendet }} Mail(s) gesendet{% if nicht_gesendet %} · <span style="color:var(--warn)">{{ nicht_gesendet }} nicht gesendet</span>{% endif %}</p>
+  {% endif %}
+  <div class="zeile">
+    {% if druck and uebrig %}<form method="post" action="{% url 'verkauf:belege_drucken' %}">{% csrf_token %}
+      {% for b in uebrig %}<input type="hidden" name="auswahl" value="{{ b.pk }}">{% endfor %}<input type="hidden" name="trotzdem" value="1">
+      <button type="submit">Die übrigen {{ uebrig|length }} drucken (PDF)</button></form>{% endif %}
+    {% if rest %}<form method="post" action="{% url 'verkauf:belege_mailen' %}" data-frage="{{ rest|length }} weitere Beleg(e) jetzt mailen?">{% csrf_token %}
+      {% for i in rest %}<input type="hidden" name="auswahl" value="{{ i }}">{% endfor %}<button type="submit">Rest senden ({{ rest|length }})</button></form>{% endif %}
+    <a class="knopf leise" href="{% url 'verkauf:belege' %}">Zu „Alle Belege“</a>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Beleg</th><th>Kunde</th><th>Ergebnis</th></tr></thead>
+    <tbody>{% for z in zeilen %}<tr>
+      <td><a href="{% url 'verkauf:beleg' z.beleg_id %}">{{ z.nummer }}</a></td><td>{{ z.kunde }}</td>
+      <td><span style="color:var({% if z.ok %}--ok{% else %}--warn{% endif %})">{% if z.ok %}✓{% else %}✗{% endif %} {{ z.text }}</span></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

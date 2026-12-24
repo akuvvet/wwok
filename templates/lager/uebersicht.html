@@ -41,6 +41,11 @@
       // die Rückfrage bei „nicht aktiv“ stellt base.html über data-frage (eigener Dialog statt Browserfenster)
       if (e.submitter && e.submitter.value === 'kategorie' && !e.target.ziel_kategorie.value) { e.preventDefault(); wwokMeldung('Bitte eine Kategorie wählen.'); }
     });
+    document.addEventListener('keydown', function (e) {  // Enter in Lagerplatz/Prozent: der Knopf daneben, nicht der erste des Formulars
+      if (e.key !== 'Enter' || !e.target.dataset || !e.target.dataset.enter) return;
+      e.preventDefault();
+      document.querySelector('#sammel button[value="' + e.target.dataset.enter + '"]').click();
+    });
     document.addEventListener('DOMContentLoaded', function () {
       var ergebnis = document.querySelector('[data-ergebnis]');
       if (ergebnis) new MutationObserver(zaehlen).observe(ergebnis, {childList: true});  // Live-Filter ersetzt den Inhalt
@@ -118,7 +123,7 @@
     <noscript><button type="submit">Filtern</button></noscript>
     <a class="knopf" data-modal="{% url 'stammdaten:artikel_neu' %}" href="/verwaltung/stammdaten/artikel/add/">+ Neuer Artikel</a>
   </form>
-  <form method="post" action="{% url 'lager:sammelaktion' %}" id="sammel" class="zeile sammelleiste" title="Erst Artikel in der Tabelle ankreuzen, dann Kategorie wählen oder (nicht) aktiv setzen">{% csrf_token %}
+  <form method="post" action="{% url 'lager:sammelaktion' %}" id="sammel" class="zeile sammelleiste" title="Erst Artikel in der Tabelle ankreuzen, dann die Änderung wählen">{% csrf_token %}
     <input type="hidden" name="zurueck" value="{{ request.GET.urlencode }}">
     <strong data-sammel-anzahl>0 markiert</strong>
     <select name="ziel_kategorie" data-suchauswahl="kategorie" aria-label="Kategorie für die markierten Artikel"><option value="">Kategorie wählen …</option>
@@ -126,6 +131,13 @@
     <button type="submit" name="aktion" value="kategorie" data-sammel-knopf disabled>Kategorie zuordnen</button>
     {% if nicht_aktiv %}<button type="submit" name="aktion" value="aktiv" class="leise" data-sammel-knopf disabled>Wieder aktiv setzen</button>
     {% else %}<button type="submit" name="aktion" value="nicht_aktiv" class="leise" data-sammel-knopf disabled data-frage="Die markierten Artikel auf „nicht aktiv“ setzen?">Nicht aktiv setzen</button>{% endif %}
+    <button type="submit" name="aktion" value="online" class="leise" data-sammel-knopf disabled data-frage="Die markierten Artikel online stellen? Das gilt für beide Mandanten.">Online</button>
+    <button type="submit" name="aktion" value="offline" class="leise" data-sammel-knopf disabled data-frage="Die markierten Artikel offline stellen? Das gilt für beide Mandanten; der nächste Abgleich deaktiviert sie im Shop.">Offline</button>
+    <span class="zeile" style="gap:6px"><input name="lagerplatz" size="10" maxlength="40" data-enter="lagerplatz" placeholder="Lagerplatz" aria-label="Lagerplatz für die markierten Artikel ({{ request.mandant.kurzname }})">
+      <button type="submit" name="aktion" value="lagerplatz" class="leise" data-sammel-knopf disabled>Lagerplatz setzen</button></span>
+    <span class="zeile" style="gap:6px"><input name="prozent" size="6" inputmode="text" data-enter="preis" placeholder="± %" aria-label="VK-Änderung in Prozent">
+      <select name="stufe" aria-label="Preisstufe"><option value="">VK1–VK3</option><option value="1">VK1</option><option value="2">VK2</option><option value="3">VK3</option></select>
+      <button type="submit" name="aktion" value="preis" class="leise" data-sammel-knopf disabled title="Zeigt erst alt → neu; geändert wird nach der Rückfrage">VK ändern …</button></span>
   </form>
   <div data-ergebnis data-mandant="{{ request.mandant.pk }}">
   <p class="zeile" style="align-items:center">Lagerwert (EK × Bestand): <strong>{{ lagerwert|floatformat:"2g" }} €</strong> · {{ seite.paginator.count }} Artikel

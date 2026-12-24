@@ -41,7 +41,7 @@ class FinanzenMenueTest(TestCase):
         self.assertContains(seite, "<h1>Offene Posten Lieferanten")
         self.assertContains(seite, "LR-4711")
         self.assertContains(seite, 'name="rechnungsnummer"')  # Rechnung erfassen
-        self.assertContains(seite, "E-Rechnung einlesen")
+        self.assertContains(seite, "Rechnungen einlesen (PDF oder XML")
         self.assertContains(seite, 'title="Offene Posten Lieferanten"><svg')
         self.assertRegex(seite.content.decode(), r'aktiv" aria-current="page" href="[^"]*" title="Offene Posten Lieferanten"')
 

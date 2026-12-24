@@ -1,0 +1,33 @@
+{% comment %}Gespeicherte Filter einer Liste (kern/filterspeicher.py): Schnellwahl, Speichern, Umbenennen, Löschen.
+Gehört in den Bereich [data-ergebnis], damit die Markierung dem Live-Filter folgt. Variablen: filter_liste, filter_eintraege,
+filter_parameter (die gesetzten Filter der Seite).{% endcomment %}
+<div class="zeile filterwahl" style="align-items:center">
+  {% for f in filter_eintraege %}<a class="knopf klein{% if not f.aktiv %} leise{% endif %}" href="?{{ f.parameter }}"{% if f.aktiv %} aria-current="true"{% endif %}>{{ f.name }}</a>{% endfor %}
+  <details class="menue-mehr">
+    <summary class="knopf leise klein">Filter speichern</summary>
+    <div class="karte" style="position:absolute;z-index:50;min-width:18rem">
+      <form method="post" action="{% url 'filter_speichern' filter_liste %}" class="zeile" data-filter-speichern>{% csrf_token %}
+        <input type="hidden" name="parameter" value="{{ filter_parameter }}">
+        <input name="name" maxlength="60" required placeholder="z. B. Meine offenen Angebote" aria-label="Name des Filters">
+        <button type="submit">Speichern</button>
+      </form>
+      <p class="fein">Die aktuell gesetzten Filter; ein vorhandener Name wird überschrieben.</p>
+      {% for f in filter_eintraege %}
+      <form method="post" action="{% url 'filter_aendern' filter_liste f.pk %}" class="zeile">{% csrf_token %}
+        <input name="name" value="{{ f.name }}" maxlength="60" required aria-label="Neuer Name für {{ f.name }}">
+        <button type="submit" name="aktion" value="umbenennen" class="leise">Umbenennen</button>
+        <button type="submit" name="aktion" value="loeschen" class="gefahr" formnovalidate data-frage="Gespeicherten Filter „{{ f.name }}“ löschen?">Löschen</button>
+      </form>
+      {% endfor %}
+    </div>
+  </details>
+</div>
+<script>
+  // Gespeichert wird, was gerade in der Adresse steht (der Live-Filter hält sie aktuell)
+  if (!window.wwokFilterWahl) {
+    window.wwokFilterWahl = true;
+    document.addEventListener('submit', function (e) {
+      if (e.target.matches && e.target.matches('[data-filter-speichern]')) e.target.elements.parameter.value = location.search.slice(1);
+    }, true);
+  }
+</script>

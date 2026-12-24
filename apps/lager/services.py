@@ -1,13 +1,14 @@
+import hashlib
 from collections import defaultdict
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.db.models import Q
 
 from apps.verkauf.models import Belegart, Ruecknahme
 
-from .models import (BestandReichtNicht, Bewegungsart, Lagerbewegung, Reparaturart, Reparaturbewegung, Seriennummer, bestand,
-                     reservierende_positionen)
+from .models import (BestandReichtNicht, Bewegungsart, Lagerbewegung, Reparaturart, Reparaturbewegung, Seriennummer, Zaehlung,
+                     bestand, reservierende_positionen)
 
 LAGERFUEHREND = "A"  # nur Typ A (Lagerartikel) wird gebucht
 
@@ -255,6 +256,184 @@ def inventur(mandant, artikel, gezaehlt: Decimal, benutzer=None, soll=None):
     return Lagerbewegung.objects.create(
         mandant=mandant, artikel=artikel, art=Bewegungsart.INVENTUR, menge=differenz,
         bemerkung=f"Inventur: gezählt {gezaehlt}", benutzer=benutzer)
+
+
+ZAEHLMENGE_MAX = Decimal("100000")  # darüber hat eher der Scanner ins Mengenfeld geschrieben
+
+
+def artikel_zum_code(code: str) -> list:
+    """Lagerartikel (Typ A) zu einem gescannten oder getippten Code: zuerst die Artikelnummer, sonst EAN bzw. eine andere Kennung.
+    Nur ganze Übereinstimmung (kein Teiltreffer); mehrere Treffer = gleiche Kennung an mehreren Artikeln."""
+    from apps.stammdaten.models import KENNUNGEN, Artikel, isbn_normalisieren
+    code = (code or "").strip()
+    if not code:
+        return []
+    lagerartikel = Artikel.objects.filter(typ=LAGERFUEHREND)
+    treffer = list(lagerartikel.filter(nummer__iexact=code))
+    if treffer:
+        return treffer
+    bedingung = Q()
+    for feld in KENNUNGEN:
+        bedingung |= Q(**{f"{feld}__iexact": code})
+    isbn = isbn_normalisieren(code)
+    if isbn and isbn != code:
+        bedingung |= Q(isbn__iexact=isbn)
+    return list(lagerartikel.filter(bedingung).order_by("nummer")[:10])
+
+
+def _artikel_sperren(artikel):
+    from apps.stammdaten.models import Artikel
+    list(Artikel.objects.select_for_update().filter(pk=artikel.pk).values_list("pk", flat=True))
+
+
+def _zaehlmenge(menge) -> Decimal:
+    if menge is None:
+        raise ValueError("Menge fehlt.")
+    if menge > ZAEHLMENGE_MAX:
+        raise ValueError(f"Menge {menge:f} ist zu groß – wurde ein Barcode in das Mengenfeld gescannt?")
+    return menge.quantize(Decimal("0.001"))
+
+
+@transaction.atomic
+def zaehlung_addieren(mandant, artikel, menge: Decimal, benutzer=None) -> Zaehlung:
+    """Gezählte Menge zur offenen Zählung addieren. Die Sperre auf den Artikel reiht gleichzeitige Geräte hintereinander,
+    so überschreibt keines die Menge eines anderen."""
+    if artikel.typ != LAGERFUEHREND:
+        raise ValueError(f"{artikel.nummer} ist kein Lagerartikel und wird nicht gezählt.")
+    menge = _zaehlmenge(menge)
+    if menge <= 0:
+        raise ValueError("Die Menge muss größer als 0 sein.")
+    _artikel_sperren(artikel)
+    z = Zaehlung.objects.select_for_update().filter(mandant=mandant, artikel=artikel).first()
+    if z is None:
+        z = Zaehlung(mandant=mandant, artikel=artikel, menge=Decimal("0"), soll=bestand(mandant, artikel))
+    z.menge = _zaehlmenge(z.menge + menge)
+    z.benutzer = benutzer
+    z.save()
+    return z
+
+
+@transaction.atomic
+def zaehlung_korrigieren(mandant, zaehlung: Zaehlung, menge, angezeigt, benutzer=None):
+    """Gezählte Menge einer Zeile überschreiben; menge None = Zählung verwerfen. angezeigt = die Menge, die das Gerät vor sich
+    hatte: Hat inzwischen jemand weitergezählt, wird nichts geändert."""
+    _artikel_sperren(zaehlung.artikel)
+    z = Zaehlung.objects.select_for_update().filter(pk=zaehlung.pk, mandant=mandant).first()
+    if z is None:
+        raise ValueError("Diese Zählung gibt es nicht mehr (schon gebucht oder verworfen).")
+    if angezeigt != z.menge:
+        raise ValueError(f"Inzwischen wurde weitergezählt (jetzt {z.menge.normalize():f}) – bitte noch einmal prüfen.")
+    if menge is None:
+        z.delete()
+        return None
+    menge = _zaehlmenge(menge)
+    if menge < 0:
+        raise ValueError("Die Menge darf nicht negativ sein.")
+    z.menge, z.benutzer = menge, benutzer
+    z.save()
+    return z
+
+
+@transaction.atomic
+def inventur_abschliessen(mandant, artikel, gezaehlt, benutzer=None, soll=None, handy=None):
+    """inventur() und die offene Handy-Zählung des Artikels schließen. handy = Menge der Handy-Zählung, wie sie in der Prüfliste
+    stand: Ist sie inzwischen anders oder schon gebucht, wird nichts gebucht. Rückgabe: (Buchung oder None, ob eine Handy-Zählung
+    durch eine Eingabe in der Zählliste verworfen wurde)."""
+    _artikel_sperren(artikel)
+    z = Zaehlung.objects.select_for_update().filter(mandant=mandant, artikel=artikel).first()
+    if handy is not None and (z is None or z.menge != handy):
+        raise ValueError("Die Handy-Zählung wurde inzwischen geändert oder schon gebucht – bitte neu prüfen.")
+    buchung = inventur(mandant, artikel, gezaehlt, benutzer, soll=soll)
+    if z is not None:
+        z.delete()
+    return buchung, z is not None and handy is None
+
+
+# ---- Sammeländerung: VK in Prozent ----------------------------------------------------------------
+
+PREIS_PROZENT_MAX = Decimal("1000")
+
+
+def preisaenderung_planen(artikel_liste, prozent: Decimal, stufen=(1, 2, 3)) -> dict:
+    """Feste VK der Artikel um prozent ändern – nur planen. Die Regeln kommen aus der VK-Übernahme (ekkalk.vk_uebernahme):
+    „VK fest“ eines Mandanten bleibt (der VK gilt für alle), Senkungen über 10 % sind „senkung_pruefen“ (nur Admin). Ein VK, der
+    aus EK + Aufschlag entsteht (Feld leer), bleibt ebenso wie der Preis eines Komplettsystems. Rückgabe: {"zeilen", "uebersprungen"}."""
+    from apps.stammdaten.ekkalk import vk_uebernahme
+    from apps.stammdaten.models import ArtikelMandant, Systemvorlage, ek_je_artikel
+    if not prozent or prozent <= -100 or prozent > PREIS_PROZENT_MAX:
+        raise ValueError("Bitte eine Preisänderung in Prozent eingeben (über -100, höchstens 1000, nicht 0).")
+    ids = [a.pk for a in artikel_liste]
+    fest = set()
+    for am in ArtikelMandant.objects.filter(artikel_id__in=ids):
+        fest.update((am.artikel_id, s) for s in stufen if getattr(am, f"vk_fix{s}"))
+    systeme = set(Systemvorlage.objects.filter(artikel_id__in=ids).values_list("artikel_id", flat=True))
+    eks = ek_je_artikel(artikel_liste)
+    zeilen_, uebersprungen = [], {"fix": [], "aufschlag": [], "system": [], "leistung": []}
+    for a in artikel_liste:
+        if a.typ == "L":
+            uebersprungen["leistung"].append(a)
+            continue
+        if a.pk in systeme:
+            uebersprungen["system"].append(a)
+            continue
+        ohne_preis, gesperrt = True, False
+        for stufe in stufen:
+            alt = getattr(a, f"vk{stufe}")
+            if alt is None or alt <= 0:
+                continue
+            ohne_preis = False
+            neu = (alt * (100 + prozent) / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)  # feste VK: nie auf ,99
+            art = vk_uebernahme(alt, neu, (a.pk, stufe) in fest)
+            if art == "fix":
+                gesperrt = True
+                continue
+            if art == "gleich":
+                continue
+            if neu <= 0:
+                raise ValueError(f"{a.nummer}: Der VK{stufe} würde 0 – bitte eine kleinere Senkung wählen.")
+            ek = eks[a.pk][0]
+            warnungen = []
+            if a.typ == LAGERFUEHREND and ek is not None and neu / Decimal(a.preiseinheit or 1) < ek:
+                warnungen.append("unter EK")
+            if a.vk_min is not None and neu < a.vk_min:
+                warnungen.append("unter Mindest-VK")
+            if a.vk_max is not None and neu > a.vk_max:
+                warnungen.append("über Höchst-VK")
+            zeilen_.append({"artikel": a, "stufe": stufe, "alt": alt, "neu": neu, "art": art, "warnungen": warnungen})
+        if ohne_preis:
+            uebersprungen["aufschlag"].append(a)
+        elif gesperrt:
+            uebersprungen["fix"].append(a)
+    return {"zeilen": zeilen_, "uebersprungen": uebersprungen}
+
+
+def preisaenderung_stand(plan) -> str:
+    """Fingerabdruck der Vorschau: ausgeführt wird nur, was angezeigt wurde (auch nicht zweimal)."""
+    text = ";".join(f"{z['artikel'].pk}:{z['stufe']}:{z['alt']}:{z['neu']}" for z in plan["zeilen"])
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def preisaenderung_recht(plan, admin: bool):
+    if not admin and any(z["art"] == "senkung_pruefen" for z in plan["zeilen"]):
+        raise ValueError("VK-Senkungen über 10 % darf nur ein Admin ausführen.")
+
+
+@transaction.atomic
+def preisaenderung_ausfuehren(artikel_ids, prozent, stufen, stand: str, admin: bool) -> int:
+    """Wie angezeigt speichern, jeder Artikel einzeln (Änderungsprotokoll und Historie). Rückgabe: Anzahl Artikel."""
+    from apps.stammdaten.models import Artikel
+    artikel = list(Artikel.objects.select_for_update().filter(pk__in=artikel_ids).order_by("nummer"))
+    plan = preisaenderung_planen(artikel, prozent, stufen)
+    if preisaenderung_stand(plan) != stand:
+        raise ValueError("Die Preise haben sich seit der Vorschau geändert (oder wurden schon übernommen) – nichts geändert.")
+    preisaenderung_recht(plan, admin)
+    geaendert = {}
+    for z in plan["zeilen"]:
+        setattr(z["artikel"], f"vk{z['stufe']}", z["neu"])
+        geaendert.setdefault(z["artikel"].pk, (z["artikel"], []))[1].append(f"vk{z['stufe']}")
+    for a, felder in geaendert.values():
+        a.save(update_fields=[*felder, "geaendert_am", "geaendert_von"])
+    return len(geaendert)
 
 
 def zeilen(text: str) -> list:

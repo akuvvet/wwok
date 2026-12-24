@@ -255,6 +255,29 @@ class Seriennummer(models.Model):
         return f"{self.artikel.nummer} SN {self.nummer}"
 
 
+class Zaehlung(models.Model):
+    """Am Handy gezählte, noch nicht gebuchte Menge (Auftrag 24.12.2026): eine Zeile je Mandant und Artikel, jeder Scan addiert –
+    so zählen mehrere Geräte gleichzeitig. Gebucht wird erst über „Differenzen buchen“ (services.inventur_abschliessen), danach
+    verschwindet die Zeile; der Nachweis ist die Lagerbewegung. Kein Bestand."""
+
+    mandant = models.ForeignKey(Mandant, on_delete=models.PROTECT, related_name="zaehlungen")
+    artikel = models.ForeignKey(Artikel, on_delete=models.CASCADE, related_name="zaehlungen")
+    menge = models.DecimalField("gezählt", max_digits=10, decimal_places=3, default=Decimal("0"))
+    # Bestand bei der ersten Zählung: weicht er beim Buchen ab, wurde während des Zählens gebucht (wie in der Zählliste)
+    soll = models.DecimalField("Soll bei Zählbeginn", max_digits=10, decimal_places=3, default=Decimal("0"))
+    benutzer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    geaendert_am = models.DateTimeField("zuletzt gezählt", auto_now=True)
+
+    class Meta:
+        verbose_name = "Zählung"
+        verbose_name_plural = "Zählungen"
+        ordering = ["-geaendert_am", "-id"]
+        constraints = [models.UniqueConstraint(fields=["mandant", "artikel"], name="zaehlung_eindeutig")]
+
+    def __str__(self):
+        return f"{self.artikel.nummer}: {self.menge:f} gezählt"
+
+
 def gruppen_verfuegbar(mandant, gruppe):
     """Wie viele Gruppen sich aus dem verfügbaren Bestand der Lagerkomponenten (Typ A) bilden lassen.
     PC-Systeme (mit Preislistenteilen): der kleinste Bestand der Lieferantenartikel, eigene Artikel wie Windows zählen nicht

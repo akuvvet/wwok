@@ -391,7 +391,8 @@ HILFE = (
        "lieferantenrechnung, eingangsrechnung, rechnung vom lieferanten, eingangsrechnung erfassen, kreditorenrechnung, rechnung erfassen, e-rechnung einlesen, xrechnung lieferant, zugferd lieferant",
        [_weg("Von Hand erfassen", "Einkauf → Lieferantenrechnungen → Lieferant tippen, Rechnungsnr., Datum, Netto, Brutto eintragen → darunter erscheinen die freien Wareneingänge des Lieferanten: gleich anhaken (bei Teillieferungen mehrere; Netto wird aus der Summe vorgeschlagen) → Erfassen. Später geht es auch in der Rechnung unter Verknüpfte Wareneingänge → Verknüpfung speichern",
              "Weicht das Netto von der Summe der verknüpften Wareneingänge um mehr als 1 Cent ab, wird es gemeldet; Zahlung und SEPA-Export bleiben möglich. Klären: Beträge korrigieren („Beträge korrigieren“) oder die Abweichung mit Begründung bestätigen."),
-        _weg("E-Rechnung einlesen", "Einkauf → Lieferantenrechnungen → E-Rechnung einlesen (XRechnung/ZUGFeRD: XML oder PDF) → Einlesen"),
+        _weg("Rechnungen einlesen", "Einkauf → Lieferantenrechnungen → Rechnungen einlesen (PDF oder XML, auch mehrere, Dateien hineinziehen) → Einlesen",
+             "E-Rechnungen (XRechnung/ZUGFeRD) werden wie bisher übernommen; ein PDF ohne E-Rechnung wird ausgelesen und als vorbelegtes Formular zum Prüfen gezeigt – gebucht wird erst beim Speichern."),
         _weg("Falsch erfasste Rechnung entfernen", "Einkauf → Lieferantenrechnungen → Rechnung öffnen → Beleg löschen – Notiz (Pflicht) → Beleg löschen",
              "Nur offene Rechnungen; bezahlte erst nach dem Zahlungsstorno (Admin), SEPA-exportierte nicht.")],
        "einkauf:rechnungen", "Einkauf → Lieferantenrechnungen"),
@@ -601,6 +602,12 @@ HILFE = (
         _weg("Kategorien zuordnen (nur Admin)", "Verkauf → Shop & Online → Kategorien zuordnen → Vorhandene jetzt zuordnen oder Shop-Kategorie-ID eintragen → zuordnen")],
        "shop:uebersicht", "Verkauf → Shop & Online",
        "Der Shop selbst (Zugang, Takt, Preisstufen) wird in der Verwaltung unter Shops eingerichtet."),
+
+    _h("auswertungen", "Wo sehe ich Rohertrag, Ladenhüter und den Vorjahresvergleich?",
+       "auswertungen, auswertung, rohertrag, ladenhüter, ladenhueter, vorjahresvergleich, vorjahr, kunden ohne umsatz, marge je kunde, statistik, bericht, excel",
+       [_weg("Bericht ansehen", "Auswertungen → Bericht wählen → Zeitraum eintragen oder Schnellwahl → Anzeigen; „Excel“ lädt die Tabelle herunter",
+             "Umsatz und Marge rechnen wie Dashboard und Tab Kalkulation; der Wareneinsatz nutzt den heutigen EK.")],
+       "auswertungen", "Auswertungen"),
 
     # ---- Stammdaten und Verwaltung ------------------------------------------------------------------------------
     _h("kunde_anlegen", "Wie lege ich einen neuen Kunden an oder ändere seine Daten?",

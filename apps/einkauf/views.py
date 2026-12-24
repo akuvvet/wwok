@@ -1,30 +1,36 @@
 import os
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
 from apps.stammdaten.models import Artikel, Lieferant, Preislistenartikel, kennungen_filter, lieferanten_auswahl
+from apps.kern import heute as aufgaben
 from apps.kern.rechte import admin_bei_aenderung, nur_admin
 from apps.kern.seiten import blaettern
+from apps.kern.zeitlimit import OFFEN_TEXT
 from apps.verkauf.mail import MailFehler, ausfuellen, senden_an
 from apps.verkauf.models import Beleg, Bezugnahmetext, Mailart
 from apps.verkauf.views import mit_mandant
 from apps.werkstatt.models import Reparatur
 
-from . import erechnung, sepa, services, vergleich
+from . import ablage, erechnung, rechnungseingang, sammelversand, sepa, services, vergleich
 from .models import (RUECKSENDUNG_OFFEN, BestellPosition, BestellStatus, Bestellung, Bestpreisplan, Lieferantengutschrift,
                      LieferantengutschriftVerrechnung, LieferantengutschriftZahlung, Lieferantenrechnung, Rma, RmaStatus,
                      RechnungStatus, Ruecksendung, RuecksendungArt, Wareneingang, WareneingangPosition)
 from .pdf import bestellung_pdf
+from .rechnungseingang import ust_normal
+from .sammelversand import euro_text
 
 
 def zahl(text, standard=None):
@@ -40,11 +46,6 @@ def zahl(text, standard=None):
     if not wert.is_finite():
         raise ValueError(f"Ungültige Zahl: {text}")
     return wert
-
-
-def ust_normal(text):
-    """USt-ID zum Vergleichen: ohne Leerzeichen und Punkte, groß."""
-    return "".join(c for c in (text or "") if c.isalnum()).upper()
 
 
 def tag(text, standard=None):
@@ -195,7 +196,6 @@ def zahlungsavis(request, lieferant_id):
 @mit_mandant
 def zahlungsavis_mail(request, lieferant_id):
     from apps.finanzen.pdf import zahlungsavis_pdf
-    from apps.verkauf.mail import anrede_ap, empfaenger_vorschlag
     lieferant = get_object_or_404(Lieferant, pk=lieferant_id)
     _, auswahl, datum, avis = avis_daten(request, lieferant)
     query = avis_query(auswahl, datum)
@@ -203,17 +203,12 @@ def zahlungsavis_mail(request, lieferant_id):
     if not auswahl:
         messages.error(request, "Bitte mindestens eine Rechnung auswählen.")
         return redirect(zurueck)
-    an, ap = empfaenger_vorschlag(lieferant, services.lieferant_ansprechpartner(request.mandant, lieferant))
-    betreff, mailtext = ausfuellen(request.mandant, Mailart.ZAHLUNGSAVIS, {
-        "anrede": anrede_ap(ap), "lieferant": lieferant.name1, "firma": request.mandant.firmenname, "datum": f"{datum:%d.%m.%Y}",
-        "betrag": euro_text(avis["summe"]["zahlung"]), "anzahl": len(auswahl),
-        "rechnungen": ", ".join(r.rechnungsnummer for r in auswahl)})
-    dateiname = f"Zahlungsavis-{lieferant.nummer}-{datum:%Y%m%d}.pdf"
+    an, betreff, mailtext, dateiname = sammelversand.avis_mail(request.mandant, lieferant, auswahl, datum, avis)
     if request.method == "POST":
         an, betreff, mailtext = request.POST.get("an", ""), request.POST.get("betreff", ""), request.POST.get("text", "")
         try:
             senden_an(request.mandant, an, betreff, mailtext, zahlungsavis_pdf(request.mandant, lieferant, avis), dateiname,
-                      bezug=f"Zahlungsavis {lieferant.nummer}", benutzer=request.user)
+                      bezug=sammelversand.avis_bezug(lieferant), benutzer=request.user)
             messages.success(request, f"Zahlungsavis an {an} gesendet.")
             sepa_avis_gesendet(request, lieferant, auswahl)
             return redirect(zurueck)
@@ -222,10 +217,6 @@ def zahlungsavis_mail(request, lieferant_id):
     return render(request, "finanzen/partner_mail.html", {
         "titel": f"Zahlungsavis an {lieferant.name1} senden", "an": an, "betreff": betreff, "text": mailtext, "zurueck": zurueck,
         "anhang": dateiname, "anhang_url": zurueck + "&aktion=pdf", "bereich": "einkauf"})
-
-
-def euro_text(betrag) -> str:
-    return f"{betrag:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 @mit_mandant
@@ -753,12 +744,8 @@ def bestellung_mail(request, bestellung_id):
     frage = _erst_abschliessen(request, b, "mail")
     if frage:
         return frage
-    ap = (b.ansprechpartner if b.ansprechpartner_id and b.ansprechpartner.email else None) \
-        or services.lieferant_ansprechpartner(request.mandant, b.lieferant).exclude(email="").first()
-    an = (ap.email if ap else b.lieferant.email) or ""
-    betreff, text = ausfuellen(request.mandant, Mailart.LIEFERANT, {
-        "anrede": "Sehr geehrte Damen und Herren", "nummer": b.nummer, "firma": request.mandant.firmenname,
-        "lieferant": b.lieferant.name1})
+    an = sammelversand.bestell_empfaenger(b)
+    betreff, text = sammelversand.bestellmail(b)
     if request.method == "POST":
         an, betreff, text = request.POST.get("an", ""), request.POST.get("betreff", ""), request.POST.get("text", "")
         try:
@@ -826,10 +813,34 @@ def vorschlag(request):
             liste = services.bestellungen_aus_vorschlag(request.mandant, auswahl)
             messages.success(request, f"{len(liste)} Bestellung(en) angelegt (nicht abgeschlossen): "
                              + ", ".join(f"{b.lieferant.kurz}" for b in liste) + ".")
-            return redirect("einkauf:bestellungen")
+            return redirect(reverse("einkauf:bestellentwuerfe") + "?neu=" + ",".join(str(b.pk) for b in liste))
         except ValueError as fehler:
             messages.error(request, str(fehler))
     return render(request, "einkauf/vorschlag.html", {"zeilen": services.bedarf_zeilen(request.mandant)})
+
+
+@mit_mandant
+def bestellentwuerfe(request):
+    """Alle offenen Bestellentwürfe je Lieferant; ?neu=1,2 zeigt nur die eben erzeugten. Von hier in einem Zug abschließen
+    und mailen (Wunsch des Inhabers 24.12.2026)."""
+    services.leere_bestellungen_entfernen(request.mandant)
+    services.vorlaeufige_bestellungen_verwerfen(request.mandant)
+    neu = [int(i) for i in request.GET.get("neu", "").split(",") if i.isdigit()]
+    return render(request, "einkauf/bestellentwuerfe.html", {
+        "gruppen": sammelversand.entwuerfe(request.mandant, neu), "neu": neu, "sammel_max": sammelversand.SAMMELVERSAND_MAX})
+
+
+@mit_mandant
+@require_POST
+def bestellentwuerfe_senden(request):
+    ids = [int(i) for i in request.POST.getlist("auswahl") if i.isdigit()]
+    if not ids:
+        messages.error(request, "Keine Bestellung ausgewählt.")
+        return redirect("einkauf:bestellentwuerfe")
+    ergebnis = sammelversand.bestellungen_abschliessen_und_senden(request.mandant, ids, request.user)
+    return render(request, "einkauf/bestellentwuerfe_ergebnis.html", {
+        "ergebnis": ergebnis, "gesendet": sum(1 for e in ergebnis if e["stand"] == "gesendet"),
+        "rest": sum(1 for e in ergebnis if e["stand"] == "rest")})
 
 
 # ---- Wareneingang ---------------------------------------------------------------------------------
@@ -903,8 +914,11 @@ def wareneingang_detail(request, we_id):
             entwurf = {}
         andere = services.freie_wareneingaenge(request.mandant, we.lieferant).exclude(pk=we.pk)
         rechnung_erfassen = {"netto": we.rechnungswert, "entwurf": entwurf, "andere": list(andere[:20])}
+    lieferbar = []  # „Ware ist da“: direkt nach dem Buchen, nur Hinweis (nichts wird reserviert oder angelegt)
+    if we.gebucht and request.GET.get("gebucht"):
+        lieferbar = aufgaben.durch_wareneingang_lieferbar(we)
     return render(request, "einkauf/wareneingang.html", {
-        "we": we, "positionen": positionen, "netto": we.summe_netto, "bleibt_offen": services.bleibt_offen(we),
+        "lieferbar": lieferbar, "we": we, "positionen": positionen, "netto": we.summe_netto, "bleibt_offen": services.bleibt_offen(we),
         "rechnungen": rechnungen, "rechnung_erfassen": rechnung_erfassen, "heute": date.today().isoformat(),
         "p_offen": p_offen, "p_rueckfrage": p_rueckfrage, "laufende": laufende,
         "laufende_anzahl": sum(1 for g in laufende for bp in g["positionen"] if bp.rest > 0)})
@@ -1079,7 +1093,7 @@ def wareneingang_buchen(request, we_id):
     rest = services.bleibt_offen(we)
     messages.success(request, f"{anzahl} Position(en) ins Lager gebucht."
                      + (f" Teillieferung: {len(rest)} Position(en) bleiben in Bestellung {we.bestellung.nummer} offen." if rest else ""))
-    return redirect("einkauf:wareneingang", we_id=we.pk)
+    return redirect(reverse("einkauf:wareneingang", args=[we.pk]) + "?gebucht=1")
 
 
 # ---- Lieferantenrechnungen / SEPA -----------------------------------------------------------------
@@ -1119,8 +1133,14 @@ def rechnungen(request, sicht=""):
     gutschriften = services.offene_gutschriften(request.mandant) if sicht in ("op", "zahlung") else []
     for g in gutschriften:  # direkt in der Liste mit einer offenen Rechnung desselben Lieferanten verrechnen
         g.rechnungen_offen = services.verrechenbare_rechnungen(g)
+    entwurf, pdf = rechnung_entwurf(request), None
+    if zeile := rechnungseingang.zeile_holen(request.session, request.mandant, request.GET.get("pdf")):
+        vorbelegt, pdf = rechnungseingang.formular(request.mandant, zeile)
+        entwurf = entwurf or vorbelegt  # nach einem Fehler gelten die eigenen Eingaben
+    elif request.GET.get("pdf"):
+        messages.error(request, "Die hochgeladene Datei ist nicht mehr da (schon gespeichert oder abgelaufen).")
     return render(request, "einkauf/rechnungen.html", {
-        "summen": rechnung_summen(liste, heute, sum(guthaben.values(), Decimal("0"))), "bis": bis,
+        "pdf": pdf, "summen": rechnung_summen(liste, heute, sum(guthaben.values(), Decimal("0"))), "bis": bis,
         "abweichungen": sum(1 for _, a, _ in zeilen if a["offen"]),
         "seite": seite, "parameter": parameter,
         "zeilen": zeilen, "status": status, "q": q, "sicht": sicht, "lieferanten": lieferanten_auswahl(),
@@ -1128,7 +1148,7 @@ def rechnungen(request, sicht=""):
         "eingaenge": LieferantengutschriftZahlung.objects.filter(gutschrift__mandant=request.mandant).select_related("gutschrift", "gutschrift__lieferant")[:30]
         if sicht == "zahlung" else [],
         "heute": date.today().isoformat(), "summe": sum((z[2] for z in zeilen), Decimal("0")),
-        "sepa_avis": sepa_avis_gruppen(request), "entwurf": rechnung_entwurf(request) or lieferant_vorwahl(request)})
+        "sepa_avis": sepa_avis_gruppen(request), "entwurf": entwurf or lieferant_vorwahl(request)})
 
 
 def lieferant_vorwahl(request) -> dict:
@@ -1199,7 +1219,7 @@ def rechnung_neu(request):
         request.session[RECHNUNG_ENTWURF] = {
             "fehler": str(fehler), "mandant": request.mandant.pk,
             **{f: request.POST.get(f, "")[:200] for f in ("lieferant", "lieferant_text", "rechnungsnummer", "datum", "netto", "brutto",
-                                                          "waehrung", "betrag_fremd")},
+                                                          "waehrung", "betrag_fremd", "faellig", "skonto_prozent", "skonto_bis")},
             "wareneingaenge": [i for i in request.POST.getlist("wareneingang") if i.isdigit()][:50]}
         messages.error(request, f"Rechnung nicht gespeichert: {fehler}")
         return redirect(zurueck + "#rechnung-erfassen")
@@ -1212,6 +1232,13 @@ def _rechnung_neu(request):
         lieferant = lieferant_aus_text(request.POST.get("lieferant_text"))
     if lieferant is None:
         raise ValueError("Lieferant nicht eindeutig – bitte aus der Liste wählen.")
+    datei = None
+    if request.POST.get("pdf"):  # aus einer hochgeladenen Datei vorbelegt
+        datei = rechnungseingang.zeile_holen(request.session, request.mandant, request.POST["pdf"])
+        if datei is None:
+            raise ValueError("Die hochgeladene Datei ist schon gespeichert oder abgelaufen – bitte prüfen, ob die Rechnung schon erfasst ist.")
+        if not request.POST.get("datum") or not request.POST.get("netto", "").strip():
+            raise ValueError("Rechnungsdatum und Netto sind Pflicht.")  # nicht Erkanntes wird nicht durch Annahmen ersetzt
     netto, brutto = zahl(request.POST.get("netto")), zahl(request.POST.get("brutto"))
     if brutto is None or not request.POST.get("rechnungsnummer", "").strip():
         raise ValueError("Rechnungsnummer und Bruttobetrag sind Pflicht.")
@@ -1219,13 +1246,27 @@ def _rechnung_neu(request):
         netto = (brutto / (1 + lieferant.ust_satz / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     ids = {i for i in request.POST.getlist("wareneingang") if i.isdigit()}
     frei = list(services.freie_wareneingaenge(request.mandant, lieferant).filter(pk__in=ids)) if ids else []
-    r = services.rechnung_erfassen(request.mandant, lieferant, request.POST["rechnungsnummer"].strip(),
-                                   tag(request.POST.get("datum")), netto, brutto, wareneingaenge=frei,
-                                   waehrung=request.POST.get("waehrung") or "EUR", betrag_fremd=zahl(request.POST.get("betrag_fremd"), None))
+    steuer, quelle = None, "manuell"
+    if datei:
+        quelle = datei["quelle"]
+        werte = datei["werte"]
+        if quelle == "e-rechnung" and (netto, brutto) == (zahl(werte["netto"]), zahl(werte["brutto"])):
+            steuer = zahl(werte["steuer"])
+    with transaction.atomic():
+        r = services.rechnung_erfassen(request.mandant, lieferant, request.POST["rechnungsnummer"].strip(),
+                                       tag(request.POST.get("datum")), netto, brutto, steuer, quelle=quelle, wareneingaenge=frei,
+                                       waehrung=request.POST.get("waehrung") or "EUR",
+                                       betrag_fremd=zahl(request.POST.get("betrag_fremd"), None))
+        services.rechnung_fristen(r, tag(request.POST["faellig"]) if request.POST.get("faellig") else None,
+                                  zahl(request.POST.get("skonto_prozent")),
+                                  tag(request.POST["skonto_bis"]) if request.POST.get("skonto_bis") else None)
     if len(frei) < len(ids):
         messages.warning(request, "Wareneingänge, die inzwischen zu einer anderen Rechnung gehören, wurden nicht verknüpft.")
     elif frei:
         messages.success(request, f"Rechnung erfasst und mit {len(frei)} Wareneingang{'' if len(frei) == 1 else 'en'} verknüpft.")
+    if datei and (offen := rechnungseingang.erledigt(request.session, request.mandant, datei, r)):
+        messages.success(request, f"Rechnung {r.rechnungsnummer} gespeichert – noch {offen} Datei(en) zu prüfen.")
+        return redirect("einkauf:rechnung_dateien")
     return redirect("einkauf:rechnung", rechnung_id=r.pk)
 
 
@@ -1246,33 +1287,39 @@ def rechnung_wareneingaenge(request):
 @require_POST
 @schutz("einkauf:rechnungen")
 def rechnung_erechnung(request):
-    datei = request.FILES.get("datei")
-    if not datei:
-        raise ValueError("Bitte eine XRechnung-/ZUGFeRD-Datei (XML oder PDF) wählen.")
-    daten = erechnung.lese(datei.name, datei.read())
-    ust_mandant, ust_empfaenger = ust_normal(request.mandant.ust_id), ust_normal(daten["empfaenger_ust_id"])
-    if ust_mandant and ust_empfaenger and ust_mandant != ust_empfaenger:
-        raise ValueError(f"Die Rechnung ist an eine andere USt-ID gerichtet ({daten['empfaenger_ust_id']}"
-                         f"{', ' + daten['empfaenger'] if daten['empfaenger'] else ''}) als die des Mandanten – nicht übernommen.")
-    lieferant = Lieferant.objects.filter(ust_id__iexact=daten["ust_id"]).first() if daten["ust_id"] else None
-    if lieferant is None and daten["lieferant"]:
-        lieferant = Lieferant.objects.filter(name1__iexact=daten["lieferant"]).first()
-    if lieferant is None and daten["lieferant"]:  # Namensanfang nur bei genau einem Treffer, sonst wird nicht geraten
-        treffer = list(Lieferant.objects.filter(name1__icontains=daten["lieferant"][:20])[:2])
-        lieferant = treffer[0] if len(treffer) == 1 else None
-    if lieferant is None:
-        raise ValueError(f"Lieferant '{daten['lieferant']}' nicht gefunden – bitte zuerst als Lieferant anlegen.")
-    ust_lieferant = ust_normal(lieferant.ust_id)
-    if daten["ust_id"] and ust_lieferant and ust_normal(daten["ust_id"]) != ust_lieferant:
-        raise ValueError(f"Die USt-ID in der Rechnung ({daten['ust_id']}) passt nicht zu Lieferant {lieferant.name1} "
-                         f"({lieferant.ust_id}) – nicht übernommen.")
-    r = services.rechnung_erfassen(request.mandant, lieferant, daten["nummer"], daten["datum"], daten["netto"],
-                                   daten["brutto"], daten["steuer"], quelle="e-rechnung")
-    if daten["faellig"]:
-        r.faellig = daten["faellig"]
-        r.save()
-    messages.success(request, f"E-Rechnung {r.rechnungsnummer} von {lieferant.name1} übernommen.")
-    return redirect("einkauf:rechnung", rechnung_id=r.pk)
+    """Eine oder mehrere Dateien einlesen: E-Rechnungen werden übernommen, PDFs ohne XML nur ausgewertet (nichts gebucht)."""
+    dateien = request.FILES.getlist("datei")
+    if not dateien:
+        raise ValueError("Bitte eine XRechnung-/ZUGFeRD-Datei (XML oder PDF) oder ein PDF wählen.")
+    neu = rechnungseingang.verarbeiten(request.mandant, dateien)
+    if len(neu) == 1 and neu[0]["status"] == "erfasst":
+        messages.success(request, neu[0]["meldung"])
+        return redirect("einkauf:rechnung", rechnung_id=neu[0]["rechnung"])
+    rechnungseingang.merken(request.session, request.mandant, neu)
+    return redirect("einkauf:rechnung_dateien")
+
+
+@mit_mandant
+def rechnung_dateien(request):
+    """Ergebnis je hochgeladener Datei."""
+    return render(request, "einkauf/rechnung_dateien.html", {
+        "zeilen": rechnungseingang.zeilen(request.session, request.mandant), "bereich": "einkauf"})
+
+
+@mit_mandant
+@xframe_options_sameorigin
+def rechnung_datei(request, zeilen_id):
+    """Die noch nicht gespeicherte Originaldatei, nur für den Mandanten, der sie hochgeladen hat (eigene Sitzung)."""
+    zeile = rechnungseingang.zeile_holen(request.session, request.mandant, zeilen_id)
+    datei = ablage.lesen(zeile["token"], rechnungseingang.ORDNER) if zeile else None
+    if datei is None:
+        raise Http404("Datei nicht (mehr) vorhanden.")
+    inhalt, name = datei
+    pdf = name.lower().endswith(".pdf")
+    antwort = HttpResponse(inhalt, content_type="application/pdf" if pdf else "application/octet-stream")
+    antwort["Content-Disposition"] = content_disposition_header(not pdf, name)
+    antwort["X-Content-Type-Options"] = "nosniff"
+    return antwort
 
 
 @mit_mandant
@@ -1466,7 +1513,7 @@ def sepa_export(request):
                           + ". Nach der Überweisung in der Rechnung „Teilzahlung buchen“ – der Rest bleibt offen.")
     # Merken für den Hinweis „Zahlungsavis senden“ auf der Rechnungsliste (Wunsch des Nutzers 20.11.2026)
     request.session[sepa_avis_schluessel(request.mandant)] = {
-        "datum": ausfuehrung.isoformat(), "ids": [r.pk for r in auswahl], "gesendet": []}
+        "datum": ausfuehrung.isoformat(), "ids": [r.pk for r in auswahl], "gesendet": [], "erstellt": timezone.now().isoformat()}
     antwort = HttpResponse(daten, content_type="application/xml")
     antwort["Content-Disposition"] = f'attachment; filename="SEPA_{request.mandant.kurzname}_{ausfuehrung:%Y%m%d}.xml"'
     return antwort
@@ -1483,6 +1530,7 @@ def sepa_avis_gruppen(request):
         return None
     try:
         datum = date.fromisoformat(gemerkt["datum"])
+        seit = datetime.fromisoformat(gemerkt["erstellt"]) if gemerkt.get("erstellt") else None
     except (KeyError, TypeError, ValueError):
         return None
     rechnungen = Lieferantenrechnung.objects.filter(mandant=request.mandant, pk__in=gemerkt.get("ids", [])) \
@@ -1495,8 +1543,10 @@ def sepa_avis_gruppen(request):
     for lieferant_id, g in gruppen.items():
         g["summe"] = services.zahlungsavis(g["rechnungen"], datum)["summe"]["zahlung"]
         g["query"] = avis_query(g["rechnungen"], datum)
-        g["gesendet"] = lieferant_id in gemerkt.get("gesendet", [])
-    return {"datum": datum, "gruppen": list(gruppen.values())}
+        g["gesendet"] = lieferant_id in gemerkt.get("gesendet", []) \
+            or sammelversand.avis_schon_gesendet(request.mandant, g["lieferant"], seit)
+    return {"datum": datum, "seit": seit, "gruppen": list(gruppen.values()),
+            "offen": sum(1 for g in gruppen.values() if not g["gesendet"])}
 
 
 def sepa_avis_gesendet(request, lieferant, auswahl):
@@ -1514,6 +1564,34 @@ def sepa_avis_ausblenden(request):
     request.session.pop(sepa_avis_schluessel(request.mandant), None)
     weiter = request.POST.get("weiter", "")
     return redirect(weiter if weiter.startswith("/") and not weiter.startswith("//") else "einkauf:rechnungen")
+
+
+@mit_mandant
+@require_POST
+def sepa_avis_alle(request):
+    """Avis an alle Lieferanten des letzten SEPA-Laufs; schon gesendete (Mailprotokoll) werden übergangen."""
+    weiter = request.POST.get("weiter", "")
+    weiter = weiter if weiter.startswith("/") and not weiter.startswith("//") else reverse("einkauf:rechnungen")
+    lauf = sepa_avis_gruppen(request)
+    if not lauf:
+        messages.error(request, "Kein SEPA-Lauf gemerkt – bitte das Avis beim Lieferanten senden.")
+        return redirect(weiter)
+    offen = [g for g in lauf["gruppen"] if not g["gesendet"]]
+    e = sammelversand.avis_an_alle(request.mandant, offen, lauf["datum"], lauf["seit"], request.user)
+    namen = lambda liste: ", ".join(lf.name1 for lf in liste)  # noqa: E731
+    if e["gesendet"]:
+        messages.success(request, f"{len(e['gesendet'])} Zahlungsavis gesendet: {namen(e['gesendet'])}.")
+    elif not any(e.values()):
+        messages.info(request, "Alle Zahlungsavis dieses Laufs sind schon gesendet.")
+    if e["ohne_adresse"]:
+        messages.warning(request, f"Ohne E-Mail-Adresse übersprungen: {namen(e['ohne_adresse'])}.")
+    if e["rest"]:
+        messages.warning(request, f"Höchstens {sammelversand.SAMMELVERSAND_MAX} Mails je Lauf: noch offen {namen(e['rest'])}.")
+    if e["zeit"]:
+        messages.warning(request, f"{OFFEN_TEXT} Offen: {namen(e['zeit'])}.")
+    for lieferant, text in e["fehler"]:
+        messages.error(request, f"{lieferant.name1}: {text}")
+    return redirect(weiter + "#sepa-avis")
 
 
 # ---- RMA --------------------------------------------------------------------------------------------

@@ -28,6 +28,11 @@ from .mail import vorschlag as mail_vorschlag
 from .pdf import beleg_pdf
 
 
+def esd_meldung(request, beleg):
+    from apps.esd.versand import meldung_zeigen
+    meldung_zeigen(request, beleg)
+
+
 def dezimal(text, standard=None):
     text = (text or "").strip().replace(".", "").replace(",", ".") if "," in (text or "") else (text or "").strip()
     if not text:
@@ -940,6 +945,7 @@ def beleg_abschliessen(request, beleg_id):
                                   f"die Bestellung {beleg.nummer or ''} ist ohne sie gespeichert. "
                                   "P gibt es nur im Angebot, bis sie als eigene Artikel (A) angelegt sind.")
     messages.success(request, f"{beleg} abgeschlossen.")
+    esd_meldung(request, beleg)  # automatische ESD-Mail nach der Rechnung
     if ohne_key:
         offen = ", ".join(f"{p.artikel.nummer} ({anzahl}×)" for p, anzahl in fehlende_keys(beleg))
         if offen:
@@ -1083,6 +1089,7 @@ def beleg_teillieferung(request, beleg_id):
     beleg = beleg_holen(request, beleg_id)
     name, art_name, war_vorlaeufig = str(beleg), beleg.get_art_display(), beleg.vorlaeufig
     neu = beleg.teillieferung_abschliessen()
+    esd_meldung(request, neu)
     rest = getattr(neu, "rest_beleg", None)
     if rest is not None and rest.art == Belegart.AUFTRAG:
         messages.success(request, f"Teillieferung {neu} abgeschlossen. Der Rest bleibt in der Bestellung {rest.nummer or ''} (für den nächsten Wareneingang reserviert).")
@@ -1163,6 +1170,7 @@ def beleg_umwandeln(request, beleg_id):
     beleg = beleg_holen(request, beleg_id)
     rechnung = proforma_umwandeln(beleg, request.user)
     messages.success(request, f"{beleg} in {rechnung} umgewandelt – Zahlungsbedingung „Betrag dankend erhalten“, die Zahlung ist verrechnet.")
+    esd_meldung(request, rechnung)
     return redirect("verkauf:beleg", beleg_id=rechnung.pk)
 
 
@@ -1519,8 +1527,12 @@ def api_artikel(request):
 @mit_mandant
 def abos(request):
     """Wiederkehrende Bestellungen des Mandanten."""
+    from . import abolauf
     liste = Abo.objects.filter(mandant=request.mandant).select_related("kunde").prefetch_related("positionen")
-    return render(request, "verkauf/abos.html", {"abos": liste})
+    return render(request, "verkauf/abos.html", {"abos": liste, "faellig": abolauf.kandidaten(request.mandant),
+                                                  "nicht_gemailt": abolauf.nicht_gemailt(request.mandant),
+                                                  "nicht_gemailt_tage": abolauf.NICHT_GEMAILT_TAGE,
+                                                  "sammel_max": abolauf.SAMMELVERSAND_MAX})
 
 
 @mit_mandant
@@ -1599,6 +1611,13 @@ def abo_aktion(request, abo_id):
     return redirect("verkauf:abos")
 
 
+def _shop_sendungsnummer(request, versand, entfernen=False):
+    """Shop-Bestellung: Sendungsnummer zurückmelden; ein Fehler wird nur angezeigt."""
+    from apps.shop.tracking import tracking_melden
+    if (meldung := tracking_melden(versand, entfernen=entfernen)) is not None:
+        (messages.success if meldung[0] else messages.warning)(request, meldung[1])
+
+
 @mit_mandant
 def beleg_versand(request, beleg_id):
     """Versand zu einem Beleg: Sendungsnummer erfassen, Paketaufkleber drucken, Versand-Mail an den Kunden."""
@@ -1621,19 +1640,18 @@ def beleg_versand(request, beleg_id):
             return redirect("verkauf:beleg_versand", beleg_id=beleg.pk)
         if aktion == "neu":
             gewicht = gewicht_roh
-            Versand.objects.create(beleg=beleg, sendungsnummer=request.POST.get("sendungsnummer", "").replace(" ", "")[:40],
-                                   gewicht_kg=gewicht, produkt=produkt)
+            v = Versand.objects.create(beleg=beleg, sendungsnummer=request.POST.get("sendungsnummer", "").replace(" ", "")[:40],
+                                       gewicht_kg=gewicht, produkt=produkt)
             messages.success(request, "Versand gespeichert.")
+            _shop_sendungsnummer(request, v)
         elif aktion == "dhl":
-            from . import dhl
-            gewicht = gewicht_roh if gewicht_roh is not None else beleg.artikelgewicht()[0] or None
-            v = Versand.objects.create(beleg=beleg, gewicht_kg=gewicht, produkt=produkt)
-            try:
-                dhl.label_erzeugen(v)
+            from . import versandliste as vl  # derselbe gesperrte Kauf wie in der Versandliste
+            v, fehler = vl.etikett_zum_beleg(beleg, gewicht_roh, produkt, zweites=request.POST.get("zweites") == "1")
+            if v is None:
+                messages.error(request, fehler)
+            else:
                 messages.success(request, f"DHL-Label erzeugt, Sendungsnummer {v.sendungsnummer}.")
-            except dhl.DhlFehler as fehler:
-                v.delete()
-                messages.error(request, str(fehler))
+                _shop_sendungsnummer(request, v)
         elif aktion == "brief":
             from . import internetmarke as im
             bp = Briefprodukt.objects.filter(pk=request.POST.get("briefprodukt") or None, aktiv=True).first()
@@ -1704,6 +1722,7 @@ def beleg_versand(request, beleg_id):
                         messages.error(request, str(fehler))
                         return redirect("verkauf:beleg_versand", beleg_id=beleg.pk)
                 v.delete()
+                _shop_sendungsnummer(request, v, entfernen=True)
         return redirect("verkauf:beleg_versand", beleg_id=beleg.pk)
     ap = beleg.ansprechpartner
     from . import dhl
@@ -1712,8 +1731,9 @@ def beleg_versand(request, beleg_id):
         inland = dhl.anschrift_zerlegen(beleg.versandanschrift or beleg.rechnungsanschrift)["country"] == "DEU"
     except dhl.DhlFehler:
         inland = True  # unvollständige Anschrift: meldet DHL beim Erzeugen
+    from .versandliste import hat_sendung
     return render(request, "verkauf/versand.html", {
-        "beleg": beleg, "versendungen": beleg.versendungen.all(),
+        "beleg": beleg, "versendungen": beleg.versendungen.all(), "hat_sendung": hat_sendung(beleg),
         "mailadresse": (ap.email if ap and ap.email else beleg.kunde.email) or "",
         "gewicht": gewicht if gewicht > 0 else None, "ohne_gewicht": ohne_gewicht, "inland": inland,
         "produkte": Versand.PRODUKTE, "produkt": Versand.produkt_vorschlag(gewicht, inland, not ohne_gewicht),
@@ -1743,64 +1763,12 @@ def versand_aufkleber(request, beleg_id, versand_id):
 
 @mit_mandant
 def belege(request):
-    """Alle Belege des Mandanten, kundenübergreifend: Suche, Belegart, Status, Zeitraum."""
-    from datetime import date
-
+    """Alle Belege des Mandanten, kundenübergreifend: Suche, Belegart, Status, Zeitraum (Filter: belegauswahl.py)."""
     from django.core.paginator import Paginator
-    # leere, vollständig übernommene Bestellung: ausgeblendet (Entscheidung des Nutzers 03.12.2026)
-    liste = Beleg.objects.filter(positionen__isnull=False, mandant=request.mandant).distinct().select_related("kunde").prefetch_related("umwandlungen")
-    q = request.GET.get("q", "").strip()
-    for wort in q.split():
-        # Auch in den Positionen suchen: die Bezeichnung IM BELEG (die steht auf dem Papier und kann von Hand
-        # geändert sein) sowie Nummer und Bezeichnung des Stammartikels – nach einer Umbenennung fände man den
-        # Beleg sonst unter dem heutigen Artikelnamen nicht mehr. Positionen vom Typ P (Preislistenartikel ohne
-        # eigenen Artikel) haben kein `artikel` und sind über positionen__bezeichnung abgedeckt.
-        liste = liste.filter(Q(nummer__icontains=wort) | Q(umwandlungen__von_nummer__icontains=wort) | Q(kunde__name1__icontains=wort) | Q(kunde__nummer__icontains=wort)
-                             | Q(referenz__icontains=wort)
-                             | Q(positionen__bezeichnung__icontains=wort)
-                             | Q(positionen__artikel__nummer__icontains=wort) | Q(positionen__artikel__bezeichnung__icontains=wort))
-    art = request.GET.get("art", "")
-    if art in Belegart.values:
-        liste = liste.filter(art=art)
-    # Aufruf ohne Filter (z. B. über das Menü): Standard „Entwurf“ und „letzte 30 Tage“. Ein geleertes Feld zeigt alles;
-    # Links mit eigenen Filtern (Dashboard, globale Suche) bleiben unbegrenzt.
-    standard_30 = not any(k not in ("seite", "pos") for k in request.GET)  # „pos“ markiert nur eine Zeile, es filtert nicht
-    status = request.GET.get("status", "offen" if standard_30 else "")
-    if status == "offen":
-        liste = liste.filter(abgeschlossen=False)
-    elif status == "abgeschlossen":
-        liste = liste.filter(abgeschlossen=True)
-    elif status == "dashboard" and art in (Belegart.AUFTRAG, Belegart.ANGEBOT):
-        # genau die Regel der Dashboard-Kachel (offene Kundenbestellungen bzw. offene Angebote)
-        from django.utils import timezone
 
-        from apps.kern import dashboard
-        regel = (dashboard.kundenbestellungen_offen(request.mandant) if art == Belegart.AUFTRAG
-                 else dashboard.angebote_offen(request.mandant, timezone.localdate()))
-        liste = liste.filter(pk__in=regel.order_by().values("pk"))
-    zahlung = request.GET.get("zahlung", "")  # eigener Parameter: status=offen bedeutet „Entwurf“
-    if zahlung in ("offen", "bezahlt"):
-        from apps.finanzen.anzahlung import status_je_proforma
-        pfs = list(liste.filter(art=Belegart.PROFORMA, abgeschlossen=True).exclude(folgebelege__art=Belegart.PROFORMA_STORNO)
-                   .exclude(folgebelege__art=Belegart.RECHNUNG).order_by())
-        codes = ("offen", "teilbezahlt") if zahlung == "offen" else ("bezahlt", "ueberzahlt")
-        liste = liste.filter(pk__in=[pk for pk, st in status_je_proforma(pfs).items() if st["code"] in codes])
-    zeitraum = {}
-    if standard_30:
-        from datetime import timedelta
-
-        from django.utils import timezone
-        zeitraum_standard = {"von": (timezone.localdate() - timedelta(days=30)).isoformat()}
-    else:
-        zeitraum_standard = {}
-    for feld, bedingung in (("von", "belegdatum__gte"), ("bis", "belegdatum__lte")):
-        wert = request.GET.get(feld, zeitraum_standard.get(feld, ""))
-        try:
-            if wert:
-                liste = liste.filter(**{bedingung: date.fromisoformat(wert)})
-        except ValueError:
-            wert = ""
-        zeitraum[feld] = wert
+    from .belegauswahl import filtern
+    f = filtern(request.mandant, request.GET)
+    liste = f.pop("liste")
     parameter = request.GET.copy()
     parameter.pop("seite", None)
     parameter.pop("pos", None)  # eine Seite weiter zeigt andere Belege: die Markierung bleibt nicht stehen
@@ -1816,10 +1784,10 @@ def belege(request):
     if (pos := request.GET.get("pos", "")).isdigit():
         gewaehlt = next((b for b in seite.object_list if b.pk == int(pos)), None)
     positionen = (list(gewaehlt.positionen.select_related("artikel", "preisliste_artikel__lieferant")) if gewaehlt else [])
+    from apps.kern.filterspeicher import schnellwahl
     return render(request, "verkauf/belege.html", {
-        "seite": seite, "q": q, "art": art, "status": status, "zahlung": zahlung, "von": zeitraum["von"], "bis": zeitraum["bis"],
-        "standard_30": standard_30, "arten": Belegart.choices, "parameter": parameter.urlencode(), "anzahl": seite.paginator.count,
-        "gewaehlt": gewaehlt, "positionen": positionen})
+        **f, "seite": seite, "arten": Belegart.choices, "parameter": parameter.urlencode(), "anzahl": seite.paginator.count,
+        "gewaehlt": gewaehlt, "positionen": positionen, **schnellwahl(request, "belege")})
 
 @mit_mandant
 def suche(request):

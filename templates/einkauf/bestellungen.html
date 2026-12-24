@@ -8,6 +8,7 @@
       <a class="knopf {% if status != 'offen' %}leise{% endif %}" href="?status=offen">Offene</a>
       <a class="knopf {% if status != 'bestellt' %}leise{% endif %}" href="?status=bestellt">Bestellt</a>
       <a class="knopf {% if status != 'alle' %}leise{% endif %}" href="?status=alle">Alle</a>
+      <a class="knopf leise" href="{% url 'einkauf:bestellentwuerfe' %}">Entwürfe abschließen &amp; senden</a>
     </p>
     <form method="post" action="{% url 'einkauf:bestellung_neu' %}" class="zeile">{% csrf_token %}
       <div><label for="f-lieferant">Neue Bestellung bei</label><select id="f-lieferant" name="lieferant">{% for l in lieferanten %}<option value="{{ l.pk }}">{{ l.kurz }} – {{ l.name1 }}</option>{% endfor %}</select></div>

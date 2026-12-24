@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titel %}Versand-Ergebnis – wwok{% endblock %}
+{% block skript %}
+{% if offen %}<script>
+  // Der Lauf arbeitet in Abschnitten (Zeitgrenze des Servers) und macht von selbst weiter
+  setTimeout(function () { document.getElementById('weiter').requestSubmit(); }, 400);
+</script>{% endif %}
+{% endblock %}
+{% block inhalt %}
+<div class="karte">
+  <h1>Versand-Ergebnis</h1>
+  {% if offen %}
+  <form method="post" action="{% url 'verkauf:versand_weiter' %}" id="weiter" class="zeile">{% csrf_token %}
+    <strong>Noch {{ offen }} offen – bitte warten …</strong> <button type="submit">Fortsetzen</button>
+  </form>
+  {% endif %}
+  <p>{{ erzeugt }} Etikett(en) erzeugt{% if fehler %} · <span style="color:var(--warn)">{{ fehler }} ohne Etikett</span>{% endif %}{% if mail_offen %} · <span style="color:var(--warn)">{{ mail_offen }} Mail(s) nicht gesendet (in der Versandliste unter „Zuletzt versendet“)</span>{% endif %}</p>
+  <p class="zeile">
+    {% if pdf_ids and not offen %}<a class="knopf" target="_blank" href="{% url 'verkauf:versand_sammel_pdf' %}?{% for i in pdf_ids %}v={{ i }}&amp;{% endfor %}">Alle Etiketten drucken (PDF)</a>{% endif %}
+    <a class="knopf leise" href="{% url 'verkauf:versandliste' %}">Zur Versandliste</a>
+  </p>
+  <div class="scroll"><table>
+    <thead><tr><th>Lieferschein</th><th>Kunde</th><th>Etikett</th><th>Versandmail</th><th>Shop</th></tr></thead>
+    <tbody>{% for z in zeilen %}<tr>
+      <td><a href="{% url 'verkauf:beleg_versand' z.beleg_id %}">{{ z.nummer }}</a></td><td>{{ z.kunde }}</td>
+      <td><span style="color:var({% if z.ok %}--ok{% else %}--warn{% endif %})">{% if z.ok %}✓{% else %}✗{% endif %} {{ z.text }}</span></td>
+      <td{% if z.mail_offen %} style="color:var(--warn)"{% endif %}>{{ z.mail|default:"–" }}</td>
+      <td{% if not z.shop_ok %} style="color:var(--warn)"{% endif %}>{{ z.shop|default:"–" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

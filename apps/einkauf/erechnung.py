@@ -9,6 +9,10 @@ class ERechnungFehler(Exception):
     pass
 
 
+class KeinXml(ERechnungFehler):
+    """PDF ohne eingebettete E-Rechnung: der Text kann mit pdf_erkennung ausgewertet werden."""
+
+
 def lokal(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
@@ -119,7 +123,7 @@ def lese_pdf(inhalt: bytes) -> dict:
     for name, teile in anhaenge.items():
         if name.lower().endswith(".xml"):
             return lese_xml(teile[0])
-    raise ERechnungFehler("Im PDF ist keine ZUGFeRD-/Factur-X-XML eingebettet.")
+    raise KeinXml("Im PDF ist keine ZUGFeRD-/Factur-X-XML eingebettet.")
 
 
 def lese(dateiname: str, inhalt: bytes) -> dict:

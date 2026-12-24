@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import F, Sum
+from django.db.models import F, Q, Sum
 
 from apps.verkauf.models import Belegart
 
@@ -251,10 +251,21 @@ def rueckgabe(vergabe, entscheidung, benutzer=None):
     vergabe.save()
 
 
+def vergaben_zum_beleg(beleg):
+    """Aktive Vergaben des Belegs; bei der Rechnung auch die des Lieferscheins (desselben Kunden), aus dem eine Position
+    stammt – dort wurden die Keys schon beim Abschluss zugeordnet. Kopien anderer Rechnungen zählen bewusst nicht."""
+    quellen = []
+    if beleg.art == Belegart.RECHNUNG:
+        quellen = beleg.positionen.filter(quellposition__beleg__art=Belegart.LIEFERSCHEIN,
+                                          quellposition__beleg__kunde_id=beleg.kunde_id).values_list("quellposition_id", flat=True)
+    return ESDVergabe.objects.filter(Q(beleg=beleg) | Q(position_id__in=list(quellen)), status=VergabeStatus.AKTIV) \
+        .select_related("key", "position", "beleg").order_by("position_id", "id")
+
+
 def keys_text(beleg) -> list:
     """Aktive Keys des Belegs je Position als (Bezeichnung, [Keys])."""
     ergebnis = {}
-    for v in beleg.esd_vergaben.filter(status=VergabeStatus.AKTIV).select_related("key", "position"):
+    for v in vergaben_zum_beleg(beleg):
         name = v.position.bezeichnung if v.position_id else v.key.artikel.bezeichnung
         ergebnis.setdefault(name, []).append(v.key.key)
     return list(ergebnis.items())

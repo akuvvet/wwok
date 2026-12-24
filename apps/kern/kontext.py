@@ -36,6 +36,8 @@ def hauptbereich(request):
 PFAD = {
     "verkauf": ("Verkauf", [("Alle Belege", "verkauf:belege", ["belege"]),
                             ("Wiederkehrende Bestellungen", "verkauf:abos", ["abo*"]),
+                            ("Versandliste", "verkauf:versandliste", ["versandliste", "versand_*", "packen"]),
+                            ("Angebote nachfassen", "verkauf:nachfassen", ["nachfassen*", "nicht_nachfassen"]),
                             ("Kunde", "verkauf:start", ["*"])]),
     "shop": ("Verkauf", [("Shop & Online", "shop:uebersicht", ["*"])]),
     "einkauf": ("Einkauf", [("Lieferant", "einkauf:lieferanten", ["lieferant*", "ruecksendung*"]),
@@ -78,6 +80,10 @@ def seitenpfad(request):
         return {}
     if not treffer.namespace and treffer.url_name == "dashboard":
         return {"seitenpfad": [("Dashboard", None)]}
+    if not treffer.namespace and treffer.url_name == "heute":
+        return {"seitenpfad": [("Heute dran", None)]}
+    if not treffer.namespace and treffer.url_name == "auswertungen":
+        return {"seitenpfad": [("Auswertungen", None)]}
     eintrag = PFAD.get(treffer.namespace)
     if eintrag is None:
         return {}

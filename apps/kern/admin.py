@@ -322,7 +322,7 @@ class MandantAdmin(admin.ModelAdmin):
         ("Steuer und Bank", {"fields": ["ust_id", "steuernummer", "eori", "bankname", "iban", "bic", "glaeubiger_id", "erechnung_bereit"]}),
         ("E-Mail-Versand", {"fields": ["smtp_host", "smtp_port", "smtp_sicherheit", "smtp_benutzer", "smtp_passwort_status",
                                        "smtp_passwort_neu", "smtp_passwort_loeschen", "absender_email", "absender_name",
-                                       "kopie_an", "datenschutz_url", "testmail_knopf", "mailvorschau_knopf"],
+                                       "kopie_an", "esd_mail_automatisch", "datenschutz_url", "testmail_knopf", "mailvorschau_knopf"],
                             "description": "Zugang zum Mail-Postfach dieses Mandanten. Alle Angaben einschließlich Passwort "
                                            "werden hier eingetragen; mit „Testmail senden“ lässt sich der Versand prüfen. "
                                            "Jede Mail trägt die Unterschrift des Benutzers, das Logo und den Firmenfuß "

@@ -4,19 +4,24 @@
 <a href="{% url 'werkstatt:liste' %}" data-escape style="display:none">zurück</a>
 <div class="karte">
   <h1>Geräteannahme</h1>
-  <form method="post">{% csrf_token %}
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}
     <div class="raster">
       <div class="kundensuche"><label for="kundennummer">Kunde</label>
         <input id="kundennummer" name="kundennummer" placeholder="Nummer, Name oder Ansprechpartner"value="{% if post.kundennummer %}{{ post.kundennummer }}{% elif kunde %}{{ kunde.nummer }}{% endif %}"
                autocomplete="off" role="combobox" aria-expanded="false" aria-controls="kundentreffer" data-api="{% url 'verkauf:api_kunden' %}" autofocus>
         <div id="kundentreffer" class="kundentreffer" role="listbox" hidden></div>
         <small id="kundengewaehlt">{% if kunde %}{{ kunde.name1 }}, {{ kunde.ort }}{% endif %}</small></div>
-      <div><label>Gerät</label><input name="geraet" value="{{ post.geraet }}" placeholder="z. B. Notebook Lenovo T14"></div>
+      <div><label>Gerät</label><input id="geraet" name="geraet" value="{{ post.geraet }}" placeholder="z. B. Notebook Lenovo T14">
+        <small class="fein" style="display:block">Erscheint auf der Statusseite für den Kunden – keine Namen, Passwörter oder PINs eintragen.</small></div>
       <div><label>Seriennummer</label><input name="seriennummer" value="{{ post.seriennummer }}"></div>
-      <div><label>Artikelnummer (optional)</label><input name="artikel" value="{{ post.artikel }}"></div>
+      <div class="kundensuche"><label for="wsartikel">Artikel (optional)</label>
+        <input id="wsartikel" name="artikel" value="{{ post.artikel }}" autocomplete="off" placeholder="Nr. oder Name" data-api="{% url 'verkauf:api_artikel' %}">
+        <div id="wsliste" class="kundentreffer" role="listbox" hidden></div>
+        <small id="wsgewaehlt"></small></div>
       <div><label>Zubehör</label><input name="zubehoer" value="{{ post.zubehoer }}" placeholder="Netzteil, Tasche …"></div>
     </div>
     <p><label>Fehlerbeschreibung</label><textarea name="fehler" rows="5" style="width:100%">{{ post.fehler }}</textarea></p>
+    <p><label>Fotos (optional, max. 10, je 8 MB)</label><input type="file" name="fotos" accept="image/*" capture="environment" multiple></p>
     <p class="zeile">
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="garantie" {% if post.garantie %}checked{% endif %}> Garantiefall (keine Rechnung)</label>
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="mail" checked> Statusmail an Kunden</label>
@@ -75,6 +80,48 @@
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); schliessen(); }
     });
     feld.addEventListener('blur', function () { setTimeout(schliessen, 150); });
+  })();
+  // Artikelsuche wie bei Teile/Arbeitszeit: Auswahl setzt die Artikelnummer und füllt ein leeres Feld „Gerät“
+  (function () {
+    var feld = document.getElementById('wsartikel'), box = document.getElementById('wsliste');
+    var geraet = document.getElementById('geraet'), info = document.getElementById('wsgewaehlt');
+    var treffer = [], aktiv = -1, timer, nr = 0;
+    function zeigen() {
+      box.innerHTML = '';
+      treffer.forEach(function (t, i) {
+        var z = document.createElement('div');
+        z.setAttribute('role', 'option'); z.setAttribute('aria-selected', i === aktiv ? 'true' : 'false');
+        z.textContent = t.nummer + ' – ' + t.bezeichnung;
+        z.addEventListener('mousedown', function (e) { e.preventDefault(); waehlen(i); });
+        box.appendChild(z);
+      });
+      box.hidden = !treffer.length;
+    }
+    function waehlen(i) {
+      var t = treffer[i]; if (!t) return;
+      feld.value = t.nummer; info.textContent = t.bezeichnung;
+      if (!geraet.value.trim()) geraet.value = t.bezeichnung.slice(0, 200);
+      treffer = []; zeigen();
+    }
+    feld.addEventListener('input', function () {
+      clearTimeout(timer); info.textContent = '';
+      timer = setTimeout(function () {
+        var q = feld.value.trim(), meine = ++nr;
+        if (q.length < 2) { treffer = []; zeigen(); return; }
+        fetch(feld.dataset.api + '?typ=A&q=' + encodeURIComponent(q), {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) {
+          if (meine !== nr) return;
+          treffer = d.treffer.filter(function (t) { return t.typ !== 'P'; }); aktiv = treffer.length ? 0 : -1; zeigen();
+        });
+      }, 200);
+    });
+    feld.addEventListener('keydown', function (e) {
+      if (box.hidden) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); aktiv = Math.min(aktiv + 1, treffer.length - 1); zeigen(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); aktiv = Math.max(aktiv - 1, 0); zeigen(); }
+      else if (e.key === 'Enter' && aktiv >= 0) { e.preventDefault(); waehlen(aktiv); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); treffer = []; zeigen(); }
+    });
+    feld.addEventListener('blur', function () { setTimeout(function () { box.hidden = true; }, 150); });
   })();
 </script>
 {% endblock %}

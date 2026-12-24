@@ -4,15 +4,18 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.einkauf.ohne_quelle import meldenswert
 from apps.kern.models import Mandant
+from apps.kern.rechte import ist_admin
 from apps.kern.seiten import blaettern
 from apps.shop.models import Shop, ShopArtikel
-from apps.stammdaten.models import (Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, ek_stand, keine_leistung, guenstigster_ek_hinweis, sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text,
+from apps.stammdaten.models import (KENNUNGEN, Artikel, ArtikelMandant, Kategorie, _ek_quelle, ek_je_artikel, ek_ohne_import, ek_stand, keine_leistung, guenstigster_ek_hinweis, sonder_ek_hinweis, vk_unter_ek, vk_unter_ek_text,
                                     preisliste_stand,
                                     kennungen_filter)
 from apps.stammdaten.preise import gruppen_kalkulation
@@ -20,9 +23,12 @@ from apps.verkauf.views import mit_mandant
 
 from apps.verkauf.models import Beleg, Position
 
-from .models import Bewegungsart, Lagerbewegung, Reparaturbewegung, Seriennummer, bestand, reparaturbestand, reserviert, reserviert_je_artikel
-from .services import (buche_manuell, inventur, reparatur_ausbuchen, reparatur_umbuchen, retoure_aus_gutschrift,
-                       seriennummer_wieder_einlagern, seriennummern_einlagern, seriennummern_zuordnen, umbuchen, zeilen)
+from .models import (Bewegungsart, Lagerbewegung, Reparaturbewegung, Seriennummer, Zaehlung, bestand, reparaturbestand, reserviert,
+                     reserviert_je_artikel)
+from .services import (artikel_zum_code, buche_manuell, inventur, inventur_abschliessen, preisaenderung_ausfuehren,
+                       preisaenderung_planen, preisaenderung_recht, preisaenderung_stand, reparatur_ausbuchen, reparatur_umbuchen,
+                       retoure_aus_gutschrift, seriennummer_wieder_einlagern, seriennummern_einlagern, seriennummern_zuordnen,
+                       umbuchen, zaehlung_addieren, zaehlung_korrigieren, zeilen)
 
 MANUELL = [Bewegungsart.WARENEINGANG, Bewegungsart.EIGENVERBRAUCH, Bewegungsart.RETOURE, Bewegungsart.KORREKTUR]
 
@@ -170,11 +176,51 @@ def uebersicht(request):
 SAMMEL_MAX = 500  # mehr als eine Seite ist nie markiert; Schutz gegen übergroße Anfragen
 
 
+PREIS_VORSCHAU_ZEILEN = 30
+
+
+def _preis_eingaben(request):
+    """(Prozent, Stufen, Stufenwahl) aus dem Formular der Sammeländerung."""
+    prozent = zahl(request.POST.get("prozent", "").replace("%", "").replace(" ", ""))
+    if prozent is None:
+        raise ValueError("Bitte die Preisänderung in Prozent eingeben, z. B. 5 oder -5.")
+    wahl = request.POST.get("stufe", "")
+    return prozent, ((int(wahl),) if wahl in ("1", "2", "3") else (1, 2, 3)), wahl
+
+
+def _preis_aktion(request, aktion, artikel, ziel):
+    """VK der markierten Artikel in Prozent ändern: erst Vorschau („preis“), dann ausführen („preis_ausfuehren“)."""
+    try:
+        prozent, stufen, wahl = _preis_eingaben(request)
+        if aktion == "preis_ausfuehren":
+            anzahl = preisaenderung_ausfuehren([a.pk for a in artikel], prozent, stufen, request.POST.get("stand", ""),
+                                               ist_admin(request.user))
+            messages.success(request, f"VK bei {anzahl} Artikel(n) geändert.")
+            return redirect(ziel)
+        plan = preisaenderung_planen(artikel, prozent, stufen)
+        preisaenderung_recht(plan, ist_admin(request.user))
+    except ValueError as fehler:
+        messages.error(request, str(fehler))
+        return redirect(ziel)
+    u = plan["uebersprungen"]
+    gruende = [(u["fix"], "„VK fest“ (Preis-Radar, bleibt unverändert)"),
+               (u["aufschlag"], "ohne festen VK in der gewählten Stufe (folgt EK + Aufschlag)"),
+               (u["system"], "Komplettsystem (Preis kommt aus der Systemvorlage)")]
+    zeilen_ = sorted(plan["zeilen"], key=lambda z: not z["warnungen"])  # Warnungen zuerst, damit man sie sieht
+    return render(request, "lager/preis_vorschau.html", {
+        "zeilen": zeilen_[:PREIS_VORSCHAU_ZEILEN], "weitere": max(len(zeilen_) - PREIS_VORSCHAU_ZEILEN, 0),
+        "preise": len(zeilen_), "anzahl": len({z["artikel"].pk for z in zeilen_}),
+        "warnungen": sum(1 for z in zeilen_ if z["warnungen"]), "gruende": [(len(liste), text) for liste, text in gruende if liste],
+        "artikel": artikel, "prozent": prozent, "prozent_text": f"{prozent:+f}".replace(".", ","), "stufe": wahl,
+        "stand": preisaenderung_stand(plan), "zurueck": request.POST.get("zurueck", ""), "ziel": ziel})
+
+
 @mit_mandant
 @require_POST
 def sammelaktion(request):
-    """Markierte Artikel aus Artikel & Bestand auf einmal einer Kategorie zuordnen oder (nicht) aktiv setzen
-    (Wunsch des Nutzers 10.12.2026). Jeder Artikel wird einzeln gespeichert, damit Änderungsprotokoll und Historie stimmen.
+    """Markierte Artikel aus Artikel & Bestand auf einmal einer Kategorie zuordnen, (nicht) aktiv oder on-/offline setzen, den
+    Lagerplatz setzen oder den VK in Prozent ändern (Wünsche des Nutzers 10.12. und 24.12.2026). Jeder Artikel wird einzeln
+    gespeichert, damit Änderungsprotokoll und Historie stimmen.
     Löschen gibt es hier bewusst nicht: Artikel aus Belegen müssen erhalten bleiben."""
     from django.urls import reverse
     zurueck = request.POST.get("zurueck", "")
@@ -206,6 +252,30 @@ def sammelaktion(request):
                 a.nicht_aktiv = wert
                 a.save()
         messages.success(request, f"{len(geaendert)} Artikel " + ("auf „nicht aktiv“ gesetzt." if wert else "wieder aktiv gesetzt."))
+    elif aktion in ("online", "offline"):  # gilt am Artikel, also für beide Mandanten
+        wert = aktion == "online"
+        geaendert = [a for a in artikel if a.online != wert]
+        with transaction.atomic():
+            for a in geaendert:
+                a.online = wert
+                a.save()
+        messages.success(request, f"{len(geaendert)} Artikel " + ("online gestellt." if wert else "offline gestellt."))
+    elif aktion == "lagerplatz":  # je Mandant
+        platz = request.POST.get("lagerplatz", "").strip()[:40]
+        if not platz:
+            messages.error(request, "Bitte einen Lagerplatz eingeben.")
+            return redirect(ziel)
+        anzahl = 0
+        with transaction.atomic():
+            for a in artikel:
+                daten, _ = ArtikelMandant.objects.get_or_create(artikel=a, mandant=request.mandant)
+                if daten.lagerplatz != platz:
+                    daten.lagerplatz = platz
+                    daten.save()
+                    anzahl += 1
+        messages.success(request, f"Lagerplatz „{platz}“ bei {anzahl} Artikel(n) gesetzt ({request.mandant.kurzname}).")
+    elif aktion in ("preis", "preis_ausfuehren"):
+        return _preis_aktion(request, aktion, artikel, ziel)
     else:
         messages.error(request, "Unbekannte Aktion.")
     return redirect(ziel)
@@ -597,14 +667,22 @@ def inventur_liste(request):
     if request.method == "POST":
         gebucht = 0
         gesendet = [k[9:] for k, v in request.POST.items() if k.startswith("gezaehlt_") and k[9:].isdigit() and v.strip()]
+        verworfen = []
         for a in lagerartikel.filter(pk__in=gesendet).order_by("nummer"):
             wert = request.POST.get(f"gezaehlt_{a.pk}", "").strip()
             if wert:
                 try:
-                    gebucht += bool(inventur(request.mandant, a, zahl(wert), request.user, soll=zahl(request.POST.get(f"soll_{a.pk}"))))
+                    buchung, ersetzt = inventur_abschliessen(request.mandant, a, zahl(wert), request.user,
+                                                             soll=zahl(request.POST.get(f"soll_{a.pk}")),
+                                                             handy=zahl(request.POST.get(f"zaehlung_{a.pk}")))
+                    gebucht += bool(buchung)
+                    if ersetzt:
+                        verworfen.append(a.nummer)
                 except ValueError as fehler:
                     messages.error(request, f"{a.nummer}: {fehler}")
         messages.success(request, f"{gebucht} Differenzbuchung(en) erstellt.")
+        if verworfen:
+            messages.warning(request, "Die offene Handy-Zählung wurde durch die Zählliste ersetzt: " + ", ".join(verworfen))
         return redirect(request.get_full_path())
     zeilen_, q, kategorie, nicht_aktiv = _inventur_zeilen(request)
     ausgabe = request.GET.get("ausgabe", "")
@@ -614,7 +692,126 @@ def inventur_liste(request):
     seite, parameter = blaettern(request, zeilen_, 100)
     return render(request, "lager/inventur.html", {
         "zeilen": seite.object_list, "seite": seite, "parameter": parameter, "q": q, "kategorie": kategorie,
-        "nicht_aktiv": nicht_aktiv, "kategorien": kategorien_baum()})
+        "nicht_aktiv": nicht_aktiv, "kategorien": kategorien_baum(),
+        "handy_offen": Zaehlung.objects.filter(mandant=request.mandant).count()})
+
+
+# ---- Inventur am Handy (Auftrag 24.12.2026) ---------------------------------------------------------
+
+HANDY_LISTE = 30  # zuletzt gezählte Positionen auf der Zählseite
+
+
+def _handy_liste(mandant) -> dict:
+    offen = Zaehlung.objects.filter(mandant=mandant).select_related("artikel", "benutzer")
+    return {"zaehlungen": offen[:HANDY_LISTE], "zaehlungen_gesamt": offen.count()}
+
+
+def _handy_liste_html(request) -> str:
+    return render_to_string("lager/_zaehlungen.html", _handy_liste(request.mandant), request=request)
+
+
+def _handy_artikel(mandant, a) -> dict:
+    """Angaben zum gescannten Artikel; „codes“ = was beim nächsten Scan als derselbe Artikel zählt."""
+    daten = ArtikelMandant.objects.filter(artikel=a, mandant=mandant).first()
+    z = Zaehlung.objects.filter(artikel=a, mandant=mandant).first()
+    soll = bestand(mandant, a)
+    hinweise = []
+    if a.nicht_aktiv:
+        hinweise.append("Artikel ist nicht aktiv.")
+    if z is not None and z.soll != soll:
+        hinweise.append("Der Bestand hat sich seit der ersten Zählung geändert – Zählung unten verwerfen und neu zählen.")
+    return {"id": a.pk, "nummer": a.nummer, "bezeichnung": a.bezeichnung, "platz": daten.lagerplatz if daten else "",
+            "gezaehlt": _mengentext(z.menge if z else Decimal("0")), "soll": _mengentext(soll), "hinweis": " ".join(hinweise),
+            "codes": [w.strip().lower() for w in [a.nummer, *[getattr(a, f) for f in KENNUNGEN]] if w.strip()]}
+
+
+def _mengentext(menge) -> str:
+    return f"{menge.normalize():f}".replace(".", ",")
+
+
+def _mandant_passt(request) -> bool:
+    """Wurde in einem anderen Tab der Mandant gewechselt, darf nichts beim falschen Mandanten landen."""
+    return request.POST.get("mandant") == str(request.mandant.pk)
+
+
+MANDANT_GEWECHSELT = "Der Mandant wurde gewechselt – bitte die Seite neu laden. Nichts gespeichert."
+
+
+@mit_mandant
+def inventur_handy(request):
+    """Zählmaske fürs Handy: Scanfeld (Kamera, Handscanner oder Tastatur), Menge, zuletzt gezählte Positionen."""
+    return render(request, "lager/inventur_handy.html", _handy_liste(request.mandant))
+
+
+@mit_mandant
+def inventur_handy_artikel(request):
+    """Code (oder gewählter Artikel) nachschlagen. Bucht und speichert nichts."""
+    pk = request.GET.get("artikel", "")
+    code = request.GET.get("code", "").strip()
+    if pk.isdigit():
+        treffer = list(Artikel.objects.filter(pk=pk, typ="A"))
+    else:
+        treffer = artikel_zum_code(code)
+    if not treffer:
+        return JsonResponse({"ok": False, "meldung": f"Unbekannter Code „{code}“ – kein Lagerartikel. Nichts gezählt."})
+    if len(treffer) > 1:
+        return JsonResponse({"ok": False, "meldung": f"„{code}“ passt zu mehreren Artikeln – bitte wählen.",
+                             "auswahl": [{"id": a.pk, "text": f"{a.nummer} – {a.bezeichnung}"} for a in treffer]})
+    return JsonResponse({"ok": True, "artikel": _handy_artikel(request.mandant, treffer[0])})
+
+
+@mit_mandant
+@require_POST
+def inventur_handy_zaehlen(request):
+    """Menge zur offenen Zählung addieren."""
+    if not _mandant_passt(request):
+        return JsonResponse({"ok": False, "meldung": MANDANT_GEWECHSELT})
+    pk = request.POST.get("artikel", "")
+    a = Artikel.objects.filter(pk=pk).first() if pk.isdigit() else None
+    if a is None:
+        return JsonResponse({"ok": False, "meldung": "Artikel nicht gefunden. Nichts gezählt."})
+    try:
+        z = zaehlung_addieren(request.mandant, a, zahl(request.POST.get("menge")), request.user)
+    except ValueError as fehler:
+        return JsonResponse({"ok": False, "meldung": str(fehler)})
+    return JsonResponse({"ok": True, "meldung": f"{a.nummer}: gespeichert, jetzt {_mengentext(z.menge)} gezählt.",
+                         "artikel": _handy_artikel(request.mandant, a), "liste": _handy_liste_html(request)})
+
+
+@mit_mandant
+@require_POST
+def inventur_handy_korrigieren(request):
+    """Gezählte Menge einer Zeile ändern oder die Zählung verwerfen (aktion=verwerfen)."""
+    if not _mandant_passt(request):
+        return JsonResponse({"ok": False, "meldung": MANDANT_GEWECHSELT})
+    pk = request.POST.get("zaehlung", "")
+    z = Zaehlung.objects.filter(pk=pk, mandant=request.mandant).select_related("artikel").first() if pk.isdigit() else None
+    try:
+        if z is None:
+            raise ValueError("Diese Zählung gibt es nicht mehr (schon gebucht oder verworfen).")
+        verwerfen = request.POST.get("aktion") == "verwerfen"
+        menge = None
+        if not verwerfen:
+            menge = zahl(request.POST.get("menge"))
+            if menge is None:
+                raise ValueError("Menge fehlt.")
+        zaehlung_korrigieren(request.mandant, z, menge, zahl(request.POST.get("alt")), request.user)
+    except ValueError as fehler:
+        return JsonResponse({"ok": False, "meldung": str(fehler), "liste": _handy_liste_html(request)})
+    text = "Zählung verworfen." if verwerfen else f"gezählt jetzt {_mengentext(menge)}."
+    return JsonResponse({"ok": True, "meldung": f"{z.artikel.nummer}: {text}", "liste": _handy_liste_html(request)})
+
+
+@mit_mandant
+def inventur_handy_pruefen(request):
+    """Alle offenen Handy-Zählungen mit Differenz; gebucht wird über dieselbe Vorschau und denselben Weg wie beim Einlesen."""
+    zeilen_ = []
+    for z in Zaehlung.objects.filter(mandant=request.mandant).select_related("artikel").order_by("artikel__nummer"):
+        jetzt = bestand(request.mandant, z.artikel)
+        zeilen_.append({"artikel": z.artikel, "soll": z.soll, "gezaehlt": z.menge, "differenz": z.menge - z.soll,
+                        "handy": z.menge, "geaendert": jetzt != z.soll})
+    return render(request, "lager/inventur_import.html", {
+        "zeilen": zeilen_, "handy": True, "abweichungen": sum(1 for z in zeilen_ if z["differenz"])})
 
 
 @mit_mandant

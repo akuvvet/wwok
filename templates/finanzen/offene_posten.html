@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load l10n %}
 {% block titel %}Offene Posten – wwok{% endblock %}
 {% block inhalt %}
 <div class="karte">
@@ -7,6 +8,9 @@
     <a class="knopf {% if nur %}leise{% endif %}" href="?q={{ q|urlencode }}{% if kunde %}&kunde={{ kunde.pk }}{% endif %}{% if sort %}&sort={{ sort }}{% endif %}">Alle</a>
     <a class="knopf {% if nur != 'ueberfaellig' %}leise{% endif %}" href="?nur=ueberfaellig&q={{ q|urlencode }}{% if kunde %}&kunde={{ kunde.pk }}{% endif %}{% if sort %}&sort={{ sort }}{% endif %}">Überfällige</a>
     {% if kunde %}<a class="knopf leise" href="{% url 'finanzen:kontoauszug' kunde.pk %}">Kontoauszug</a>{% endif %}
+    <span class="fein">Liste exportieren:</span>
+    <a class="knopf leise" href="?{% if export %}{{ export }}&{% endif %}ausgabe=xlsx">Excel</a>
+    <a class="knopf leise" href="?{% if export %}{{ export }}&{% endif %}ausgabe=csv">CSV</a>
   </p>
   <form method="get" class="zeile">
     <input type="search" name="q" value="{{ q }}" placeholder="Kunde oder Belegnummer">
@@ -22,17 +26,40 @@
     <div>Gutschriften / Guthaben<br><strong>{{ summen.gutschriften|floatformat:"2g" }} €</strong>{% if summen.gutschriften %} <small class="fein">im Beleg verrechnen oder auszahlen</small>{% endif %}</div>
     <div>Gesamt offen<br><strong>{{ summen.gesamt|floatformat:"2g" }} €</strong></div>
   </div>
+  <form method="post" action="{% url 'finanzen:mahnwesen_erinnern' %}" id="opform">{% csrf_token %}
+  <input type="hidden" name="zurueck" value="{{ request.get_full_path }}">
   <table>
-    <tr><th>Beleg</th><th>Kunde</th><th>Datum</th><th><a href="{{ kopf.faellig.url }}">fällig {{ kopf.faellig.pfeil }}</a></th><th class="zahl">Brutto</th><th class="zahl">bezahlt/verrechnet</th><th class="zahl"><a href="{{ kopf.offen.url }}">offen {{ kopf.offen.pfeil }}</a></th><th class="zahl"><a href="{{ kopf.ueberfaellig.url }}">überfällig {{ kopf.ueberfaellig.pfeil }}</a></th><th>Mahnstufe</th></tr>
+    <tr><th><input type="checkbox" id="opalle" title="alle / keine" aria-label="alle auswählen"></th><th>Beleg</th><th>Kunde</th><th>Datum</th><th><a href="{{ kopf.faellig.url }}">fällig {{ kopf.faellig.pfeil }}</a></th><th class="zahl">Brutto</th><th class="zahl">bezahlt/verrechnet</th><th class="zahl"><a href="{{ kopf.offen.url }}">offen {{ kopf.offen.pfeil }}</a></th><th class="zahl"><a href="{{ kopf.ueberfaellig.url }}">überfällig {{ kopf.ueberfaellig.pfeil }}</a></th><th>Mahnstufe</th><th class="aktionszelle"></th></tr>
     {% for z in zeilen %}
-    <tr><td>{% if z.ist_gutschrift %}<a href="{% if z.beleg.vorgaenger_id %}{% url 'finanzen:beleg' z.beleg.vorgaenger_id %}{% else %}{% url 'verkauf:beleg' z.beleg.pk %}{% endif %}">{{ z.beleg.nummer }}</a>{% else %}<a href="{% url 'finanzen:beleg' z.beleg.pk %}">{{ z.beleg.nummer }}</a>{% include "verkauf/versand_marke.html" with b=z.beleg %}{% endif %}</td>
+    <tr><td><input type="checkbox" name="auswahl" value="{{ z.beleg.pk }}" data-offen="{{ z.offen|unlocalize }}" aria-label="{{ z.beleg.nummer }} auswählen"></td>
+        <td>{% if z.ist_gutschrift %}<a href="{% if z.beleg.vorgaenger_id %}{% url 'finanzen:beleg' z.beleg.vorgaenger_id %}{% else %}{% url 'verkauf:beleg' z.beleg.pk %}{% endif %}">{{ z.beleg.nummer }}</a>{% else %}<a href="{% url 'finanzen:beleg' z.beleg.pk %}">{{ z.beleg.nummer }}</a>{% include "verkauf/versand_marke.html" with b=z.beleg %}{% endif %}</td>
         <td><a href="{% url 'finanzen:offene_posten' %}?kunde={{ z.beleg.kunde.pk }}">{{ z.beleg.kunde.name1 }}</a></td>
         <td>{{ z.beleg.belegdatum|date:"d.m.Y" }}</td><td>{{ z.faellig|date:"d.m.Y" }}</td>
         <td class="zahl">{{ z.beleg.summe_brutto|floatformat:"2g" }}</td><td class="zahl">{{ z.erledigt|floatformat:"2g" }}</td>
         <td class="zahl"><strong>{{ z.offen|floatformat:"2g" }}</strong></td>
-        <td class="zahl">{% if z.ueberfaellig %}{{ z.ueberfaellig }} Tage{% endif %}</td><td>{{ z.mahnstufe|default:"–" }}</td></tr>
-    {% empty %}<tr><td colspan="9">Keine offenen Posten.</td></tr>{% endfor %}
+        <td class="zahl">{% if z.ueberfaellig %}{{ z.ueberfaellig }} Tage{% endif %}</td><td>{{ z.mahnstufe|default:"–" }}</td>
+        <td class="aktionszelle">{% if z.mahnung_id %}<a class="symbol links" data-tip="Mahnung per E-Mail" aria-label="Mahnung zu {{ z.beleg.nummer }} per E-Mail" href="{% url 'finanzen:mahnung_mail' z.mahnung_id %}"><svg aria-hidden="true"><use href="#i-mahnung"/></svg></a>{% else %}<a class="symbol links" data-tip="Beleg per E-Mail" aria-label="{{ z.beleg.nummer }} per E-Mail" href="{% url 'verkauf:beleg_mail' z.beleg.pk %}"><svg aria-hidden="true"><use href="#i-s-mail"/></svg></a>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="11">Keine offenen Posten.</td></tr>{% endfor %}
   </table>
+  {% if zeilen %}<p class="zeile"><button type="submit" id="opknopf" data-frage="Zahlungserinnerung senden?">Zahlungserinnerung senden</button> <span id="opsumme" aria-live="polite"></span></p>
+  <script>
+  (function () {
+    var f = document.getElementById('opform'), alle = document.getElementById('opalle'), k = document.getElementById('opknopf'), max = {{ sammel_max }};
+    function boxen() { return f.querySelectorAll('input[name=auswahl]'); }
+    function zaehlen() {
+      var n = 0, cent = 0;
+      boxen().forEach(function (b) { if (b.checked) { n++; cent += Math.round(parseFloat(b.dataset.offen) * 100); } });
+      document.getElementById('opsumme').textContent = n ? n + ' ausgewählt · Summe offen ' + (cent / 100).toLocaleString('de-DE', {minimumFractionDigits: 2}) + ' €' : 'Posten mit dem Haken auswählen';
+      k.dataset.frage = 'Zahlungserinnerung für ' + n + ' ausgewählte Posten per E-Mail senden? Nur fällige, noch nicht erinnerte oder gemahnte Rechnungen, höchstens ' + max + ' Mails.';
+      k.disabled = n === 0;
+      alle.checked = n > 0 && n === boxen().length;
+    }
+    alle.addEventListener('change', function () { boxen().forEach(function (b) { b.checked = alle.checked; }); zaehlen(); });
+    f.addEventListener('change', function (e) { if (e.target.name === 'auswahl') zaehlen(); });
+    zaehlen();
+  })();
+  </script>{% endif %}
+  </form>
   {% include "seiten.html" %}
 </div>
 {% if proformas %}

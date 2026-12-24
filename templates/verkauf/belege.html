@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load l10n %}
 {% block titel %}Alle Belege – wwok{% endblock %}
 {% block inhalt %}
 <a href="{% url 'verkauf:start' %}" data-escape style="display:none">zurück</a>
@@ -22,14 +23,23 @@
     <noscript><button type="submit">Filtern</button></noscript>
   </form>
   <p data-zahl aria-live="polite">{{ anzahl }} Belege{% if standard_30 %} (nicht abgeschlossene der letzten 30 Tage) · <a href="?status=&amp;von=">alle anzeigen</a>{% endif %}</p>
+  {# Sammelaktionen: die Haken in der Liste gehören über form="sammel" dazu #}
+  <form method="post" action="{% url 'verkauf:belege_drucken' %}" id="sammel" class="zeile">{% csrf_token %}
+    <span data-auswahl-text aria-live="polite">0 ausgewählt</span>
+    <button type="submit" class="leise" formtarget="_blank" data-sammel>Gemeinsam drucken</button>
+    <button type="submit" class="leise" formaction="{% url 'verkauf:belege_mailen' %}" data-sammel data-mailen>Gemeinsam mailen</button>
+  </form>
   <div data-ergebnis data-mandant="{{ request.mandant.pk }}">
+  {% include "kern/_filter_schnellwahl.html" %}
+  <p class="fein">Gefilterte Liste exportieren: <a href="{% url 'verkauf:belege_export' 'xlsx' %}?{{ parameter }}">Excel</a> ·
+    <a href="{% url 'verkauf:belege_export' 'csv' %}?{{ parameter }}">CSV</a></p>
   <div class="belegliste{% if gewaehlt %} geteilt{% endif %}">
   <div class="scroll">
   <table>
-    <thead><tr><th>Beleg</th><th>Datum</th><th>Kunde</th><th>Referenz</th><th>Status{% status_legende "zahlung" %}</th><th class="zahl">Netto</th><th class="zahl">Brutto</th></tr></thead>
+    <thead><tr><th><input type="checkbox" data-alle aria-label="Alle Belege auf dieser Seite auswählen" title="alle auf dieser Seite"> Beleg</th><th>Datum</th><th>Kunde</th><th>Referenz</th><th>Status{% status_legende "zahlung" %}</th><th class="zahl">Netto</th><th class="zahl">Brutto</th></tr></thead>
     <tbody>
     {% for b in seite.object_list %}
-    <tr data-beleg="{{ b.pk }}" tabindex="{% if gewaehlt.pk == b.pk or not gewaehlt and forloop.first %}0{% else %}-1{% endif %}"{% if gewaehlt.pk == b.pk %} aria-selected="true"{% endif %}><td><a href="{% url 'verkauf:beleg' b.pk %}" title="{{ b.get_art_display }}">{% if b.vorlaeufig or not b.nummer %}{{ b.get_art_display }} {% endif %}{% if b.vorlaeufig %}<span class="marke gesperrt" title="Nicht gespeichert: wird verworfen, wenn er nicht mit „Speichern: abschließen &amp; Nummer vergeben“ gespeichert wird">nicht gespeichert</span>{% else %}{{ b.nummer|default:"(nicht abgeschlossen)" }}{% endif %}</a>{% include "verkauf/versand_marke.html" %}{% if b.vormals %}<small style="display:block;opacity:.7">vormals {{ b.vormals }}</small>{% endif %}</td>
+    <tr data-beleg="{{ b.pk }}" tabindex="{% if gewaehlt.pk == b.pk or not gewaehlt and forloop.first %}0{% else %}-1{% endif %}"{% if gewaehlt.pk == b.pk %} aria-selected="true"{% endif %}><td><input type="checkbox" form="sammel" name="auswahl" value="{{ b.pk }}" data-netto="{{ b.summe_netto|unlocalize }}" data-brutto="{{ b.summe_brutto|unlocalize }}"{% if b.art == "GS" %} data-gutschrift{% endif %} aria-label="{{ b.get_art_display }} {{ b.nummer|default:'ohne Nummer' }} auswählen"> <a href="{% url 'verkauf:beleg' b.pk %}" title="{{ b.get_art_display }}">{% if b.vorlaeufig or not b.nummer %}{{ b.get_art_display }} {% endif %}{% if b.vorlaeufig %}<span class="marke gesperrt" title="Nicht gespeichert: wird verworfen, wenn er nicht mit „Speichern: abschließen &amp; Nummer vergeben“ gespeichert wird">nicht gespeichert</span>{% else %}{{ b.nummer|default:"(nicht abgeschlossen)" }}{% endif %}</a>{% include "verkauf/versand_marke.html" %}{% if b.vormals %}<small style="display:block;opacity:.7">vormals {{ b.vormals }}</small>{% endif %}</td>
       <td>{{ b.belegdatum|date:"d.m.Y" }}</td>
       <td><a href="{% url 'verkauf:kunde' b.kunde_id %}">{{ b.kunde.name1 }}</a></td>
       <td>{{ b.referenz }}</td>
@@ -45,4 +55,39 @@
   </div>
 </div>
 {% include "teilliste.html" %}
+<script>
+  // Mehrfachauswahl: Anzahl und Summe der angehakten Belege; Gutschriften werden abgezogen. Gerechnet wird in Cent.
+  (function () {
+    var bereich = document.querySelector('[data-ergebnis]'), form = document.getElementById('sammel');
+    if (!bereich || !form) return;
+    var text = form.querySelector('[data-auswahl-text]'), knoepfe = form.querySelectorAll('[data-sammel]'), mailen = form.querySelector('[data-mailen]');
+    function haken() { return Array.prototype.slice.call(bereich.querySelectorAll('input[name="auswahl"]')); }
+    function geld(cent) { return (cent / 100).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €'; }
+    function zaehlen() {
+      var alle = haken(), gewaehlt = alle.filter(function (h) { return h.checked; }), netto = 0, brutto = 0, gutschrift = false;
+      gewaehlt.forEach(function (h) {
+        var vz = h.hasAttribute('data-gutschrift') ? -1 : 1;
+        if (vz < 0) gutschrift = true;
+        netto += vz * Math.round(Number(h.dataset.netto) * 100);
+        brutto += vz * Math.round(Number(h.dataset.brutto) * 100);
+      });
+      text.textContent = gewaehlt.length + ' ausgewählt' + (gewaehlt.length ? ', Summe ' + geld(brutto) + ' brutto (netto ' + geld(netto) + ')' + (gutschrift ? ', Gutschriften abgezogen' : '') : '');
+      knoepfe.forEach(function (k) { k.disabled = !gewaehlt.length; });
+      mailen.dataset.frage = gewaehlt.length + ' Beleg(e) per E-Mail an den jeweiligen Empfänger senden?';
+      var kopf = bereich.querySelector('[data-alle]');
+      if (kopf) { kopf.checked = alle.length > 0 && gewaehlt.length === alle.length; kopf.indeterminate = gewaehlt.length > 0 && gewaehlt.length < alle.length; }
+    }
+    bereich.addEventListener('change', function (e) {
+      if (e.target.matches('[data-alle]')) haken().forEach(function (h) { h.checked = e.target.checked; });
+      else if (!e.target.matches('input[name="auswahl"]')) return;
+      zaehlen();
+    });
+    bereich.addEventListener('keydown', function (e) {  // Enter auf einem Haken darf nicht „Gemeinsam drucken“ auslösen
+      if (e.key === 'Enter' && e.target.matches('input[type="checkbox"]')) e.preventDefault();
+    });
+    new MutationObserver(zaehlen).observe(bereich, {childList: true, subtree: true});  // nach Live-Filter: Auswahl neu zählen
+    window.addEventListener('pageshow', zaehlen);
+    zaehlen();
+  })();
+</script>
 {% endblock %}

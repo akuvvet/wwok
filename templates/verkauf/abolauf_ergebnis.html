@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block titel %}Abo-Abrechnung – wwok{% endblock %}
+{% block skript %}
+{% if offen %}<script>
+  // Der Lauf arbeitet in Abschnitten (Zeitgrenze des Servers) und macht von selbst weiter
+  setTimeout(function () { document.getElementById('weiter').requestSubmit(); }, 400);
+</script>{% endif %}
+{% endblock %}
+{% block inhalt %}
+<a href="{% url 'verkauf:abos' %}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>Abo-Abrechnung · Mandant {{ request.mandant }}</h1>
+  {% if offen %}
+  <form method="post" action="{% url 'verkauf:abos_weiter' %}" id="weiter" class="zeile">{% csrf_token %}
+    <strong>Noch {{ offen }} offen – bitte warten …</strong> <button type="submit">Fortsetzen</button>
+  </form>
+  {% endif %}
+  <p>{{ berechnet }} Rechnung(en) erstellt, {{ uebersprungen }} übersprungen.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Aus</th><th>Kunde</th><th>Ergebnis</th></tr></thead>
+    <tbody>
+    {% for e in ergebnis %}<tr><td>{{ e.quelle }}</td><td>{{ e.kunde }}</td>
+      <td>{% if e.rechnung %}<a href="{% url 'verkauf:beleg' e.rechnung.pk %}">{{ e.rechnung.nummer }}</a> ({{ e.rechnung.brutto|floatformat:"2g" }}){% else %}<span style="color:var(--warn)">übersprungen: {{ e.fehler }}</span>{% endif %}
+        {% for h in e.hinweise %}<br>{{ h }}{% endfor %}</td></tr>
+    {% empty %}<tr><td colspan="3">Die ausgewählten Bestellungen sind nicht mehr offen.</td></tr>{% endfor %}
+    </tbody></table></div>
+  <p><a class="knopf leise" href="{% url 'verkauf:abos' %}">Zurück (Esc)</a></p>
+</div>
+{% endblock %}

@@ -11,8 +11,11 @@ from .pdf import mahnung_pdf
 
 
 def empfaenger(mahnung) -> str:
+    return empfaenger_beleg(mahnung.beleg)
+
+
+def empfaenger_beleg(beleg) -> str:
     """Adresse des Ansprechpartners (sonst des Kunden) und die weiteren Rechnungsadressen, ohne Dubletten."""
-    beleg = mahnung.beleg
     ap = beleg.ansprechpartner
     erste = ap.email if ap and ap.email else beleg.kunde.email
     return ", ".join(dict.fromkeys(a for a in [erste] + adressen(beleg.kunde.email_weitere) if a))

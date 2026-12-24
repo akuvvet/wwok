@@ -13,12 +13,15 @@ from django.conf import settings
 HALTBAR_SEKUNDEN = 24 * 3600
 
 
-def _ordner() -> Path:
-    return Path(settings.PRIVAT_ROOT) / "preislisten"
+ORDNER = ("preislisten", "rechnungseingang")  # Unterordner: Preislisten und zu prüfende Lieferantenrechnungen
 
 
-def _pfad(token: str) -> Path:
-    return _ordner() / os.path.basename(token or "")  # basename: kein Ausbruch aus dem Ordner über „../“
+def _ordner(name: str = "preislisten") -> Path:
+    return Path(settings.PRIVAT_ROOT) / name
+
+
+def _pfad(token: str, ordner: str = "preislisten") -> Path:
+    return _ordner(ordner) / os.path.basename(token or "")  # basename: kein Ausbruch aus dem Ordner über „../“
 
 
 def aufraeumen(jetzt=None) -> int:
@@ -26,7 +29,7 @@ def aufraeumen(jetzt=None) -> int:
     (MEDIA_ROOT/tmp/preislisten). Gibt die Anzahl der gelöschten Dateien zurück."""
     jetzt = jetzt or time.time()
     geloescht = 0
-    for ordner, alles in ((_ordner(), False), (Path(settings.MEDIA_ROOT) / "tmp" / "preislisten", True)):
+    for ordner, alles in (*((_ordner(n), False) for n in ORDNER), (Path(settings.MEDIA_ROOT) / "tmp" / "preislisten", True)):
         if not ordner.is_dir():
             continue
         for datei in ordner.iterdir():
@@ -39,24 +42,24 @@ def aufraeumen(jetzt=None) -> int:
     return geloescht
 
 
-def speichern(inhalt: bytes, name: str) -> str:
+def speichern(inhalt: bytes, name: str, unterordner: str = "preislisten") -> str:
     """Legt die Datei ab und gibt das Token zurück (zufällig, enthält den Dateinamen für die spätere Anzeige)."""
     aufraeumen()
-    ordner = _ordner()
+    ordner = _ordner(unterordner)
     ordner.mkdir(parents=True, exist_ok=True)
     token = f"{uuid.uuid4().hex}__{os.path.basename(name or 'datei')}"
     (ordner / token).write_bytes(inhalt)
     return token
 
 
-def lesen(token: str):
+def lesen(token: str, unterordner: str = "preislisten"):
     """(Inhalt, Dateiname) oder None, wenn die Datei nicht (mehr) vorhanden ist."""
-    pfad = _pfad(token)
+    pfad = _pfad(token, unterordner)
     if not token or not pfad.is_file():
         return None
     return pfad.read_bytes(), token.split("__", 1)[-1]
 
 
-def loeschen(token: str) -> None:
+def loeschen(token: str, unterordner: str = "preislisten") -> None:
     if token:
-        _pfad(token).unlink(missing_ok=True)
+        _pfad(token, unterordner).unlink(missing_ok=True)

@@ -22,7 +22,8 @@
       if (form.dataset.ustSatz !== satz) {
         form.dataset.ustSatz = satz;
         var b = form.querySelector('[data-ust=brutto]'), n = form.querySelector('[data-ust=netto]');
-        if (!window.wwokUst) {} else if (b && b.value.trim()) window.wwokUst(b); else if (n && n.value.trim()) window.wwokUst(n);
+        var vorbelegt = form.dataset.geladen !== '1' && b && n && b.value.trim() && n.value.trim();  // beim Öffnen nichts überschreiben
+        if (!window.wwokUst || vorbelegt) {} else if (b && b.value.trim()) window.wwokUst(b); else if (n && n.value.trim()) window.wwokUst(n);
       }
       if (o && form.wwokWaehrung) form.wwokWaehrung(o.dataset.waehrung || 'EUR');
       return satz === '0' ? ' · ohne USt (' + (o.dataset.steuerart === '2' ? 'EG-Ausland' : 'Drittland') + ')' : '';
@@ -40,10 +41,11 @@
     feld.addEventListener('input', pruefen);
     feld.addEventListener('change', pruefen);
     pruefen();
+    feld.closest('form').dataset.geladen = '1';
 
     // Freie Wareneingänge des gewählten Lieferanten zum Anhaken laden; Summe und Differenz zum Netto sofort
     var box = document.getElementById('re-we'), zeilen = document.getElementById('re-we-zeilen'),
-        leer = document.getElementById('re-we-leer'), netto = document.getElementById('re-netto'), geladen = '', nettoVonHand = !!netto.value.trim();
+        leer = document.getElementById('re-we-leer'), netto = document.getElementById('re-netto'), geladen = '', nettoVonHand = !!netto.value.trim() || !!netto.form.dataset.datei;  // aus einer Datei vorbelegt: nichts überschreiben
     var vorwahl = (document.getElementById('re-we-vorwahl').value || '').split(',');  // nach einem Fehler: wieder angehakt
     if (!box) return;
     var fmt = function (z) { return z.toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €'; };
@@ -111,18 +113,24 @@
     <div><label for="re-bis">fällig bis</label><input type="date" id="re-bis" name="bis" value="{{ bis|date:'Y-m-d' }}"></div>
     <noscript><button type="submit" class="leise">Suchen</button></noscript>
   </form>
-  {% if sicht != 'zahlung' %}<form method="post" action="{% url 'einkauf:rechnung_neu' %}" class="zeile" id="rechnung-erfassen" data-ust-gruppe>{% csrf_token %}<input type="hidden" name="zurueck" value="{{ request.get_full_path }}">
+  {% if sicht != 'zahlung' %}{% if pdf %}{% include "einkauf/_rechnung_pruefen.html" %}{% endif %}
+  <form method="post" action="{% url 'einkauf:rechnung_neu' %}" class="zeile" id="rechnung-erfassen" data-ust-gruppe{% if pdf %} data-datei="1"{% endif %}>{% csrf_token %}<input type="hidden" name="zurueck" value="{{ request.get_full_path }}">
+    {% if pdf %}<input type="hidden" name="pdf" value="{{ pdf.id }}">{% endif %}
     {% if entwurf.fehler %}<p class="warnung" style="flex-basis:100%;margin:0" role="alert">Nicht gespeichert: {{ entwurf.fehler }}</p>{% endif %}
     <div><label for="lieferantsuche">Lieferant (Name, Kurzname oder Nummer tippen)</label>
       <input id="lieferantsuche" name="lieferant_text" list="lieferantenliste" size="30" autocomplete="off" required value="{{ entwurf.lieferant_text }}">
       <input type="hidden" name="lieferant" id="lieferantid" value="{{ entwurf.lieferant }}">
       <datalist id="lieferantenliste">{% for l in lieferanten %}<option value="{{ l.kurz }} – {{ l.name1 }} ({{ l.nummer }})" data-pk="{{ l.pk }}" data-kurz="{{ l.kurz }}" data-nummer="{{ l.nummer }}" data-steuerart="{{ l.steuerart }}" data-waehrung="{{ l.waehrung }}"></option>{% endfor %}</datalist>
-      <small id="lieferant-info" class="fein" style="display:block;min-height:1.2em" aria-live="polite"></small></div>
-    <div><label>Rechnungsnr.</label><input name="rechnungsnummer" size="14" required value="{{ entwurf.rechnungsnummer }}"></div>
-    <div><label>Datum</label><input type="date" name="datum" value="{{ entwurf.datum|default:heute }}" required></div>
-    <div><label>Netto</label><input name="netto" id="re-netto" size="9" inputmode="decimal" value="{{ entwurf.netto }}" data-ust="netto" title="Netto eingeben → Brutto mit 19 % (Lieferant im Ausland: ohne USt); oder Brutto eingeben → Netto"></div>
-    <div><label>Brutto</label><input name="brutto" size="9" inputmode="decimal" required value="{{ entwurf.brutto }}" data-ust="brutto"></div>
+      <small id="lieferant-info" class="fein" style="display:block;min-height:1.2em" aria-live="polite"></small>{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.lieferant %}</div>
+    <div><label>Rechnungsnr.</label><input name="rechnungsnummer" size="14" required value="{{ entwurf.rechnungsnummer }}">{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.rechnungsnummer %}</div>
+    <div><label>Datum</label><input type="date" name="datum" value="{% if pdf %}{{ entwurf.datum }}{% else %}{{ entwurf.datum|default:heute }}{% endif %}" required>{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.datum %}</div>
+    <div><label>Netto</label><input name="netto" id="re-netto" size="9" inputmode="decimal" value="{{ entwurf.netto }}" data-ust="netto" title="Netto eingeben → Brutto mit 19 % (Lieferant im Ausland: ohne USt); oder Brutto eingeben → Netto"{% if pdf %} required{% endif %}>{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.netto %}</div>
+    <div><label>Brutto</label><input name="brutto" size="9" inputmode="decimal" required value="{{ entwurf.brutto }}" data-ust="brutto">{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.brutto %}</div>
     {% include "einkauf/_waehrung.html" with waehrung=entwurf.waehrung|default:"EUR" betrag_fremd=entwurf.betrag_fremd %}
+    {% if pdf %}<div><label for="re-faellig">fällig am</label><input type="date" id="re-faellig" name="faellig" value="{{ entwurf.faellig }}">{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.faellig %}</div>
+    <div><label for="re-skonto">Skonto %</label><input id="re-skonto" name="skonto_prozent" size="5" inputmode="decimal" value="{{ entwurf.skonto_prozent }}">{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.skonto_prozent %}</div>
+    <div><label for="re-skonto-bis">Skonto bis</label><input type="date" id="re-skonto-bis" name="skonto_bis" value="{{ entwurf.skonto_bis }}">{% include "einkauf/_erkannt.html" with ok=pdf.erkannt.skonto_bis %}</div>
+    <p class="fein" style="flex-basis:100%;margin:0">Fälligkeit und Skonto leer = laut Zahlungsbedingung des Lieferanten.</p>{% endif %}
     <input type="hidden" id="re-we-vorwahl" value="{{ entwurf.wareneingaenge|join:',' }}">
     <button type="submit">Erfassen</button>
     <div id="re-we" style="flex-basis:100%" data-url="{% url 'einkauf:rechnung_wareneingaenge' %}" hidden>
@@ -136,14 +144,14 @@
     </div>
     <p id="re-we-leer" class="fein" style="flex-basis:100%;margin:6px 0 0" hidden>Keine freien gebuchten Wareneingänge bei diesem Lieferanten.</p>
   </form>
-  <form method="post" action="{% url 'einkauf:rechnung_erechnung' %}" enctype="multipart/form-data" class="zeile" style="margin-top:10px">{% csrf_token %}
-    <div><label>E-Rechnung einlesen (XRechnung/ZUGFeRD: XML oder PDF)</label><input type="file" name="datei" accept=".xml,.pdf"></div>
-    <button type="submit" class="leise">Einlesen</button>
-  </form>{% endif %}
+  {% include "einkauf/_rechnung_hochladen.html" %}{% endif %}
 </div>
 {% if sepa_avis %}<div class="karte" id="sepa-avis">
   <h2>Zahlungsavis zum SEPA-Export (Ausführung {{ sepa_avis.datum|date:"d.m.Y" }})</h2>
   <p class="fein">Die Lieferanten wissen so, welche Rechnungen mit der Überweisung bezahlt werden.</p>
+  {% if sepa_avis.offen %}<form method="post" action="{% url 'einkauf:sepa_avis_alle' %}" style="margin-bottom:8px">{% csrf_token %}
+    <input type="hidden" name="weiter" value="{{ request.get_full_path }}">
+    <button type="submit" data-frage="Zahlungsavis an alle Lieferanten dieses Laufs per E-Mail senden ({{ sepa_avis.offen }} noch nicht gesendet)?">Avis an alle Lieferanten dieses Laufs senden</button></form>{% endif %}
   <div class="scroll"><table>
     <tr><th>Lieferant</th><th>Rechnungen</th><th class="zahl">Zahlung</th><th></th></tr>
     {% for g in sepa_avis.gruppen %}<tr>

@@ -87,6 +87,21 @@ class ShopwareClient:
         """Statuswechsel der Bestellung im Shop, z. B. aktion „process“: Offen → In Bearbeitung."""
         self.api("POST", f"/api/_action/order/{bestell_id}/state/{aktion}", {})
 
+    def lieferung_zur_bestellung(self, bestell_id: str) -> tuple:
+        """(ID, vorhandene trackingCodes) der Lieferung (order_delivery) einer Bestellung: die Hauptlieferung, sonst die mit
+        den höchsten Versandkosten (Shopware legt für Versandrabatte weitere Lieferungen an)."""
+        daten = self.bestellungen(ids=[bestell_id]).get("data") or []
+        lieferungen = [d for d in ((daten[0].get("deliveries") or []) if daten else []) if d and d.get("id")]
+        if not lieferungen:
+            raise ShopFehler("Die Bestellung hat im Shop keine Lieferung (oder ist dort nicht mehr vorhanden).")
+        haupt = daten[0].get("primaryOrderDeliveryId")
+        lieferung = next((d for d in lieferungen if d["id"] == haupt), None) or max(
+            lieferungen, key=lambda d: (d.get("shippingCosts") or {}).get("totalPrice") or 0)
+        return lieferung["id"], list(lieferung.get("trackingCodes") or [])
+
+    def sendungsnummern_setzen(self, lieferung_id: str, codes: list):
+        self.api("PATCH", f"/api/order-delivery/{lieferung_id}", {"trackingCodes": codes})
+
     def produkt_ids(self, nummern: list) -> dict:
         """productNumber → Produkt-ID im Shop."""
         ergebnis = {}

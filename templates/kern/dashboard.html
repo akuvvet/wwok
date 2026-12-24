@@ -244,13 +244,10 @@
 
   <section class="karte db-s4" aria-labelledby="db-h-arbeit">
     <h2 id="db-h-arbeit">Was ist zu tun</h2>
-    <p class="db-unter">Arbeitsliste</p>
+    <p class="db-unter"><a href="{% url 'heute' %}">Heute dran: {{ arbeit.gesamt }} offen</a></p>
     <div class="db-arbeit">
-      <a href="{% url 'werkstatt:liste' %}"><span>Offene Reparaturen</span><strong>{{ arbeit.reparaturen }}</strong></a>
-      <a href="{% url 'finanzen:mahnwesen' %}"><span>Mahnfällige Rechnungen</span><strong {% if arbeit.mahnungen %}class="db-ab"{% endif %}>{{ arbeit.mahnungen }}</strong></a>
-      <a href="{% url 'shop:uebersicht' %}"><span>Shop-Bestellungen im Zeitraum</span><strong>{{ arbeit.shop_bestellungen }}</strong></a>
-      <a href="{% url 'verkauf:belege' %}?art=AN&status=dashboard"><span>Offene Angebote (gültig, ohne Folgebeleg)</span><strong>{{ arbeit.angebote }}</strong></a>
-      <a href="{% url 'verkauf:start' %}"><span>Fällige Wiedervorlagen</span><strong {% if arbeit.wiedervorlagen %}class="db-ab"{% endif %}>{{ arbeit.wiedervorlagen }}</strong></a>
+      {% for g in arbeit.gruppen %}<a href="{{ g.url }}"><span>{{ g.titel }}</span><strong>{{ g.anzahl }}</strong></a>
+      {% empty %}<p class="db-leise">Alles erledigt.</p>{% endfor %}
     </div>
   </section>
 

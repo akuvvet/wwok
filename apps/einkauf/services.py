@@ -1182,6 +1182,21 @@ def rechnung_erfassen(mandant, lieferant, rechnungsnummer, datum, netto, brutto,
     return r
 
 
+def rechnung_fristen(r, faellig=None, skonto_prozent=None, skonto_bis=None) -> None:
+    """Fälligkeit und Skonto laut Rechnung statt laut Zahlungsbedingung des Lieferanten (beim Prüfen eines PDFs); leer = unverändert."""
+    if faellig is None and skonto_prozent is None and skonto_bis is None:
+        return
+    if faellig is not None:
+        if faellig < r.datum:
+            raise ValueError("„Fällig am“ liegt vor dem Rechnungsdatum.")
+        r.faellig = faellig
+    if skonto_prozent is not None or skonto_bis is not None:
+        if skonto_prozent is None or skonto_bis is None or not Decimal("0") < skonto_prozent < 100 or skonto_bis < r.datum:
+            raise ValueError("Skonto bitte mit Prozentsatz und „Skonto bis“ (nicht vor dem Rechnungsdatum) angeben.")
+        r.skonto_prozent, r.skonto_bis = skonto_prozent, skonto_bis
+    r.save()
+
+
 def rechnung_loeschen(rechnung, notiz, benutzer=None) -> list:
     """Offene Rechnung löschen, die Zuordnung der Wareneingänge entfällt damit. Notiz und Benutzer stehen vor dem Löschen in
     der Historie und bleiben so im Änderungsprotokoll. Gibt die Nummern der frei gewordenen Wareneingänge zurück."""

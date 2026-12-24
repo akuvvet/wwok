@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titel %}Heute dran – wwok{% endblock %}
+{% block inhalt %}
+<div class="karte">
+  <h1>Heute dran</h1>
+  {% if nur %}<p><a href="{% url 'heute' %}">Alle Aufgaben</a></p>
+  {% elif gruppen %}<p>{% for g in gruppen %}<a href="#{{ g.schluessel }}">{{ g.titel }} ({{ g.anzahl }})</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% if not gruppen %}<p>Alles erledigt – gerade ist nichts offen.</p>{% endif %}
+</div>
+{% for g in gruppen %}
+<div class="karte" id="{{ g.schluessel }}">
+  <h2>{{ g.titel }} <span class="marke">{{ g.anzahl }}</span></h2>
+  <div class="scroll"><table>
+    <tbody>
+    {% for z in g.zeilen %}<tr><td><a href="{{ z.url }}">{{ z.titel }}</a></td><td>{{ z.wer }}</td><td>{{ z.info }}</td>
+      <td class="zahl">{% if z.betrag is not None %}{{ z.betrag|floatformat:"2g" }} €{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+  <p class="fein" style="margin-bottom:0">{% if g.mehr %}{% if nur %}Die ersten {{ g.zeilen|length }} von {{ g.anzahl }}.{% else %}<a href="?gruppe={{ g.schluessel }}">alle {{ g.anzahl }} anzeigen</a>{% endif %} · {% endif %}<a href="{{ g.url }}">zur Seite „{{ g.url_text }}“</a></p>
+</div>
+{% endfor %}
+{% endblock %}

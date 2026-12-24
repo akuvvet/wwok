@@ -24,7 +24,7 @@ from django.utils import timezone
 PROJEKT_APPS = ("kern", "stammdaten", "verkauf", "einkauf", "lager", "finanzen", "esd", "shop", "werkstatt")
 
 BEHALTEN = {
-    "kern.Mandant", "kern.Listenansicht", "kern.Zahlungskonto", "kern.Plattformkonto",
+    "kern.Mandant", "kern.Listenansicht", "kern.GespeicherterFilter", "kern.Zahlungskonto", "kern.Plattformkonto",
     "stammdaten.Zahlungsbedingung", "stammdaten.Anrede", "stammdaten.Steuersatz", "stammdaten.Kategorie",
     "stammdaten.Leistungskategorie", "stammdaten.Hersteller", "stammdaten.PreisVorgabe", "stammdaten.Stammnummer",
     "verkauf.Versandart", "verkauf.Bezugnahmetext", "verkauf.Mailvorlage", "verkauf.Briefprodukt",
@@ -34,7 +34,7 @@ BEHALTEN = {
 }
 
 LOESCHEN = {
-    "kern.AenderungsProtokoll",
+    "kern.AenderungsProtokoll", "kern.Zuletzt",
     "stammdaten.Kunde", "stammdaten.KundeMandant", "stammdaten.Kundenanschrift", "stammdaten.Artikel", "stammdaten.ArtikelMandant",
     "stammdaten.ArtikelBild", "stammdaten.ArtikelLieferant", "stammdaten.GruppenKomponente", "stammdaten.Kundenpreis",
     "stammdaten.Preislistenartikel", "stammdaten.UstIdPruefung", "stammdaten.RadarGesehen",
@@ -42,10 +42,10 @@ LOESCHEN = {
     "verkauf.Nummernkreis", "verkauf.Beleg", "verkauf.BelegUmwandlung", "verkauf.BelegVorgang", "verkauf.BelegUebernahme",
     "verkauf.MailVersand", "verkauf.Position", "verkauf.BelegArbeitsstand", "verkauf.Abo", "verkauf.AboPosition", "verkauf.Versand",
     "verkauf.Wiedervorlage", "verkauf.ERechnungArchiv", "verkauf.ERechnungArchivAlt",
-    "lager.Lagerbewegung", "lager.Reparaturbewegung", "lager.Seriennummer",
+    "lager.Lagerbewegung", "lager.Reparaturbewegung", "lager.Seriennummer", "lager.Zaehlung",
     "finanzen.Zahlung", "finanzen.Gutschriftverrechnung", "finanzen.Anzahlungsverrechnung", "finanzen.Mahnung", "finanzen.Bankumsatz",
     "finanzen.Kassenbuch", "finanzen.Lastschrift",
-    "werkstatt.Reparatur", "werkstatt.ReparaturPosition",
+    "werkstatt.Reparatur", "werkstatt.ReparaturPosition", "werkstatt.ReparaturFoto",
     "einkauf.Bestellung", "einkauf.BestellPosition", "einkauf.Wareneingang", "einkauf.WareneingangPosition",
     "einkauf.Lieferantenrechnung", "einkauf.Lieferantenteilzahlung", "einkauf.Zahlungslauf", "einkauf.ZahlungslaufPosten", "einkauf.Rma", "einkauf.Preislistenimport",
     "einkauf.Preispruefung", "einkauf.Ruecksendung", "einkauf.RuecksendungPosition", "einkauf.Lieferantengutschrift",

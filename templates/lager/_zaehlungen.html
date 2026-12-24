@@ -1,0 +1,13 @@
+{# Zuletzt am Handy gezählte Positionen; wird nach jedem Speichern per JSON ersetzt #}
+<h2>Zuletzt gezählt{% if zaehlungen_gesamt %} <span class="fein">– {{ zaehlungen_gesamt }} Position(en) noch nicht gebucht</span>{% endif %}</h2>
+{% for z in zaehlungen %}
+<form class="zaehlzeile" data-korrektur>
+  <input type="hidden" name="zaehlung" value="{{ z.pk }}"><input type="hidden" name="alt" value="{{ z.menge|stringformat:'s' }}">
+  <div class="zaehltext"><strong>{{ z.artikel.nummer }}</strong> {{ z.artikel.bezeichnung }}
+    <div class="fein">{{ z.geaendert_am|date:"d.m. H:i" }}{% if z.benutzer %} · {{ z.benutzer }}{% endif %}</div></div>
+  <input name="menge" value="{{ z.menge|floatformat:'-3' }}" inputmode="decimal" aria-label="gezählt {{ z.artikel.nummer }}">
+  <button type="submit">Ändern</button>
+  <button type="button" class="gefahr" data-verwerfen="{{ z.artikel.nummer }}" aria-label="Zählung {{ z.artikel.nummer }} verwerfen">×</button>
+</form>
+{% empty %}<p>Noch nichts gezählt.</p>{% endfor %}
+{% if zaehlungen_gesamt %}<p><a class="knopf gross" href="{% url 'lager:inventur_handy_pruefen' %}">Prüfen &amp; buchen</a></p>{% endif %}

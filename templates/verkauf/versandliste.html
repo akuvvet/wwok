@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block titel %}Versandliste – wwok{% endblock %}
+{% block skript %}
+<script>
+  (function () {
+    var f = document.getElementById('versandform');
+    if (f) {
+      var alle = document.getElementById('alle'), knopf = document.getElementById('erzeugen');
+      var haken = Array.prototype.slice.call(f.querySelectorAll('input[name=beleg]'));
+      var stand = function () {
+        var n = haken.filter(function (h) { return h.checked; }).length;
+        f.dataset.frage = n + ' DHL-Etikett(en) jetzt kostenpflichtig erzeugen?';
+        knopf.textContent = 'Etiketten erzeugen (' + n + ')';
+        knopf.disabled = !n;
+        alle.checked = n === haken.length;
+      };
+      alle.addEventListener('change', function () { haken.forEach(function (h) { h.checked = alle.checked; }); stand(); });
+      f.addEventListener('change', stand);
+      f.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+      stand();
+    }
+    // Produkt passend zum Gewicht: über 1 kg immer DHL Paket; Kleinpaket nur, wenn es erlaubt ist (wie im Einzelversand)
+    Array.prototype.forEach.call(document.querySelectorAll('input[data-gewicht]'), function (gw) {
+      gw.addEventListener('input', function () {
+        var pr = gw.closest('tr').querySelector('select');
+        var kg = parseFloat(gw.value.replace(/\./g, gw.value.indexOf(',') >= 0 ? '' : '.').replace(',', '.'));
+        if (kg > 1) pr.value = 'paket';
+        else if (kg > 0 && gw.dataset.klein === '1') pr.value = 'kleinpaket';
+      });
+    });
+  })();
+</script>
+{% endblock %}
+{% block inhalt %}
+<div class="karte">
+  <h1>Versandliste</h1>
+  {% if lauf %}<p><a href="{% url 'verkauf:versand_ergebnis' %}">Ergebnis des letzten Laufs{% if lauf.offen %} (noch nicht fertig){% endif %}</a></p>{% endif %}
+  {% if zeilen %}
+  <form method="post" action="{% url 'verkauf:versand_etiketten' %}" id="versandform" data-frage="Die ausgewählten DHL-Etiketten jetzt kostenpflichtig erzeugen?">{% csrf_token %}
+    <div class="scroll"><table>
+      <thead><tr><th><input type="checkbox" id="alle" checked aria-label="alle auswählen"></th><th>Lieferschein</th><th>Kunde</th><th>Ort</th>
+        <th>Gewicht (kg)</th><th>Produkt</th><th></th></tr></thead>
+      <tbody>{% for z in zeilen %}{% with b=z.beleg %}<tr>
+        <td><input type="checkbox" name="beleg" value="{{ b.pk }}" checked aria-label="{{ b.nummer }} versenden"></td>
+        <td><a href="{% url 'verkauf:beleg' b.pk %}">{{ b.nummer }}</a><br><small>{{ b.belegdatum|date:"d.m.Y" }}{% if b.versandart %} · {{ b.versandart }}{% endif %}</small></td>
+        <td>{{ b.kunde.name1 }}<br><small>{{ z.mail|default:"keine E-Mail" }}</small></td>
+        <td>{{ z.ort }}{% if z.problem %}<br><small style="color:var(--warn)">{{ z.problem }}</small>{% endif %}</td>
+        <td><input name="gewicht_{{ b.pk }}" value="{{ z.gewicht }}" size="6" inputmode="decimal" data-gewicht data-klein="{{ z.klein_erlaubt|yesno:'1,0' }}" aria-label="Gewicht {{ b.nummer }}">
+          {% if z.ohne_gewicht %}<br><small style="color:var(--warn)" title="{{ z.ohne_gewicht|join:', ' }}">Artikel ohne Gewicht – bitte prüfen</small>{% endif %}</td>
+        <td><select name="produkt_{{ b.pk }}" aria-label="Produkt {{ b.nummer }}">{% for wert, name in produkte %}<option value="{{ wert }}" {% if wert == z.produkt %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></td>
+        <td><a class="knopf leise klein" href="{% url 'verkauf:packen' b.pk %}">Packen</a> <a href="{% url 'verkauf:beleg_versand' b.pk %}">einzeln</a></td>
+      </tr>{% endwith %}{% endfor %}</tbody>
+    </table></div>
+    <p class="zeile"><label><input type="checkbox" name="mail" value="1" checked> Versandmail senden</label>
+      <button type="submit" id="erzeugen">Etiketten erzeugen</button></p>
+  </form>
+  {% else %}<p>Zurzeit ist nichts zu versenden.</p>{% endif %}
+  <p class="fein">Gezeigt werden abgeschlossene Lieferscheine der letzten {{ tage }} Tage ohne Sendung – ohne Abholung und ohne reine Leistungen oder
+    Lizenzschlüssel. Ein leeres Gewicht wird als 1 kg angemeldet (Paket). Je Lauf gehen höchstens {{ mail_max }} Versandmails raus.
+    Briefe und eine von Hand eingetragene Sendungsnummer: über „einzeln“.</p>
+</div>
+{% if versendet %}
+<div class="karte">
+  <h2>Zuletzt versendet ({{ tage_versendet }} Tage){% if mail_offen %} · <span style="color:var(--warn)">{{ mail_offen }} × Mail offen</span>{% endif %}</h2>
+  <form method="post" action="{% url 'verkauf:versand_nachholen' %}">{% csrf_token %}
+    <div class="scroll"><table>
+      <thead><tr><th></th><th>Datum</th><th>Lieferschein</th><th>Kunde</th><th>Sendungsnummer</th><th>Mail</th><th></th></tr></thead>
+      <tbody>{% for v in versendet %}<tr>
+        <td><input type="checkbox" name="v" value="{{ v.pk }}" {% if v.mail_offen %}checked{% endif %} {% if v.kauf_status %}disabled{% endif %} aria-label="Sendung {{ v.beleg.nummer }}"></td>
+        <td>{{ v.versendet_am|date:"d.m." }}</td>
+        <td><a href="{% url 'verkauf:beleg_versand' v.beleg_id %}">{{ v.beleg.nummer }}</a></td>
+        <td>{{ v.beleg.kunde.name1 }}{% if v.aus_shop %} <span class="marke">Shop</span>{% endif %}</td>
+        <td>{% if v.kauf_status %}<strong style="color:var(--warn)">{% if v.kauf_status == 'laeuft' %}Label wird erzeugt bzw. abgebrochen{% else %}unklar{% endif %} – im DHL-Portal prüfen</strong>{% else %}{{ v.sendungsnummer|default:"–" }}{% endif %}</td>
+        <td>{% if v.mail_gesendet %}gesendet {{ v.mail_gesendet|date:"d.m. H:i" }}{% elif v.mail_offen %}<strong style="color:var(--warn)">Mail offen</strong>{% else %}–{% endif %}</td>
+        <td>{% if not v.kauf_status %}<a target="_blank" href="{% url 'verkauf:versand_aufkleber' v.beleg_id v.pk %}">Etikett</a> · {% endif %}<a href="{% url 'verkauf:packen' v.beleg_id %}">Packen</a></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="zeile"><button type="submit" name="aktion" value="mail">Versandmails senden</button>
+      {% if shop_vorhanden %}<button type="submit" name="aktion" value="shop" class="leise">Sendungsnummer an Shop melden</button>{% endif %}
+      <button type="submit" class="leise" formaction="{% url 'verkauf:versand_sammel_pdf' %}" formtarget="_blank">Etiketten gemeinsam drucken</button></p>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

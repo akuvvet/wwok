@@ -2,9 +2,58 @@
 {% block titel %}Wiederkehrende Bestellungen – wwok{% endblock %}
 {% block inhalt %}
 <a href="{% url 'verkauf:start' %}" data-escape style="display:none">zurück</a>
+{% if faellig %}
+<div class="karte">
+  <h2>Fällige Abo-Bestellungen abrechnen</h2>
+  <p class="fein">Noch nicht berechnet. Je Bestellung entstehen Lieferschein und Rechnung, beide abgeschlossen; was nicht geht, wird übersprungen und gemeldet. Höchstens {{ sammel_max }} Mails je Lauf.</p>
+  <form method="post" action="{% url 'verkauf:abos_abrechnen' %}" id="aboform">{% csrf_token %}
+  <div class="scroll"><table>
+    <thead><tr><th><input type="checkbox" id="aboalle" title="alle / keine" aria-label="alle auswählen"></th><th>Beleg</th><th>Datum</th><th>Kunde</th><th>Bezeichnung</th><th class="zahl">netto</th><th>Hinweis</th></tr></thead>
+    <tbody>{% for z in faellig %}<tr>
+      <td><input type="checkbox" name="auswahl" value="{{ z.beleg.pk }}" aria-label="{{ z.beleg.nummer }} abrechnen"{% if not z.hinweis and not z.vorkasse %} checked{% endif %}></td>
+      <td><a href="{% url 'verkauf:beleg' z.beleg.pk %}">{{ z.beleg.get_art_display }} {{ z.beleg.nummer }}</a></td><td>{{ z.beleg.belegdatum|date:"d.m.Y" }}</td>
+      <td>{{ z.beleg.kunde.name1 }}</td><td>{{ z.beleg.abo.bezeichnung }}</td><td class="zahl">{{ z.beleg.summe_netto|floatformat:"2g" }}</td>
+      <td>{% if z.hinweis %}<span style="color:var(--warn)">{{ z.hinweis }}</span>{% elif z.vorkasse %}<span style="color:var(--warn)">Vorkasse – Zahlung prüfen</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody></table></div>
+  <p class="zeile"><label><input type="checkbox" name="mail" value="1" checked> Rechnung per Mail senden</label>
+    <button type="submit" id="aboknopf" data-frage="Ausgewählte Bestellungen abrechnen?">Abrechnen</button> <span id="abozahl" aria-live="polite"></span></p>
+  <script>
+  (function () {
+    var f = document.getElementById('aboform'), alle = document.getElementById('aboalle'), k = document.getElementById('aboknopf');
+    function boxen() { return f.querySelectorAll('input[name=auswahl]'); }
+    function zaehlen() {
+      var n = f.querySelectorAll('input[name=auswahl]:checked').length;
+      k.dataset.frage = n + ' Bestellung(en) abrechnen (Lieferschein und Rechnung, nicht rückgängig zu machen)?'; k.disabled = n === 0;
+      document.getElementById('abozahl').textContent = n + ' ausgewählt';
+      alle.checked = n > 0 && n === boxen().length;
+    }
+    alle.addEventListener('change', function () { boxen().forEach(function (b) { b.checked = alle.checked; }); zaehlen(); });
+    f.addEventListener('change', function (e) { if (e.target.name === 'auswahl') zaehlen(); });
+    zaehlen();
+  })();
+  </script>
+  </form>
+</div>
+{% endif %}
+{% if nicht_gemailt %}
+<div class="karte">
+  <h2>Rechnung erstellt, aber noch nicht gemailt</h2>
+  <p class="fein">Rechnungen aus Abos der letzten {{ nicht_gemailt_tage }} Tage ohne erfolgreichen Mailversand. Höchstens {{ sammel_max }} Mails je Lauf.</p>
+  <form method="post" action="{% url 'verkauf:belege_mailen' %}" data-frage="Ausgewählte Rechnungen jetzt mailen?">{% csrf_token %}
+  <div class="scroll"><table>
+    <thead><tr><th></th><th>Rechnung</th><th>Datum</th><th>Kunde</th><th class="zahl">brutto</th></tr></thead>
+    <tbody>{% for b in nicht_gemailt %}<tr>
+      <td><input type="checkbox" name="auswahl" value="{{ b.pk }}" aria-label="{{ b.nummer }} senden" checked></td>
+      <td><a href="{% url 'verkauf:beleg' b.pk %}">{{ b.nummer }}</a></td><td>{{ b.belegdatum|date:"d.m.Y" }}</td>
+      <td>{{ b.kunde.name1 }}</td><td class="zahl">{{ b.summe_brutto|floatformat:"2g" }}</td>
+    </tr>{% endfor %}</tbody></table></div>
+  <p><button type="submit">Ausgewählte senden</button></p>
+  </form>
+</div>
+{% endif %}
 <div class="karte">
   <h1>Wiederkehrende Bestellungen · Mandant {{ request.mandant }}</h1>
-  <p style="opacity:.85">Zum Termin legt das System (täglicher Lauf) eine <strong>Bestellung</strong> an (mit Bestellnummer und dem Tag der Erstellung als Datum, sie wird nie automatisch verworfen). Daraus erstellen Sie von Hand die Rechnung (Übernehmen) oder den Lieferschein.
+  <p style="opacity:.85">Zum Termin legt das System (täglicher Lauf) eine <strong>Bestellung</strong> an (mit Bestellnummer und dem Tag der Erstellung als Datum, sie wird nie automatisch verworfen). Daraus erstellen Sie die Rechnung oder den Lieferschein von Hand (Übernehmen) oder gesammelt unter „Fällige Abo-Bestellungen abrechnen“.
      Neu einrichten: eine Rechnung öffnen → Mehr → „Wiederkehrend einrichten“. Positionen ändern: Verwaltung → Wiederkehrende Bestellungen.
      Halbmonatlich entsteht die Bestellung am 15. und am Monatsletzten; die Mengen zählt das Programm je Position aus dem Kalender (Feiertage NRW). Netto zeigt die Positionen der nächsten Bestellung, vor Belegrabatt und ohne Versand, Verpackung und Versicherung.</p>
   {% if abos %}
