@@ -3,29 +3,52 @@
 {% block inhalt %}
 <div class="karte">
   <h1>Shops · Mandant {{ request.mandant }}</h1>
-  <p style="opacity:.8">Shops legst du unter <a href="/verwaltung/shop/shop/">Verwaltung → Shops</a> an. Online-Artikel (Häkchen „online“) werden mit verfügbarem Bestand und Preis an den Shop gemeldet; Online-Bestellungen kommen als Beleg Bestellung ins System.</p>
+  <style>
+    .shopkarte { background:var(--grund); }
+    .shopkopf { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+    .shopkopf h2 { margin:0; }
+    .shopaktionen { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px; }
+    .shopaktion { background:var(--karte); border:1px solid var(--rand); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:8px; margin:0; }
+    .shopaktion h3 { margin:0; font-size:14px; }
+    .shopaktion .klein-text { font-size:12px; opacity:.75; margin:0; }
+    .shopaktion label { display:flex; gap:6px; align-items:center; margin:0; font-size:13px; }
+    .shopaktion .zeile { margin:0; }
+    .shopaktion button { align-self:flex-start; margin-top:auto; }  /* Knöpfe der drei Kacheln auf einer Linie */
+    .shopprotokoll { margin-top:12px; font-size:13px; }
+    .shopprotokoll li { margin:2px 0; }
+  </style>
   {% for s in shops %}
-  <div class="karte" style="background:var(--grund)">
-    <h2>{{ s.name }} {% if not s.aktiv %}<span class="marke">inaktiv</span>{% endif %}</h2>
-    <p>{{ s.url }} · Sicherheitsbestand {{ s.bestand_puffer }} · Preisstufe VK{{ s.preisstufe }}{% if s.preisstufe_kunden %}, angemeldete Kunden VK{{ s.preisstufe_kunden }}{% endif %}<br>
-       Letzter Bestellimport: {{ s.letzter_bestellimport|date:"d.m.Y H:i"|default:"noch nie" }} · Letzter Abgleich: {{ s.letzter_abgleich|date:"d.m.Y H:i"|default:"noch nie" }}</p>
-    {% if s.aktiv %}
-    <div class="zeile">
-      <form method="post" action="{% url 'shop:bestellungen' s.pk %}">{% csrf_token %}<button type="submit">Bestellungen abrufen</button></form>
-      <form method="post" action="{% url 'shop:abgleich' s.pk %}" class="zeile">{% csrf_token %}<button type="submit">Bestand &amp; Preise senden</button>
-        <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="alle"> alle Artikel (nicht nur Änderungen)</label></form>
+  <div class="karte shopkarte">
+    <div class="shopkopf">
+      <h2>{{ s.name }} {% if not s.aktiv %}<span class="marke">inaktiv</span>{% endif %}</h2>
+      {% if s.aktiv %}<div class="zeile" style="margin:0"><a class="knopf leise klein" href="{% url 'shop:kategorien' s.pk %}">Kategorien zuordnen</a>
+        <a class="knopf leise klein" href="{% url 'shop:katalog' s.pk %}">Katalogartikel</a>
+        <a class="knopf leise klein" href="/verwaltung/shop/shop/{{ s.pk|stringformat:"d" }}/change/" title="Einstellungen des Shops">Verwaltung → Shops</a></div>{% endif %}
     </div>
-    <form method="post" action="{% url 'shop:artikeldaten' s.pk %}" class="zeile" style="margin-top:8px" data-frage="Texte, Bilder, Bestand, Preise und neue Artikel an den Shop senden? Neue Artikel sind sofort sichtbar.">{% csrf_token %}
-      <button type="submit">Artikeldaten senden</button>
-      <input name="nummer" size="16" placeholder="nur Artikelnummer" aria-label="nur diese Artikelnummer">
-      <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="alle"> alle Artikel (nicht nur Änderungen)</label></form>
-    <p style="margin:6px 0 0;font-size:13px;opacity:.8">Artikeldaten: {{ s.get_artikeldaten_takt_display }} · zuletzt {{ s.letzter_artikelabgleich|date:"d.m.Y H:i"|default:"noch nie" }}. Einstellbar unter <a href="/verwaltung/shop/shop/{{ s.pk|stringformat:"d" }}/change/">Verwaltung → Shops</a>. Leere Felder überschreiben im Shop nichts. Bestand und Preise gehen dabei mit. <a href="{% url 'shop:kategorien' s.pk %}">Kategorien zuordnen</a> · <a href="{% url 'shop:katalog' s.pk %}">Katalogartikel</a></p>{% endif %}
-    {% for p in s.letzte_protokolle %}<p style="margin:6px 0 0;font-size:13px;{% if not p.erfolgreich %}color:var(--warn){% endif %}">{{ p.zeitpunkt|date:"d.m. H:i" }} · {{ p.art }}: {{ p.meldung }}</p>{% endfor %}
+    {% if s.aktiv %}
+    <div class="shopaktionen">
+      <form class="shopaktion" method="post" action="{% url 'shop:bestellungen' s.pk %}">{% csrf_token %}
+        <h3>Bestellungen</h3>
+        <p class="klein-text">Neue Online-Bestellungen als Beleg „Bestellung“ holen.</p>
+        <button type="submit">Bestellungen abrufen</button></form>
+      <form class="shopaktion" method="post" action="{% url 'shop:abgleich' s.pk %}">{% csrf_token %}
+        <h3>Bestand &amp; Preise</h3>
+        <label><input type="checkbox" name="alle"> alle Artikel (nicht nur Änderungen)</label>
+        <button type="submit">Bestand &amp; Preise senden</button></form>
+      <form class="shopaktion" method="post" action="{% url 'shop:artikeldaten' s.pk %}" data-frage="Texte, Bilder, Bestand, Preise und neue Artikel an den Shop senden? Neue Artikel sind sofort sichtbar.">{% csrf_token %}
+        <h3>Artikeldaten</h3>
+        <p class="klein-text" title="Leere Felder überschreiben im Shop nichts. Bestand und Preise gehen dabei mit.">{{ s.get_artikeldaten_takt_display }} · zuletzt {{ s.letzter_artikelabgleich|date:"d.m.Y H:i"|default:"noch nie" }}</p>
+        <div class="zeile"><input name="nummer" size="16" placeholder="nur Artikelnummer" aria-label="nur diese Artikelnummer">
+          <label><input type="checkbox" name="alle"> alle Artikel</label></div>
+        <button type="submit">Artikeldaten senden</button></form>
+    </div>{% endif %}
+    {% if s.letzte_protokolle %}<ul class="shopprotokoll" style="list-style:none;padding:0;margin-bottom:0">{% for p in s.letzte_protokolle %}<li{% if not p.erfolgreich %} style="color:var(--warn)"{% endif %}><span style="opacity:.7">{{ p.zeitpunkt|date:"d.m. H:i" }} · {{ p.art }}:</span> {{ p.meldung }}</li>{% endfor %}</ul>{% endif %}
   </div>
   {% empty %}<p>Noch kein Shop angelegt.</p>{% endfor %}
 </div>
 <div class="karte">
-  <h2>Zuletzt importierte Bestellungen</h2>
+  <div class="zeile" style="justify-content:space-between;align-items:baseline"><h2>Zuletzt importierte Bestellungen</h2>
+    <span style="opacity:.8">{% for s in shops %}{% if s.aktiv %}<span style="margin-left:12px">{% if shops|length > 1 %}{{ s.name }}: {% endif %}Letzter Abgleich: {{ s.letzter_abgleich|date:"d.m.Y H:i"|default:"noch nie" }}</span>{% endif %}{% endfor %}</span></div>
   <table>
     <tr><th>Importiert</th><th>Shop</th><th>Shop-Nummer</th><th>Bestellung</th><th>Kunde</th><th>Hinweis</th></tr>
     {% for b in bestellungen %}<tr><td>{{ b.importiert_am|date:"d.m.Y H:i" }}</td><td>{{ b.shop.name }}</td><td>{{ b.bestellnummer }}</td>
