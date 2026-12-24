@@ -115,6 +115,31 @@ class ESDMailTest(TestCase):
         ohne = self.abschliessen(self.beleg(menge="1", zahlungsbedingung=None))  # ohne Zahlungsbedingung wie bisher
         self.assertFalse(versand.keys_im_pdf_zurueckhalten(ohne))
 
+    def test_keys_im_lieferschein_bei_vorkasse_erst_nach_zahlung(self):
+        """Entscheidung des Inhabers 24.12.2026: die Regel gilt auch für den Lieferschein."""
+        import io
+        from datetime import date
+
+        from pypdf import PdfReader
+
+        from apps.finanzen.models import Zahlart
+        from apps.finanzen.services import zahlung_buchen
+        from apps.verkauf.pdf import beleg_pdf
+
+        def text(beleg):
+            return " ".join(" ".join(s.extract_text() or "" for s in PdfReader(io.BytesIO(beleg_pdf(beleg))).pages).split())
+
+        vorkasse = Zahlungsbedingung.objects.create(bezeichnung="Voraus", vorkasse=True)
+        ls = self.abschliessen(self.beleg(art=Belegart.LIEFERSCHEIN, menge="1", zahlungsbedingung=vorkasse))
+        self.assertNotIn("KEY-", text(ls))  # noch keine Rechnung
+        self.assertIn("folgen nach Zahlungseingang", text(ls))
+        re = self.abschliessen(ls.folgebeleg_erzeugen())
+        self.assertNotIn("KEY-", text(ls))  # Rechnung offen
+        zahlung_buchen(re, re.summe_brutto, date.today(), list(Zahlart)[0])
+        self.assertIn("KEY-", text(ls))
+        normal = self.abschliessen(self.beleg(art=Belegart.LIEFERSCHEIN, menge="1"))  # Zahlungsziel: wie bisher
+        self.assertIn("KEY-", text(normal))
+
     def test_abgeschaltet_und_ohne_esd_artikel(self):
         Mandant.objects.filter(pk=self.m.pk).update(esd_mail_automatisch=False)
         self.m.refresh_from_db()

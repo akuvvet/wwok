@@ -20,10 +20,11 @@ def _gesendete():
 
 
 def kandidaten(mandant) -> list:
-    """Offene Rechnungen, seit ERINNERUNG_TAGE fällig, weder gemahnt noch erinnert noch per Lastschrift eingezogen.
+    """Offene Rechnungen, seit ERINNERUNG_TAGE fällig, weder gemahnt noch erinnert noch per Lastschrift eingezogen;
+    Lastschriftkunden nie (Vorgabe des Nutzers 24.12.2026).
     Zeilen wie services.offene_rechnungen, zusätzlich „an“ (leer = keine E-Mail-Adresse); älteste Fälligkeit zuerst."""
     je_beleg = {"beleg": models.OuterRef("pk")}
-    belege = services._rechnungen_mit_summen(mandant) \
+    belege = services._rechnungen_mit_summen(mandant).exclude(kunde__lastschrift=True) \
         .exclude(models.Exists(Lastschrift.objects.filter(aufgehoben=False, **je_beleg))) \
         .exclude(models.Exists(Mahnung.objects.filter(**je_beleg))) \
         .exclude(models.Exists(_gesendete().filter(**je_beleg))) \
