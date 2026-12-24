@@ -5,6 +5,37 @@
 <div class="karte">
   <h1>Mahnwesen · Mandant {{ request.mandant }}</h1>
   <p><a href="{% url 'finanzen:offene_posten' %}">← Offene Posten</a></p>
+  <h2>Freundliche Zahlungserinnerung</h2>
+  <p class="fein">Seit mindestens {{ erinnerung_tage }} Tagen fällig, noch nicht erinnert und nicht gemahnt. Rechnung als PDF im Anhang, höchstens {{ sammel_max }} Mails je Lauf.</p>
+  <form method="post" action="{% url 'finanzen:mahnwesen_erinnern' %}" id="erinnerform">{% csrf_token %}
+  <table>
+    <tr><th><input type="checkbox" id="erinneralle" checked title="alle / keine" aria-label="alle auswählen"></th><th>Rechnung</th><th>Kunde</th><th>fällig seit</th><th class="zahl">offen</th><th>Empfänger</th></tr>
+    {% for z in erinnerungen %}
+    <tr><td><input type="checkbox" name="auswahl" value="{{ z.beleg.pk }}" aria-label="{{ z.beleg.nummer }} erinnern"{% if z.an %} checked{% else %} disabled{% endif %}></td>
+        <td><a href="{% url 'finanzen:beleg' z.beleg.pk %}">{{ z.beleg.nummer }}</a></td><td>{{ z.beleg.kunde.name1 }}</td>
+        <td>{{ z.faellig|date:"d.m.Y" }} ({{ z.ueberfaellig }} Tage)</td><td class="zahl">{{ z.offen|floatformat:"2g" }}</td>
+        <td>{% if z.an %}{{ z.an }}{% else %}<span style="color:var(--warn)">keine E-Mail-Adresse</span>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="6">Keine Rechnung zu erinnern.</td></tr>{% endfor %}
+  </table>
+  {% if erinnerungen %}<p class="zeile"><button type="submit" id="erinnerknopf" data-frage="Zahlungserinnerungen senden?">Zahlungserinnerungen senden</button> <span id="erinnerzahl"></span></p>
+  <script>
+  (function () {
+    var f = document.getElementById('erinnerform'), alle = document.getElementById('erinneralle'), k = document.getElementById('erinnerknopf'), max = {{ sammel_max }};
+    function boxen() { return f.querySelectorAll('input[name=auswahl]:not(:disabled)'); }
+    function zaehlen() {
+      var n = f.querySelectorAll('input[name=auswahl]:checked').length;
+      k.dataset.frage = Math.min(n, max) + ' Zahlungserinnerung(en) per E-Mail senden?'; k.disabled = n === 0;
+      document.getElementById('erinnerzahl').textContent = n + ' ausgewählt' + (n > max ? ' – jetzt gehen die ersten ' + max + ' raus' : '');
+      alle.checked = n > 0 && n === boxen().length;
+    }
+    alle.addEventListener('change', function () { boxen().forEach(function (b) { b.checked = alle.checked; }); zaehlen(); });
+    f.addEventListener('change', function (e) { if (e.target.name === 'auswahl') zaehlen(); });
+    zaehlen();
+  })();
+  </script>{% endif %}
+  </form>
+</div>
+<div class="karte">
   <h2>Fällige Mahnungen</h2>
   <form method="post" action="{% url 'finanzen:mahnungen_erstellen' %}" id="mahnform">{% csrf_token %}
   <table>
@@ -16,14 +47,17 @@
         <td>{{ z.stufe.bezeichnung }}</td><td class="zahl">{{ z.stufe.gebuehr }}</td></tr>
     {% empty %}<tr><td colspan="7">Aktuell ist nichts zu mahnen.</td></tr>{% endfor %}
   </table>
-  {% if vorschlag %}<p><button type="submit" id="mahnknopf" data-frage="Ausgewählte Mahnungen erstellen?">Ausgewählte Mahnungen erstellen</button></p>
+  {% if vorschlag %}<p class="zeile"><button type="submit" name="aktion" value="senden" id="mahnsenden" data-frage="Ausgewählte Mahnungen erstellen und senden?">Mahnungen erstellen und senden</button>
+     <button type="submit" id="mahnknopf" class="leise" data-frage="Ausgewählte Mahnungen erstellen?">Ausgewählte Mahnungen erstellen</button></p>
+  <p class="fein">„Erstellen und senden“: per E-Mail, wo eine Adresse vorhanden ist (höchstens {{ sammel_max }} je Lauf); die übrigen werden unten zum Drucken angehakt.</p>
   <script>
   (function () {
-    var f = document.getElementById('mahnform'), alle = document.getElementById('mahnalle'), k = document.getElementById('mahnknopf');
+    var f = document.getElementById('mahnform'), alle = document.getElementById('mahnalle'), k = document.getElementById('mahnknopf'), s = document.getElementById('mahnsenden');
     function boxen() { return f.querySelectorAll('input[name=auswahl]'); }
     function zaehlen() {
       var n = f.querySelectorAll('input[name=auswahl]:checked').length;
       k.dataset.frage = n + ' Mahnung(en) erstellen?'; k.disabled = n === 0;
+      s.dataset.frage = n + ' Mahnung(en) erstellen und per E-Mail senden?'; s.disabled = n === 0;
       alle.checked = n === boxen().length;
     }
     alle.addEventListener('change', function () { boxen().forEach(function (b) { b.checked = alle.checked; }); zaehlen(); });
@@ -40,7 +74,7 @@
   <table>
     <tr><th><input type="checkbox" id="sammelalle" title="alle / keine" aria-label="alle auswählen"></th><th>Datum</th><th>Rechnung</th><th>Kunde</th><th>Stufe</th><th class="zahl">offen</th><th>zahlbar bis</th><th>Versand{% status_legende "mahnversand" %}</th><th></th></tr>
     {% for m in bisher %}
-    <tr><td><input type="checkbox" name="mahnung" value="{{ m.pk }}" aria-label="{{ m }} auswählen"></td>
+    <tr><td><input type="checkbox" name="mahnung" value="{{ m.pk }}" aria-label="{{ m }} auswählen"{% if m.pk in wahl %} checked{% endif %}></td>
         <td>{{ m.datum|date:"d.m.Y" }}</td><td>{{ m.beleg.nummer }}</td><td>{{ m.beleg.kunde.name1 }}</td><td>{{ m.bezeichnung }}</td>
         <td class="zahl">{{ m.offener_betrag|floatformat:"2g" }}</td><td>{{ m.frist|date:"d.m.Y" }}</td>
         <td>{% for code, text in m.versandstand %}{% status_symbol "mahnversand" code text %} {% endfor %}</td>

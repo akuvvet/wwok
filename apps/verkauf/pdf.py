@@ -161,6 +161,8 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
     spalten = ("Pos.", "Artikel", "Bezeichnung", "Menge") if ohne_preise else (
         "Pos.", "Artikel", "Bezeichnung", "Menge", "Preis", "Rabatt", "Netto")
     zeilen = [[absatz(t, fett) for t in spalten]]
+    from apps.esd.versand import keys_im_pdf_zurueckhalten  # esd baut auf verkauf auf, daher erst hier
+    keys_zurueck = bool(beleg.pk) and keys_im_pdf_zurueckhalten(beleg)
     for p in beleg.positionen.select_related("artikel", "preisliste_artikel"):
         text = p.bezeichnung + (f"\n{p.zusatztext}" if p.zusatztext else "")
         if p.lieferschein_id and not p.gruppe_id:
@@ -177,6 +179,8 @@ def beleg_pdf(beleg, als_lieferschein=False) -> bytes:
         keys = [v.key.key for v in p.esd_vergaben.filter(status="aktiv").order_by("id").select_related("key")] or (
             [v.key.key for v in p.quellposition.esd_vergaben.filter(status="aktiv").order_by("id").select_related("key")]
             if p.quellposition_id else [])
+        if keys and keys_zurueck:  # Vorkasse, noch nicht bezahlt: Keys erst nach dem Zahlungseingang
+            keys, text = [], text + "\nLizenzschlüssel folgen nach Zahlungseingang."
         spalte_mm = 117 if ohne_preise else 55
         if p.gruppe_id:  # Unterartikel einer Gruppe: eingerückt, ohne Einzelpreise
             zeilen.append(["", absatz(p.artikelnummer, normal), positionstext("   – " + text, keys, normal, spalte_mm),

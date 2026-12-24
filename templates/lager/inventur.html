@@ -4,6 +4,10 @@
 <a href="{% url 'lager:uebersicht' %}" data-escape style="display:none">zurück</a>
 <div class="karte">
   <h1>Inventur · Mandant {{ request.mandant }}</h1>
+  <p class="zeile" style="align-items:center">
+    <a class="knopf" style="font-size:17px;padding:10px 18px" href="{% url 'lager:inventur_handy' %}">Am Handy zählen (Scannen)</a>
+    {% if handy_offen %}<a class="knopf leise" href="{% url 'lager:inventur_handy_pruefen' %}">{{ handy_offen }} Handy-Zählung(en) prüfen &amp; buchen</a>{% endif %}
+  </p>
   <form method="get" class="zeile" data-livefilter>
     <div><label for="q">Artikel suchen (Nummer, Bezeichnung, EAN, Hersteller; mehrere Wörter)</label>
       <input id="q" name="q" value="{{ q }}" size="34" autofocus></div>

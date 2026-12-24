@@ -271,7 +271,6 @@ class DashboardTest(TestCase):
         k = dashboard.kacheln(self.m, 30, HEUTE)
         self.assertEqual(k["umsatz"]["netto"], Decimal("0"))
         self.assertEqual(k["lieferanten"]["bestellungen_anzahl"], 0)
-        self.assertEqual(dashboard.arbeitsliste(self.m, HEUTE, HEUTE)["mahnungen"], 0)
         v = dashboard.verlauf(self.m, 365, HEUTE)
         self.assertEqual(len(v["punkte"]), 53)
         self.assertEqual(len(dashboard.verlauf(self.m, 7, HEUTE)["punkte"]), 7)
@@ -308,20 +307,6 @@ class DashboardTest(TestCase):
         BestellPosition.objects.create(bestellung=b, bezeichnung="a", menge=Decimal("10"), ek=Decimal("100"), geliefert=Decimal("15"))
         BestellPosition.objects.create(bestellung=b, bezeichnung="b", menge=Decimal("10"), ek=Decimal("100"), geliefert=Decimal("0"))
         self.assertEqual(dashboard.lieferanten(self.m, HEUTE)["bestellungen_netto"], Decimal("1000.00"))
-
-    def test_arbeitsliste_wiedervorlagen_nur_faellige_des_eigenen_mandanten(self):
-        from apps.shop.models import Shop, ShopBestellung
-        from apps.verkauf.models import Wiedervorlage
-        Wiedervorlage.objects.create(mandant=self.m, kunde=self.kunde, faellig=HEUTE, text="heute")
-        Wiedervorlage.objects.create(mandant=self.m, kunde=self.kunde, faellig=HEUTE + timedelta(days=1), text="morgen")
-        Wiedervorlage.objects.create(mandant=self.m, kunde=self.kunde, faellig=HEUTE, text="erledigt", erledigt=True)
-        Wiedervorlage.objects.create(mandant=self.fremd, kunde=self.kunde, faellig=HEUTE, text="fremd")
-        shop = Shop.objects.create(mandant=self.m, name="S", url="https://s.example", client_id="x")
-        ShopBestellung.objects.create(shop=shop, shop_id_extern="1", bestellnummer="1")
-        erg = dashboard.arbeitsliste(self.m, HEUTE - timedelta(days=1), HEUTE)
-        self.assertEqual(erg["wiedervorlagen"], 1)
-        self.assertEqual(erg["shop_bestellungen"], 1)
-        self.assertEqual(dashboard.arbeitsliste(self.m, timezone.localdate() + timedelta(days=1), HEUTE)["shop_bestellungen"], 0)
 
     def test_mandantenwechsel_leitet_auf_weiter_oder_dashboard(self):
         url = reverse("verkauf:start")

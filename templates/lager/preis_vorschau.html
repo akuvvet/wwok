@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titel %}VK ändern – wwok{% endblock %}
+{% block inhalt %}
+<a href="{{ ziel }}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>VK um {{ prozent_text }} % ändern · {{ anzahl }} Artikel</h1>
+  <p>{{ preise }} Preis(e) ändern sich. Der VK gilt für beide Mandanten.
+    {% if warnungen %}<strong class="gefahr-text">{{ warnungen }} Preis(e) mit Warnung (stehen oben).</strong>{% endif %}</p>
+  {% for n, text in gruende %}<p class="fein">{{ n }} Artikel: {{ text }}</p>{% endfor %}
+  <table>
+    <tr><th>Artikel</th><th>Bezeichnung</th><th>Stufe</th><th class="zahl">alt</th><th class="zahl">neu</th><th>Hinweis</th></tr>
+    {% for z in zeilen %}
+    <tr><td>{{ z.artikel.nummer }}</td><td>{{ z.artikel.bezeichnung }}</td><td>VK{{ z.stufe }}</td>
+      <td class="zahl">{{ z.alt|floatformat:"2g" }}</td><td class="zahl">→ <strong>{{ z.neu|floatformat:"2g" }}</strong></td>
+      <td class="gefahr-text">{{ z.warnungen|join:", " }}</td></tr>
+    {% empty %}<tr><td colspan="6">Kein Preis ändert sich.</td></tr>{% endfor %}
+  </table>
+  {% if weitere %}<p class="fein">… und {{ weitere }} weitere Preise.</p>{% endif %}
+  <form method="post" action="{% url 'lager:sammelaktion' %}">{% csrf_token %}
+    <input type="hidden" name="zurueck" value="{{ zurueck }}">
+    <input type="hidden" name="prozent" value="{{ prozent|stringformat:'s' }}"><input type="hidden" name="stufe" value="{{ stufe }}">
+    <input type="hidden" name="stand" value="{{ stand }}">
+    {% for a in artikel %}<input type="hidden" name="artikel" value="{{ a.pk }}">{% endfor %}
+    <p>{% if preise %}<button type="submit" name="aktion" value="preis_ausfuehren" data-frage="VK bei {{ anzahl }} Artikel(n) um {{ prozent_text }} % ändern?">Preise ändern</button> {% endif %}<a class="knopf leise" href="{{ ziel }}">Abbrechen</a></p>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titel %}Angebote nachfassen – wwok{% endblock %}
+{% block inhalt %}
+<a href="{% url 'verkauf:start' %}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>Angebote nachfassen · Mandant {{ request.mandant }}</h1>
+  <p class="fein">Abgeschlossene, noch gültige Angebote ohne Bestellung, seit mindestens {{ tage }} Tagen verschickt (sonst abgeschlossen) und noch nicht nachgefasst. Angebot als PDF im Anhang, höchstens {{ sammel_max }} Mails je Lauf.</p>
+  <form method="post" action="{% url 'verkauf:nachfassen_senden' %}" id="nachfassform">{% csrf_token %}
+  <div class="scroll"><table>
+    <thead><tr><th><input type="checkbox" id="nachfassalle" checked title="alle / keine" aria-label="alle auswählen"></th><th>Angebot</th><th>Kunde</th><th>Ansprechpartner</th><th class="zahl">brutto</th><th>Alter</th><th>gültig bis</th><th>Empfänger</th><th></th></tr></thead>
+    <tbody>
+    {% for z in zeilen %}
+    <tr><td><input type="checkbox" name="auswahl" value="{{ z.beleg.pk }}" aria-label="{{ z.beleg.nummer }} nachfassen"{% if z.an %} checked{% else %} disabled{% endif %}></td>
+      <td><a href="{% url 'verkauf:beleg' z.beleg.pk %}">{{ z.beleg.nummer }}</a></td><td><a href="{% url 'verkauf:kunde' z.beleg.kunde_id %}">{{ z.beleg.kunde.name1 }}</a></td>
+      <td>{% if z.beleg.ansprechpartner %}{{ z.beleg.ansprechpartner.vorname }} {{ z.beleg.ansprechpartner.nachname }}{% else %}–{% endif %}</td>
+      <td class="zahl">{{ z.beleg.summe_brutto|floatformat:"2g" }}</td>
+      <td>{{ z.alter }} Tage ({% if z.verschickt %}verschickt{% else %}abgeschlossen{% endif %} {{ z.stand|date:"d.m.Y" }})</td>
+      <td>{{ z.beleg.gueltig_bis|date:"d.m.Y"|default:"–" }}</td>
+      <td>{% if z.an %}{{ z.an }}{% else %}<span style="color:var(--warn)">keine E-Mail-Adresse</span>{% endif %}</td>
+      <td><button type="submit" class="leise" formaction="{% url 'verkauf:nicht_nachfassen' z.beleg.pk %}" data-frage="{{ z.beleg.nummer }} nicht nachfassen?">erledigt / nicht nachfassen</button></td></tr>
+    {% empty %}<tr><td colspan="9">Kein Angebot nachzufassen.</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% if zeilen %}<p class="zeile"><button type="submit" id="nachfassknopf" data-frage="Nachfassmails senden?">Nachfassmail senden</button> <span id="nachfasszahl" aria-live="polite"></span></p>
+  <script>
+  (function () {
+    var f = document.getElementById('nachfassform'), alle = document.getElementById('nachfassalle'), k = document.getElementById('nachfassknopf'), max = {{ sammel_max }};
+    function boxen() { return f.querySelectorAll('input[name=auswahl]:not(:disabled)'); }
+    function zaehlen() {
+      var n = f.querySelectorAll('input[name=auswahl]:checked').length;
+      k.dataset.frage = Math.min(n, max) + ' Nachfassmail(s) per E-Mail senden?'; k.disabled = n === 0;
+      document.getElementById('nachfasszahl').textContent = n + ' ausgewählt' + (n > max ? ' – jetzt gehen die ersten ' + max + ' raus' : '');
+      alle.checked = n > 0 && n === boxen().length;
+    }
+    alle.addEventListener('change', function () { boxen().forEach(function (b) { b.checked = alle.checked; }); zaehlen(); });
+    f.addEventListener('change', function (e) { if (e.target.name === 'auswahl') zaehlen(); });
+    zaehlen();
+  })();
+  </script>{% endif %}
+  </form>
+</div>
+{% endblock %}

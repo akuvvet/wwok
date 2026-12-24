@@ -1,0 +1,14 @@
+{# Kopf über dem Erfassungsformular, wenn es aus einer hochgeladenen Datei vorbelegt ist #}
+<div style="margin-bottom:10px">
+  <h2>Bitte prüfen: {{ pdf.datei }}</h2>
+  <p class="zeile" style="margin:0 0 8px"><a class="knopf leise" href="{% url 'einkauf:rechnung_datei' pdf.id %}" target="_blank" rel="noopener">Originaldatei öffnen</a>
+    <a class="knopf leise" href="{% url 'einkauf:rechnung_dateien' %}">Zurück zu den hochgeladenen Dateien</a></p>
+  <p class="fein" style="margin:0 0 8px">Es ist noch nichts gebucht. Die Werte sind Vorschläge{% if pdf.merkmal %} (Lieferant erkannt an: {{ pdf.merkmal }}){% endif %} – gespeichert wird erst mit „Erfassen“.</p>
+  {% if pdf.doppelt %}<p class="warnung" role="alert">Achtung Dublette: <a href="{% url 'einkauf:rechnung' pdf.doppelt.pk %}">Rechnung {{ pdf.doppelt.rechnungsnummer }} von {{ pdf.doppelt.lieferant.name1 }}</a> ist schon erfasst ({{ pdf.doppelt.datum|date:"d.m.Y" }}, {{ pdf.doppelt.brutto|floatformat:"2g" }} €).</p>{% endif %}
+  {% for h in pdf.hinweise %}<p class="warnung">{{ h }}</p>{% endfor %}
+  {% if pdf.bestellungen %}<p class="fein">Im Text genannte Bestellung ohne freien Wareneingang:
+    {% for pk, nummer in pdf.bestellungen %}<a href="{% url 'einkauf:bestellung' pk %}">{{ nummer }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  {% if pdf.wareneingaenge %}<p class="fein">Vorgeschlagene Wareneingänge sind unten angehakt – bitte prüfen.</p>{% endif %}
+  {% if pdf.datei|lower|slice:"-4:" == ".pdf" %}<details open><summary>Original anzeigen</summary>
+    <iframe src="{% url 'einkauf:rechnung_datei' pdf.id %}" title="Originalrechnung" style="width:100%;height:60vh;border:1px solid var(--rand);border-radius:6px"></iframe></details>{% endif %}
+</div>

@@ -70,6 +70,7 @@ Bereich [data-positionen]; die Seite selbst liefert mit ?pos=pk den unteren Teil
     bereich.addEventListener('keydown', function (e) {
       var tr = e.target.closest ? e.target.closest('tr[data-beleg]') : null;
       if (!tr || e.ctrlKey || e.altKey || e.metaKey) return;
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('input')) return;  // Haken der Mehrfachauswahl
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); waehlen(tr, true); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       var alle = zeilen(), ziel = alle[alle.indexOf(tr) + (e.key === 'ArrowDown' ? 1 : -1)];

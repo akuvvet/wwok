@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titel %}Auswertungen – wwok{% endblock %}
+{% block inhalt %}
+<h1>Auswertungen</h1>
+<nav class="aktionen" aria-label="Berichte">
+  {% for b in berichte %}<a class="knopf{% if not b.aktiv %} leise{% endif %}"{% if b.aktiv %} aria-current="page"{% endif %} href="{{ b.url }}">{{ b.titel }}</a>{% endfor %}
+</nav>
+<div class="karte">
+  <form method="get" class="zeile">
+    <input type="hidden" name="bericht" value="{{ bericht }}">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    {% if mit_zeitraum %}
+    <div><label for="aw-von">von</label><input type="date" id="aw-von" name="von" value="{{ von|date:'Y-m-d' }}" required></div>
+    <div><label for="aw-bis">bis</label><input type="date" id="aw-bis" name="bis" value="{{ bis|date:'Y-m-d' }}" required></div>
+    {% else %}
+    <input type="hidden" name="von" value="{{ von|date:'Y-m-d' }}"><input type="hidden" name="bis" value="{{ bis|date:'Y-m-d' }}">
+    {% endif %}
+    {% if bericht == 'ladenhueter' %}<div><label for="aw-tage">ohne Verkauf seit (Tage)</label><input type="number" id="aw-tage" name="tage" min="1" max="3650" value="{{ tage }}"></div>
+    {% else %}<input type="hidden" name="tage" value="{{ tage }}">{% endif %}
+    {% if bericht == 'inaktiv' %}<div><label for="aw-monate">ohne Umsatz seit (Monate)</label><input type="number" id="aw-monate" name="monate" min="1" max="120" value="{{ monate }}"></div>
+    {% else %}<input type="hidden" name="monate" value="{{ monate }}">{% endif %}
+    <button type="submit">Anzeigen</button>
+    <a class="knopf leise" href="{{ excel }}">Excel</a>
+  </form>
+  {% if mit_zeitraum %}<div class="aktionen" style="margin:10px 0 0">
+    {% for s in schnell %}<a class="knopf klein{% if not s.aktiv %} leise{% endif %}"{% if s.aktiv %} aria-current="true"{% endif %} href="{{ s.url }}">{{ s.text }}</a>{% endfor %}
+  </div>{% endif %}
+</div>
+<div class="karte">
+  <h2>{{ titel }} <span class="fein">{{ anzahl }} Zeile{{ anzahl|pluralize:"n" }}</span></h2>
+  {% for h in hinweise %}<div class="fein">{{ h }}</div>{% endfor %}
+  {% if gekuerzt %}<div class="warnung">Angezeigt werden die ersten {{ max_anzeige }} Zeilen; Summe und Excel enthalten alle {{ anzahl }}.</div>{% endif %}
+  {% if zeilen %}
+  <div class="scroll" style="margin-top:8px"><table>
+    <thead><tr>{% for s in spalten %}<th{% if s.art != 'text' and s.art != 'monat' %} class="zahl"{% endif %}><a href="{{ s.url }}">{{ s.titel }}{% if s.pfeil %} {{ s.pfeil }}{% endif %}</a></th>{% endfor %}</tr></thead>
+    <tbody>{% for z in zeilen %}
+      <tr>{% for c in z %}{% include "kern/auswertungen_zelle.html" %}{% endfor %}</tr>{% endfor %}
+    </tbody>
+    <tfoot><tr style="font-weight:600">{% for c in summe %}{% if forloop.first %}<td>Summe</td>{% else %}{% include "kern/auswertungen_zelle.html" %}{% endif %}{% endfor %}</tr></tfoot>
+  </table></div>
+  {% else %}<p>Keine Daten für diese Auswahl.</p>{% endif %}
+</div>
+{% endblock %}

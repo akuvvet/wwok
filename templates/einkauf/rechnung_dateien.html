@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titel %}Eingelesene Rechnungen – wwok{% endblock %}
+{% block inhalt %}
+<a href="{% url 'einkauf:rechnungen' %}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>Eingelesene Rechnungen · Mandant {{ request.mandant }}</h1>
+  <div class="scroll"><table>
+    <thead><tr><th>Datei</th><th>Ergebnis</th><th>Lieferant</th><th>Rechnungsnr.</th><th class="zahl">Brutto</th><th></th></tr></thead>
+    <tbody>{% for z in zeilen %}<tr>
+      <td>{{ z.datei }}</td>
+      <td>{% if z.status == 'fehler' %}<span style="color:var(--warn)">{{ z.meldung }}</span>{% elif z.status == 'erfasst' %}<span style="color:var(--ok)">✓ {{ z.meldung }}</span>{% else %}{{ z.meldung }}{% endif %}
+        {% if z.doppelt and z.status == 'pruefen' %}<br><a style="color:var(--warn)" href="{% url 'einkauf:rechnung' z.doppelt %}">Dublette: schon erfasst</a>{% endif %}
+        {% for h in z.hinweise %}<br><small style="color:var(--hinweis)">{{ h }}</small>{% endfor %}</td>
+      <td>{{ z.lieferant_name|default:"–" }}</td><td>{{ z.nummer|default:"–" }}</td><td class="zahl">{{ z.brutto|default:"–" }}</td>
+      <td>{% if z.status == 'pruefen' %}<a class="knopf" href="{% url 'einkauf:rechnungen' %}?pdf={{ z.id }}#rechnung-erfassen">Prüfen und erfassen</a>
+        <a class="knopf leise" href="{% url 'einkauf:rechnung_datei' z.id %}" target="_blank" rel="noopener">Datei</a>
+        {% elif z.status == 'erfasst' %}<a class="knopf leise" href="{% url 'einkauf:rechnung' z.rechnung %}">Rechnung öffnen</a>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="6">Nichts eingelesen.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "einkauf/_rechnung_hochladen.html" %}
+  <p><a class="knopf leise" href="{% url 'einkauf:rechnungen' %}">Zu den Lieferantenrechnungen</a></p>
+</div>
+{% endblock %}

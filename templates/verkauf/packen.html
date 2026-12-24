@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block titel %}Packen {{ beleg.nummer }} – wwok{% endblock %}
+{% block skript %}
+{{ positionen|json_script:"packdaten" }}
+<script>
+  (function () {
+    var daten = JSON.parse(document.getElementById('packdaten').textContent);
+    var feld = document.getElementById('scan'), meldung = document.getElementById('packmeldung');
+    daten.forEach(function (p) { p.ist = 0; });
+    function klein(c) { c = String(c).trim().toLowerCase(); return /^\d+$/.test(c) ? c.replace(/^0+/, '') : c; }  // UPC/EAN mit führender 0
+    function zahl(n) { return String(Math.round(n * 1000) / 1000).replace('.', ','); }
+    function ton(gut) {
+      try {
+        var K = window.AudioContext || window.webkitAudioContext, k = ton.k || (ton.k = new K()), o = k.createOscillator(), g = k.createGain();
+        o.frequency.value = gut ? 1320 : 220; g.gain.value = .1; o.connect(g); g.connect(k.destination); o.start(); o.stop(k.currentTime + (gut ? .09 : .4));
+      } catch (e) {}
+      try { if (navigator.vibrate) navigator.vibrate(gut ? 40 : [200, 80, 200]); } catch (e) {}
+    }
+    function melden(text, art) { meldung.textContent = text; meldung.className = 'packmeldung ' + (art || ''); }
+    function voll() { return daten.every(function (p) { return p.ist >= p.menge; }); }
+    function zeichnen() {
+      daten.forEach(function (p) {
+        var z = document.getElementById('pos' + p.id);
+        z.querySelector('.ist').textContent = zahl(p.ist);
+        z.className = p.ist >= p.menge ? 'fertig' : '';
+      });
+    }
+    function zaehlen(p, um) {
+      p.ist = Math.max(0, Math.min(p.menge, p.ist + um));
+      zeichnen();
+      if (voll()) melden('✓ Paket vollständig', 'voll');
+      else melden((um < 0 ? 'Zurückgenommen: ' : '✓ ') + p.bezeichnung + ' (' + zahl(p.ist) + ' von ' + zahl(p.menge) + ')', 'gut');
+    }
+    function scannen() {
+      var code = feld.value.trim();
+      feld.value = '';
+      if (!code) return;
+      var treffer = daten.filter(function (p) { return p.codes.some(function (c) { return klein(c) === klein(code); }); });
+      var offen = treffer.filter(function (p) { return p.ist < p.menge; })[0];
+      if (offen) { zaehlen(offen, Math.min(1, offen.menge - offen.ist)); ton(true); return; }
+      ton(false);
+      melden(treffer.length ? 'ZU VIEL: ' + treffer[0].bezeichnung + ' ist schon vollständig' : 'FALSCHER ARTIKEL: ' + code + ' gehört nicht zu diesem Lieferschein', 'falsch');
+    }
+    feld.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); scannen(); } });  // Tastatur, Bluetooth-Scanner
+    feld.addEventListener('change', scannen);  // Kamera
+    document.getElementById('packliste').addEventListener('click', function (e) {
+      var knopf = e.target.closest('button[data-um]');
+      if (!knopf) return;
+      var p = daten.filter(function (x) { return 'pos' + x.id === knopf.closest('tr').id; })[0];
+      zaehlen(p, Number(knopf.dataset.um));
+      feld.focus();
+    });
+  })();
+</script>
+{% endblock %}
+{% block inhalt %}
+<style>
+  .packmeldung { font-size:20px; font-weight:700; padding:12px; border-radius:8px; border:2px solid var(--rand); }
+  .packmeldung.gut { border-color:var(--ok); color:var(--ok); }
+  .packmeldung.falsch { background:var(--warn); border-color:var(--warn); color:#fff; }
+  .packmeldung.voll { background:var(--ok); border-color:var(--ok); color:#fff; font-size:26px; text-align:center; }
+  #scan { font-size:18px; width:min(360px, 70vw); }
+  #packliste tr.fertig td { color:var(--ok); }
+  #packliste .menge { font-size:18px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
+</style>
+<a href="{% url 'verkauf:versandliste' %}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>Packen · {{ beleg.nummer }} · {{ beleg.kunde.name1 }}</h1>
+  {% if positionen %}
+  <p><label for="scan">Artikel scannen (EAN oder Artikelnummer)</label><input id="scan" data-scan autofocus autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></p>
+  <p id="packmeldung" class="packmeldung" role="status" aria-live="assertive">Bereit – {{ positionen|length }} Position(en)</p>
+  <table id="packliste">
+    <thead><tr><th>Artikel</th><th>gepackt / Soll</th><th></th></tr></thead>
+    <tbody>{% for p in positionen %}<tr id="pos{{ p.id }}">
+      <td>{{ p.bezeichnung }}<br><small>{{ p.nummer }}{% if not p.codes %} ohne Barcode – von Hand bestätigen{% endif %}</small></td>
+      <td class="menge"><span class="ist">0</span> / {{ p.menge|floatformat:"-3" }}</td>
+      <td><button type="button" class="leise" data-um="1" aria-label="ein Stück mehr">+1</button> <button type="button" class="leise" data-um="-1" aria-label="ein Stück weniger">−1</button></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p>Zu diesem Lieferschein gibt es nichts zu packen (nur Leistungen oder Lizenzschlüssel).</p>{% endif %}
+  <p class="fein">Reine Kontrolle: Es wird nichts gebucht und nichts gespeichert; beim Verlassen der Seite beginnt die Zählung neu.</p>
+  <p class="zeile"><a class="knopf" href="{% url 'verkauf:beleg_versand' beleg.pk %}">Zum Versand</a> <a class="knopf leise" href="{% url 'verkauf:versandliste' %}">Versandliste</a></p>
+</div>
+{% endblock %}

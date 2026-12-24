@@ -4,7 +4,9 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
+from apps.kern import auswertungen as kern_auswertungen
 from apps.kern import listen as kern_listen
+from apps.kern import filterspeicher as kern_filter
 from apps.kern import schnellsuche as kern_schnellsuche
 from apps.kern import views as kern_views
 
@@ -20,6 +22,8 @@ konto = [
     path("password_change/", auth_views.PasswordChangeView.as_view(), name="password_change"),
     path("password_change/done/", auth_views.PasswordChangeDoneView.as_view(), name="password_change_done"),
     path("listenansicht/", kern_listen.listenansicht, name="listenansicht"),
+    path("filter/<str:liste>/", kern_filter.filter_speichern, name="filter_speichern"),
+    path("filter/<str:liste>/<int:filter_id>/", kern_filter.filter_aendern, name="filter_aendern"),
     path("schnellsuche/", kern_schnellsuche.schnellsuche, name="schnellsuche"),
 ]
 
@@ -35,6 +39,8 @@ urlpatterns = [
     path("shop/", include("apps.shop.urls")),
     path("stammdaten/", include("apps.stammdaten.urls")),
     path("favicon.ico", kern_views.favicon, name="favicon"),
+    path("heute/", kern_views.heute_dran, name="heute"),
+    path("auswertungen/", kern_auswertungen.auswertungen, name="auswertungen"),
     path("", kern_views.dashboard, name="dashboard"),
 ]
 

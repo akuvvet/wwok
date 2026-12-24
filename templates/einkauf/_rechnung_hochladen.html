@@ -1,0 +1,24 @@
+{# Eine oder mehrere Lieferantenrechnungen hochladen (Auswahl oder Ziehen auf die Fläche) #}
+<form method="post" action="{% url 'einkauf:rechnung_erechnung' %}" enctype="multipart/form-data" class="zeile" id="re-hochladen"
+      style="margin-top:10px;padding:10px;border:1px dashed var(--feldrand);border-radius:8px">{% csrf_token %}
+  <div><label for="re-dateien">Rechnungen einlesen (PDF oder XML, auch mehrere – Dateien hierher ziehen)</label>
+    <input type="file" id="re-dateien" name="datei" accept=".xml,.pdf" multiple required></div>
+  <button type="submit" class="leise">Einlesen</button>
+  <p class="fein" style="flex-basis:100%;margin:0">E-Rechnungen (XRechnung/ZUGFeRD) werden direkt übernommen. Andere PDFs werden nur ausgelesen: du prüfst und speicherst. Gescannte PDFs werden nicht erkannt.</p>
+</form>
+<script>
+  (function () {
+    var form = document.getElementById('re-hochladen'), feld = document.getElementById('re-dateien');
+    function mitDateien(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0; }
+    // neben die Fläche fallen gelassene Dateien soll der Browser nicht öffnen
+    ['dragover', 'drop'].forEach(function (art) { document.addEventListener(art, function (e) { if (mitDateien(e)) e.preventDefault(); }); });
+    form.addEventListener('dragover', function (e) { if (mitDateien(e)) form.style.borderColor = 'var(--akzent)'; });
+    form.addEventListener('dragleave', function (e) { if (!form.contains(e.relatedTarget)) form.style.borderColor = 'var(--feldrand)'; });
+    form.addEventListener('drop', function (e) {
+      if (!mitDateien(e)) return;
+      e.preventDefault();
+      form.style.borderColor = 'var(--feldrand)';
+      feld.files = e.dataTransfer.files;
+    });
+  })();
+</script>

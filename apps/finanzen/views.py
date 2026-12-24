@@ -14,14 +14,17 @@ from django.views.decorators.http import require_POST
 from apps.stammdaten.models import Kunde
 from apps.kern.rechte import ist_admin, nur_admin
 from apps.kern.seiten import blaettern
+from apps.kern.zeitlimit import OFFEN_TEXT, Zeitlimit
 from apps.verkauf.mail import SAMMELVERSAND_MAX, MailFehler
 from apps.verkauf.models import Beleg, Belegart
-from apps.verkauf.views import mit_mandant
+from apps.verkauf.views import mit_mandant, sicheres_ziel
 
 from . import bank as bankmodul
 from . import datev as datevmodul
 from . import anzahlung as anzahlungmodul
+from . import erinnerung
 from . import mahnversand
+from . import op_export
 from . import services
 from .mahntext import mail_fuer
 from . import lastschrift as lastschriftmodul
@@ -82,6 +85,8 @@ def offene_posten(request):
         zeilen = [z for z in zeilen if z["ueberfaellig"] > 0]
     for wort in q.lower().split():
         zeilen = [z for z in zeilen if wort in op_text(z)]
+    if request.GET.get("ausgabe") in ("xlsx", "csv"):
+        return _op_export(request, request.GET["ausgabe"], zeilen)
     summe = sum((z["offen"] for z in zeilen), Decimal("0"))
     ueberfaellig = sum((z["offen"] for z in zeilen if z["ueberfaellig"] > 0), Decimal("0"))
     gutschriften = sum((z["offen"] for z in zeilen if z["offen"] < 0), Decimal("0"))  # Guthaben der Kunden (negativ)
@@ -89,6 +94,13 @@ def offene_posten(request):
               "nicht_faellig": summe - ueberfaellig - gutschriften}  # wie Mention: Fällig / Nicht fällig / Gesamt
     seite, parameter = blaettern(request, zeilen)
     Beleg.versand_markieren(z["beleg"] for z in seite)  # Versand-Symbol in der Liste
+    # Knopf je Zeile: zur letzten Mahnung, sonst zum Versand des Belegs
+    mahnungen = dict(Mahnung.objects.filter(beleg_id__in=[z["beleg"].pk for z in seite]).order_by("stufe").values_list("beleg_id", "pk"))
+    for z in seite:
+        z["mahnung_id"] = mahnungen.get(z["beleg"].pk)
+    export = request.GET.copy()
+    export.pop("seite", None)
+    export.pop("ausgabe", None)
     # Spaltenköpfe: erster Klick aufsteigend, zweiter absteigend; übrige Filter bleiben erhalten
     basis = request.GET.copy()
     basis.pop("seite", None)
@@ -105,7 +117,19 @@ def offene_posten(request):
     return render(request, "finanzen/offene_posten.html", {
         "proformas": proformas, "proformas_summe": sum((z["offen"] for z in proformas), Decimal("0")),
         "zeilen": seite, "seite": seite, "parameter": parameter, "summe": summe, "ueberfaellig": ueberfaellig, "summen": summen,
-        "kunde": kunde, "nur": request.GET.get("nur", ""), "q": q, "sort": sort, "kopf": kopf})
+        "kunde": kunde, "nur": request.GET.get("nur", ""), "q": q, "sort": sort, "kopf": kopf,
+        "export": export.urlencode(), "sammel_max": SAMMELVERSAND_MAX})
+
+
+def _op_export(request, ausgabe, zeilen):
+    name = f"offene-posten-{request.mandant.kurzname}-{timezone.localdate():%Y-%m-%d}".lower()
+    if ausgabe == "csv":
+        antwort = HttpResponse(op_export.csv_export(zeilen), content_type="text/csv; charset=utf-8")
+    else:
+        antwort = HttpResponse(op_export.xlsx_export(zeilen),
+                               content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    antwort["Content-Disposition"] = f'attachment; filename="{name}.{ausgabe}"'
+    return antwort
 
 
 def vorlaeufig_gesperrt(request, *belege):
@@ -377,14 +401,53 @@ def mahnwesen(request):
     nur_offen = request.GET.get("nur") == "offen"  # weder gesendet noch gedruckt
     if nur_offen:
         bisher = bisher.filter(gesendet_am__isnull=True, gedruckt_am__isnull=True)
+    wahl = {int(i) for i in request.GET.get("wahl", "").split(",") if i.isdigit()}  # vorab angehakt: zum Drucken vorgemerkt
     return render(request, "finanzen/mahnwesen.html", {
-        "vorschlag": services.mahnvorschlag(request.mandant), "bisher": bisher[:50], "nur_offen": nur_offen})
+        "vorschlag": services.mahnvorschlag(request.mandant), "bisher": bisher[:200 if wahl else 50], "nur_offen": nur_offen,
+        "wahl": wahl, "erinnerungen": erinnerung.kandidaten(request.mandant), "erinnerung_tage": erinnerung.ERINNERUNG_TAGE,
+        "sammel_max": SAMMELVERSAND_MAX})
+
+
+@mit_mandant
+@require_POST
+def mahnwesen_erinnern(request):
+    """Zahlungserinnerungen an die angehakten Rechnungen (aus dem Mahnwesen oder den Offenen Posten); höchstens 15 je Lauf."""
+    zurueck = sicheres_ziel(request, request.POST.get("zurueck")) or reverse("finanzen:mahnwesen")
+    ids = {int(i) for i in request.POST.getlist("auswahl") if i.isdigit()}
+    if not ids:
+        messages.error(request, "Keine Rechnung ausgewählt.")
+        return redirect(zurueck)
+    uhr = Zeitlimit()
+    gewaehlt = [z for z in erinnerung.kandidaten(request.mandant) if z["beleg"].pk in ids]
+    mit_adresse = [z for z in gewaehlt if z["an"]]
+    gesendet = 0
+    for i, z in enumerate(mit_adresse[:SAMMELVERSAND_MAX]):
+        if uhr.abgelaufen():
+            messages.warning(request, f"{len(mit_adresse[:SAMMELVERSAND_MAX]) - i} Erinnerung(en): {OFFEN_TEXT}")
+            break
+        try:
+            gesendet += erinnerung.erinnern(z, request.user)
+        except MailFehler as fehler:
+            messages.error(request, f"{z['beleg'].nummer} ({z['beleg'].kunde.name1}): {fehler}")
+    if gesendet:
+        messages.success(request, f"{gesendet} Zahlungserinnerung(en) per E-Mail gesendet.")
+    ohne = [f"{z['beleg'].nummer} ({z['beleg'].kunde.name1})" for z in gewaehlt if not z["an"]]
+    if ohne:
+        messages.warning(request, "Ohne E-Mail-Adresse, nicht gesendet: " + ", ".join(ohne))
+    if len(ids) > len(gewaehlt):
+        messages.warning(request, f"{len(ids) - len(gewaehlt)} ausgewählte(r) Posten übersprungen: noch keine "
+                                  f"{erinnerung.ERINNERUNG_TAGE} Tage fällig, schon erinnert oder gemahnt, Lastschrift oder keine Rechnung.")
+    if len(mit_adresse) > SAMMELVERSAND_MAX:
+        messages.warning(request, f"Höchstens {SAMMELVERSAND_MAX} Mails je Lauf: {len(mit_adresse) - SAMMELVERSAND_MAX} "
+                                  "Erinnerung(en) sind noch offen – bitte erneut senden.")
+    return redirect(zurueck)
 
 
 @mit_mandant
 @require_POST
 def mahnungen_erstellen(request):
-    angelegt = 0
+    """Ausgewählte Mahnungen anlegen; mit aktion=senden gleich per E-Mail verschicken (ohne Adresse: zum Druck vormerken)."""
+    angelegt = []
     for eintrag in request.POST.getlist("auswahl"):  # "<beleg_id>:<stufe>"
         try:
             beleg_id, stufe = eintrag.split(":")
@@ -394,13 +457,44 @@ def mahnungen_erstellen(request):
             continue
         beleg = get_object_or_404(Beleg, pk=beleg_id, mandant=request.mandant)
         try:
-            services.mahnung_erstellen(beleg, int(stufe), request.user)
-            angelegt += 1
+            angelegt.append(services.mahnung_erstellen(beleg, int(stufe), request.user))
         except Exception as fehler:  # z. B. Stufe schon vorhanden
             messages.error(request, f"{beleg}: {fehler}")
-    if angelegt:
-        messages.success(request, f"{angelegt} Mahnung(en) erstellt – unten drucken oder per E-Mail senden.")
-    return redirect("finanzen:mahnwesen")
+    if not angelegt:
+        return redirect("finanzen:mahnwesen")
+    if request.POST.get("aktion") != "senden":
+        messages.success(request, f"{len(angelegt)} Mahnung(en) erstellt – unten drucken oder per E-Mail senden.")
+        return redirect("finanzen:mahnwesen")
+    messages.success(request, f"{len(angelegt)} Mahnung(en) erstellt.")
+    mit_adresse = [m for m in angelegt if mahnversand.empfaenger(m)]
+    ohne_adresse = [m for m in angelegt if m not in mit_adresse]
+    rest = mit_adresse[SAMMELVERSAND_MAX:]
+    _mahnungen_mailen(request, mit_adresse[:SAMMELVERSAND_MAX] + ohne_adresse)
+    if rest:
+        messages.warning(request, f"Höchstens {SAMMELVERSAND_MAX} Mails je Lauf: {len(rest)} Mahnung(en) sind noch nicht "
+                                  "gesendet – unten auswählen und senden.")
+    vormerken = ohne_adresse or rest
+    if not vormerken:
+        return redirect("finanzen:mahnwesen")
+    return redirect(reverse("finanzen:mahnwesen") + "?nur=offen&wahl=" + ",".join(str(m.pk) for m in vormerken))
+
+
+def _mahnungen_mailen(request, mahnungen):
+    """Verschickt die Mahnungen mit Standardtext; Fehler und fehlende Adressen werden gemeldet."""
+    gesendet, ohne_adresse = 0, []
+    for m in mahnungen:
+        if not mahnversand.empfaenger(m):
+            ohne_adresse.append(f"{m.beleg.nummer} ({m.beleg.kunde.name1})")
+            continue
+        try:
+            mahnversand.mahnung_senden(m, benutzer=request.user)
+            gesendet += 1
+        except MailFehler as fehler:
+            messages.error(request, f"{m.beleg.nummer} ({m.beleg.kunde.name1}): {fehler}")
+    if gesendet:
+        messages.success(request, f"{gesendet} Mahnung(en) per E-Mail gesendet.")
+    if ohne_adresse:
+        messages.warning(request, "Ohne E-Mail-Adresse, nicht gesendet – bitte drucken: " + ", ".join(ohne_adresse))
 
 
 def mahnung_holen(request, mahnung_id):
@@ -458,20 +552,7 @@ def mahnungen_sammel(request):
     if sum(1 for m in mahnungen if mahnversand.empfaenger(m)) > SAMMELVERSAND_MAX:
         messages.error(request, f"Höchstens {SAMMELVERSAND_MAX} Mahnungen je Versand – nichts gesendet. Bitte in mehreren Durchgängen senden.")
         return redirect("finanzen:mahnwesen")
-    gesendet, ohne_adresse = 0, []
-    for m in mahnungen:
-        if not mahnversand.empfaenger(m):
-            ohne_adresse.append(f"{m.beleg.nummer} ({m.beleg.kunde.name1})")
-            continue
-        try:
-            mahnversand.mahnung_senden(m, benutzer=request.user)
-            gesendet += 1
-        except MailFehler as fehler:
-            messages.error(request, f"{m.beleg.nummer} ({m.beleg.kunde.name1}): {fehler}")
-    if gesendet:
-        messages.success(request, f"{gesendet} Mahnung(en) per E-Mail gesendet.")
-    if ohne_adresse:
-        messages.warning(request, "Ohne E-Mail-Adresse, nicht gesendet – bitte drucken: " + ", ".join(ohne_adresse))
+    _mahnungen_mailen(request, mahnungen)
     return redirect("finanzen:mahnwesen")
 
 

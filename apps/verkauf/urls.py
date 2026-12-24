@@ -1,12 +1,17 @@
 from django.urls import path
 
-from . import views
+from . import versandliste_views, views, views_auswahl, views_sammellauf
 
 app_name = "verkauf"
 
 urlpatterns = [
     path("", views.start, name="start"),
     path("belege/", views.belege, name="belege"),
+    path("belege/drucken/", views_auswahl.belege_drucken, name="belege_drucken"),
+    path("belege/mailen/", views_auswahl.belege_mailen, name="belege_mailen"),
+    path("belege/mailen/weiter/", views_auswahl.belege_mailen_weiter, name="belege_mailen_weiter"),
+    path("belege/mailen/ergebnis/", views_auswahl.belege_mail_ergebnis, name="belege_mail_ergebnis"),
+    path("belege/export/<str:format>/", views_auswahl.belege_export, name="belege_export"),
     path("suche/", views.suche, name="suche"),
     path("kunde/<int:kunde_id>/wiedervorlage/", views.wiedervorlage_neu, name="wiedervorlage_neu"),
     path("wiedervorlage/<int:wiedervorlage_id>/erledigt/", views.wiedervorlage_erledigt, name="wiedervorlage_erledigt"),
@@ -43,8 +48,21 @@ urlpatterns = [
     path("beleg/<int:beleg_id>/xrechnung/", views.beleg_xrechnung, name="beleg_xrechnung"),
     path("beleg/<int:beleg_id>/versand/", views.beleg_versand, name="beleg_versand"),
     path("beleg/<int:beleg_id>/versand/<int:versand_id>/aufkleber/", views.versand_aufkleber, name="versand_aufkleber"),
+    path("versand/", versandliste_views.versandliste, name="versandliste"),
+    path("versand/etiketten/", versandliste_views.versand_etiketten, name="versand_etiketten"),
+    path("versand/weiter/", versandliste_views.versand_weiter, name="versand_weiter"),
+    path("versand/ergebnis/", versandliste_views.versand_ergebnis, name="versand_ergebnis"),
+    path("versand/pdf/", versandliste_views.versand_sammel_pdf, name="versand_sammel_pdf"),
+    path("versand/nachholen/", versandliste_views.versand_nachholen, name="versand_nachholen"),
+    path("beleg/<int:beleg_id>/packen/", versandliste_views.packen, name="packen"),
     path("abos/", views.abos, name="abos"),
     path("abos/<int:abo_id>/", views.abo_aktion, name="abo_aktion"),
+    path("abos/abrechnen/", views_sammellauf.abos_abrechnen, name="abos_abrechnen"),
+    path("abos/abrechnen/weiter/", views_sammellauf.abos_weiter, name="abos_weiter"),
+    path("abos/abrechnen/ergebnis/", views_sammellauf.abos_ergebnis, name="abos_ergebnis"),
+    path("angebote-nachfassen/", views_sammellauf.angebote_nachfassen, name="nachfassen"),
+    path("angebote-nachfassen/senden/", views_sammellauf.angebote_nachfassen_senden, name="nachfassen_senden"),
+    path("angebote-nachfassen/<int:beleg_id>/erledigt/", views_sammellauf.angebot_nicht_nachfassen, name="nicht_nachfassen"),
     path("beleg/<int:beleg_id>/abo/", views.abo_aus_rechnung, name="abo_aus_rechnung"),
     path("beleg/<int:beleg_id>/mail/", views.beleg_mail, name="beleg_mail"),
     path("api/artikel/", views.api_artikel, name="api_artikel"),

@@ -19,6 +19,15 @@
     <button type="submit" class="gefahr leise">Buchung zurücknehmen</button>
   </form>{% endif %}{% endif %}
 </div>
+{% if lieferbar %}<div class="karte" id="ware-ist-da">
+  <h2>Ware ist da: jetzt lieferbar <span class="marke ok">{{ lieferbar|length }}</span></h2>
+  <p class="fein" style="margin-top:0">Diese Kundenbestellungen sind durch den Wareneingang vollständig lieferbar geworden. Den Lieferschein erstellen Sie in der Bestellung.
+    Ohne Haken „R“ kann dieselbe Ware bei mehreren Bestellungen stehen.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Bestellung</th><th>Datum</th><th>Kunde</th></tr></thead>
+    <tbody>{% for b in lieferbar %}<tr><td><a href="{% url 'verkauf:beleg' b.pk %}">{{ b.nummer|default:"(ohne Nummer)" }}</a></td><td>{{ b.belegdatum|date:"d.m.Y" }}</td><td>{{ b.kunde.name1 }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>{% endif %}
 {% if rechnung_erfassen %}{% with e=rechnung_erfassen.entwurf %}<div class="karte" id="rechnung-erfassen">
   <h2>Lieferantenrechnung zu {{ we.nummer }} erfassen</h2>
   <p class="fein" style="margin-top:0">Netto aus dem Wareneingang ist vorbelegt, Brutto rechnet mit {% if we.lieferant.steuerart == 1 %}19 %{% else %}0 % (Lieferant im Ausland, ohne USt){% endif %} – nur Rechnungsnummer eintragen und Beträge mit der Rechnung vergleichen.

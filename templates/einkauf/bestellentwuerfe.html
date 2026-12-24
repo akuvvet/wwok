@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titel %}Bestellentwürfe – wwok{% endblock %}
+{% block inhalt %}
+<a href="{% url 'einkauf:bestellungen' %}" data-escape style="display:none">zurück</a>
+<div class="karte" id="entwuerfe">
+  <h1>Bestellentwürfe {% if neu %}(eben angelegt){% endif %} · Mandant {{ request.mandant }}</h1>
+  {% if neu %}<p><a href="{% url 'einkauf:bestellentwuerfe' %}">Alle offenen Entwürfe zeigen</a></p>{% endif %}
+  <p class="fein">Die angehakten Bestellungen werden abgeschlossen, per E-Mail mit PDF an den Lieferanten gesendet und als bestellt markiert
+    (höchstens {{ sammel_max }} Mails je Lauf). Ohne E-Mail-Adresse wird nur abgeschlossen.</p>
+  {% if gruppen %}<form method="post" action="{% url 'einkauf:bestellentwuerfe_senden' %}">{% csrf_token %}
+    <div class="scroll"><table>
+      <thead><tr><th><input type="checkbox" id="alle" aria-label="Alle auswählen"></th><th>Bestellung</th><th>Datum</th><th>Positionen</th><th>E-Mail an</th><th class="zahl">Summe netto</th></tr></thead>
+      {% for g in gruppen %}<tbody>
+        <tr><th></th><th colspan="4"><a href="{% url 'einkauf:lieferant' g.lieferant.pk %}">{{ g.lieferant.name1 }}</a></th><th class="zahl">{{ g.summe|floatformat:"2g" }} €</th></tr>
+        {% for b in g.bestellungen %}<tr>
+          <td><input type="checkbox" name="auswahl" value="{{ b.pk }}"{% if not b.vorlaeufig %} checked{% endif %} aria-label="{{ b.nummer_text }} auswählen"></td>
+          <td><a href="{% url 'einkauf:bestellung' b.pk %}">{{ b.nummer_text }}</a></td><td>{{ b.datum|date:"d.m.Y" }}</td>
+          <td><details><summary>{{ b.positionen.all|length }} Position{{ b.positionen.all|length|pluralize:"en" }}</summary>
+            <table>{% for p in b.positionen.all %}<tr><td class="zahl">{{ p.menge|floatformat:"-2" }} ×</td><td>{% if p.artikel %}{{ p.artikel.nummer }} {% endif %}{{ p.bezeichnung }}</td><td class="zahl">{{ p.netto|floatformat:"2g" }} €</td></tr>{% endfor %}</table></details></td>
+          <td>{% if b.an %}{{ b.an }}{% else %}<span style="color:var(--hinweis)">keine Adresse – noch zu senden / als bestellt markieren</span>{% endif %}</td>
+          <td class="zahl">{{ b.summe_netto|floatformat:"2g" }} €</td></tr>{% endfor %}
+      </tbody>{% endfor %}
+    </table></div>
+    <p><button type="submit" data-frage="Die angehakten Bestellungen jetzt abschließen und an die Lieferanten mailen?">Abschließen und an Lieferanten mailen</button></p>
+  </form>
+  <script>
+    document.getElementById('alle').addEventListener('change', function () {
+      var an = this.checked;
+      document.querySelectorAll('#entwuerfe input[name=auswahl]').forEach(function (k) { k.checked = an; });
+    });
+  </script>{% else %}<p>Keine offenen Bestellentwürfe.</p>{% endif %}
+</div>
+{% endblock %}

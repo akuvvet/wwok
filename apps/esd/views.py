@@ -10,7 +10,7 @@ from apps.verkauf.mail import MailFehler, senden_an
 from apps.verkauf.models import Beleg, Belegart, Position
 from apps.verkauf.views import mit_mandant
 
-from . import services
+from . import services, versand
 from .models import ESDKey, ESDVergabe, KeyStatus, VergabeStatus, gueltig_q
 
 
@@ -193,16 +193,12 @@ def mail(request, beleg_id):
     if not gruppen:
         messages.error(request, "Zu diesem Beleg wurden noch keine Keys vergeben.")
         return redirect("esd:beleg", beleg_id=b.pk)
-    from apps.verkauf.mail import ausfuellen, platzhalter
-    from apps.verkauf.models import Mailart
-    ap = b.ansprechpartner
-    an = (ap.email if ap and ap.email else b.kunde.email) or ""
-    zeilen = "\n".join(f"{name}:\n  " + "\n  ".join(keys) for name, keys in gruppen)
-    betreff, text = ausfuellen(b.mandant, Mailart.ESD, {**platzhalter(b), "keys": zeilen})
+    an = versand.empfaenger(b)
+    betreff, text = versand.mail_fuer(b, gruppen)
     if request.method == "POST":
         an, betreff, text = request.POST.get("an", ""), request.POST.get("betreff", ""), request.POST.get("text", "")
         try:
-            senden_an(b.mandant, an, betreff, text, beleg=b, bezug="ESD-Keys", benutzer=request.user)
+            senden_an(b.mandant, an, betreff, text, beleg=b, bezug=versand.BEZUG, benutzer=request.user)
             messages.success(request, f"Keys an {an} gesendet.")
             return redirect("esd:beleg", beleg_id=b.pk)
         except MailFehler as fehler:

@@ -12,7 +12,7 @@ Fachliche Festlegungen:
 - Offene Lieferantenbestellung = Status „bestellt“ oder „teilweise geliefert“; Summe = Wert der noch nicht gelieferten Menge.
 - Alle zeitabhängigen Funktionen nehmen „heute“ als Parameter (Tests).
 """
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from math import ceil
 
@@ -22,9 +22,7 @@ from django.utils import timezone
 
 from apps.einkauf.models import BestellPosition, BestellStatus, Bestellung, Lieferantenrechnung, RechnungStatus
 from apps.finanzen.models import Anzahlungsverrechnung, Gutschriftverrechnung, Zahlung
-from apps.shop.models import ShopBestellung
-from apps.verkauf.models import Beleg, Belegart, Position, Wiedervorlage
-from apps.werkstatt.models import Reparatur, Status
+from apps.verkauf.models import Beleg, Belegart, Position
 
 ZEITRAEUME = (7, 30, 90, 365)
 STANDARD_TAGE = 30
@@ -306,17 +304,6 @@ def kanaele(mandant, von, bis) -> list:
     positiv = sorted(((n, u) for n, u in summen.values() if u > 0), key=lambda e: -e[1])
     gesamt = sum((u for _, u in positiv), Decimal("0"))
     return [{"name": n, "umsatz": u, "prozent": (u / gesamt * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)} for n, u in positiv]
-
-
-def arbeitsliste(mandant, von, heute) -> dict:
-    from apps.finanzen.services import mahnvorschlag
-    reparaturen = Reparatur.objects.filter(mandant=mandant).exclude(status__in=(Status.ABGEHOLT, Status.STORNIERT)).order_by().count()
-    hat_offene = Beleg.objects.filter(mandant=mandant, art=Belegart.RECHNUNG, abgeschlossen=True).exists()
-    return {"reparaturen": reparaturen,
-            "mahnungen": len(mahnvorschlag(mandant, heute)) if hat_offene else 0,  # legt beim ersten Aufruf die Standard-Mahnstufen an
-            "shop_bestellungen": ShopBestellung.objects.filter(shop__mandant=mandant, importiert_am__gte=timezone.make_aware(datetime.combine(von, time.min))).count(),  # ohne __date: kein CONVERT_TZ auf MariaDB
-            "angebote": offene_angebote(mandant, heute),
-            "wiedervorlagen": Wiedervorlage.objects.filter(mandant=mandant, erledigt=False, faellig__lte=heute).count()}
 
 
 def lagerwert(mandant) -> dict:

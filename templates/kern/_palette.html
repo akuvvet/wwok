@@ -68,7 +68,7 @@
     var antwortFeld = document.getElementById('palette-antwort'), escText = document.getElementById('palette-esc-text');
     var ADRESSE = dialog.getAttribute('data-url'), SPEICHER = 'wwok_palette_zuletzt', MAX_ZULETZT = 6, MAX_LOKAL = 8, VERZOEGERUNG = 150;
     var alle = [], eintraege = [], servertreffer = [], aktiv = -1, bewegt = false, laedt = false, fehler = false, timer = null, abbruch = null, vorherFokus = null;
-    var istFrage = false, antwort = null;  // Hilfe: Server meldet, ob der Text wie eine Frage aussieht; antwort = geöffneter Hilfe-Eintrag
+    var geoeffnet = [], istFrage = false, antwort = null;  // Hilfe: Server meldet, ob der Text wie eine Frage aussieht; antwort = geöffneter Hilfe-Eintrag
 
     function text(s) { return (s || '').replace(/\s+/g, ' ').trim(); }
     function sicherePfad(url) { return typeof url === 'string' && url.charAt(0) === '/' && url.charAt(1) !== '/'; }
@@ -136,7 +136,7 @@
     function zeichnen() {
       if (antwort) return;  // die Antwort bleibt stehen; die Liste wird beim Zurückgehen neu gezeichnet
       var q =text(eingabe.value), alter = bewegt && eintraege[aktiv] ? eintraege[aktiv] : null;
-      eintraege = q ? lokalFiltern(q) : zuletztLesen().concat(alle);
+      eintraege = q ? lokalFiltern(q) : geoeffnet.concat(zuletztLesen(), alle);
       if (q.length >= 2) {
         // Bei einer Frage steht die Hilfe ganz oben (der Server liefert sie dann auch zuerst), sonst nach den übrigen Treffern
         var hilfe = servertreffer.filter(function (t) { return t.hilfe; }), uebrige = servertreffer.filter(function (t) { return !t.hilfe; });
@@ -200,6 +200,19 @@
           if ((f && f.name === 'AbortError') || abbruch !== steuerung) return;
           laedt = false; fehler = true; zeichnen();
         });
+    }
+
+    // „Zuletzt geöffnet“ (Belege, Kunden, Lieferanten, Artikel): erst beim Öffnen der Palette vom Server
+    function geoeffnetLaden() {
+      fetch(ADRESSE, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { if (!r.ok || r.redirected) throw new Error('Antwort ' + r.status); return r.json(); })
+        .then(function (d) {
+          geoeffnet = (d.zuletzt || []).filter(function (t) { return sicherePfad(t.url); }).map(function (t) {
+            return { gruppe: String(t.gruppe || ''), titel: String(t.titel || ''), zusatz: String(t.zusatz || ''), url: t.url };
+          });
+          if (dialog.open && !text(eingabe.value)) zeichnen();
+        })
+        .catch(function () {});  // ohne diese Liste bleibt die Palette wie bisher nutzbar
     }
 
     // Hilfe: Die Antwort ersetzt die Trefferliste; Esc oder „Zurück“ führt zur Liste zurück
@@ -274,7 +287,9 @@
       eingabe.value = ''; servertreffer = []; istFrage = false; antwort = null; antwortFeld.hidden = true; liste.hidden = false; escText.textContent = 'schließen';
       laedt = false; fehler = false; bewegt = false;
       dialog.showModal();
+      geoeffnet = [];
       zeichnen();
+      geoeffnetLaden();
       eingabe.focus();
     }
     function schliessen(ohneFokus) {

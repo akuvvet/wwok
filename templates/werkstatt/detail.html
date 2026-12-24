@@ -42,6 +42,16 @@
     });
     feld.addEventListener('blur', function () { setTimeout(function () { box.style.display = 'none'; }, 150); });
   })();
+  // Foto vergrößern: Klick auf die Vorschau öffnet es im Dialog (ohne JavaScript im neuen Tab)
+  (function () {
+    var dlg = document.getElementById('fotogross');
+    if (!dlg || !dlg.showModal) return;
+    var bild = dlg.querySelector('img');
+    document.querySelectorAll('a[data-foto]').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); bild.src = a.href; dlg.showModal(); });
+    });
+    dlg.addEventListener('click', function () { dlg.close(); });
+  })();
 </script>
 {% endblock %}
 {% block inhalt %}
@@ -71,6 +81,44 @@
   <p style="margin-top:8px"><a class="knopf leise" href="{% url 'werkstatt:schein' r.pk 'annahme' %}" target="_blank">Annahmeschein</a>
      <a class="knopf leise" href="{% url 'werkstatt:schein' r.pk 'abhol' %}" target="_blank">Abholschein</a>
      {% if rma %}<a class="knopf leise" href="{% url 'einkauf:rma' rma.pk %}">RMA {{ rma.nummer }}</a>{% else %}<a class="knopf leise" href="{% url 'einkauf:rma_aus_reparatur' r.pk %}">In Lieferanten-RMA übernehmen</a>{% endif %}</p>
+  <p style="margin-top:8px"><label for="statuslink">Statuslink für den Kunden (ohne Anmeldung, zeigt nur den Stand)</label>
+    <input id="statuslink" value="{{ statuslink }}" readonly onfocus="this.select()" style="width:100%;max-width:640px">
+    <a href="{{ statuslink }}" target="_blank" rel="noopener">ansehen</a>
+    <small class="fein" style="display:block">Die Gerätebezeichnung erscheint auf der Statusseite für den Kunden – keine Namen, Passwörter oder PINs eintragen.</small></p>
+</div>
+
+<div class="karte">
+  <h2>Fotos</h2>
+  <div class="zeile">
+    {% for f in fotos %}
+    <div style="text-align:center">
+      <a href="{% url 'werkstatt:foto' r.pk f.pk %}" target="_blank" data-foto><img src="{% url 'werkstatt:foto_vorschau' r.pk f.pk %}" alt="Foto {{ forloop.counter }}" loading="lazy" style="display:block;width:120px;height:120px;object-fit:cover;border:1px solid var(--rand);border-radius:6px"></a>
+      {% if r.offen %}<form method="post" action="{% url 'werkstatt:foto_loeschen' r.pk f.pk %}" data-frage="Foto wirklich löschen?">{% csrf_token %}<button class="gefahr" type="submit" aria-label="Foto {{ forloop.counter }} löschen">×</button></form>{% endif %}
+    </div>
+    {% empty %}<p>Keine Fotos.</p>{% endfor %}
+  </div>
+  {% if r.offen %}
+  <form method="post" action="{% url 'werkstatt:fotos' r.pk %}" enctype="multipart/form-data" class="zeile" style="margin-top:12px">{% csrf_token %}
+    <div><label>Foto aufnehmen oder wählen (max. 10, je 8 MB)</label><input type="file" name="fotos" accept="image/*" capture="environment" multiple required></div>
+    <button type="submit" class="leise">Hochladen</button>
+  </form>
+  {% endif %}
+  <dialog id="fotogross" aria-label="Foto" style="padding:4px;border:1px solid var(--rand);border-radius:8px;background:var(--karte);max-width:96vw;max-height:96vh">
+    <img alt="Foto groß" style="display:block;max-width:92vw;max-height:90vh">
+  </dialog>
+</div>
+
+<div class="karte">
+  <h2>Kostenvoranschlag</h2>
+  {% if r.wartet_auf_freigabe %}<p><strong>Wartet auf Freigabe durch den Kunden.</strong></p>{% endif %}
+  <form method="post" action="{% url 'werkstatt:kostenvoranschlag' r.pk %}" class="zeile">{% csrf_token %}
+    <div><label>Betrag netto</label><input name="kv_betrag" size="10" inputmode="decimal" value="{% if r.kv_betrag != None %}{{ r.kv_betrag|floatformat:2 }}{% endif %}"></div>
+    <div><label>vom</label><input type="date" name="kv_datum" value="{{ r.kv_datum|date:'Y-m-d' }}"></div>
+    <div><label>Freigabe durch den Kunden</label><select name="kv_freigabe">{% for w, n in freigaben %}<option value="{{ w }}" {% if r.kv_freigabe == w %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+    <div><label>Freigabe-Datum</label><input type="date" name="kv_freigabe_am" value="{{ r.kv_freigabe_am|date:'Y-m-d' }}"></div>
+    <div><label>Notiz</label><input name="kv_notiz" size="30" maxlength="200" value="{{ r.kv_notiz }}" placeholder="z. B. freigegeben per Telefon/Mail"></div>
+    <button type="submit" class="leise">Speichern</button>
+  </form>
 </div>
 
 <div class="karte">

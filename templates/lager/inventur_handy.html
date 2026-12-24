@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block titel %}Inventur am Handy – wwok{% endblock %}
+{% block inhalt %}
+<a href="{% url 'lager:inventur_liste' %}" data-escape style="display:none">zurück</a>
+<style>
+  .handy { max-width:640px; margin:0 auto; }
+  .handy input, .handy button, .handy .gross { font-size:18px; min-height:48px; }
+  .handy .gross { display:block; text-align:center; padding-top:11px; }
+  .scanzeile, .mengenzeile { display:flex; gap:8px; align-items:stretch; }
+  .scanzeile input { flex:1; min-width:0; }
+  .handy .scanzeile .scanknopf { width:56px; height:auto; margin:0; }
+  .handy .scanknopf svg { width:28px; height:28px; }
+  .mengenzeile input { width:110px; text-align:center; font-size:24px; }
+  .mengenzeile button { min-width:56px; }
+  .handy .speichern { width:100%; margin-top:10px; font-size:20px; }
+  .zahlen { display:flex; gap:24px; margin:8px 0 12px; }
+  .zahlen strong { display:block; font-size:26px; }
+  .zaehlzeile { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid var(--rand); }
+  .zaehltext { flex:1 1 220px; min-width:0; overflow-wrap:anywhere; }
+  .zaehlzeile input[name=menge] { width:90px; text-align:center; }
+  #meldung.fehler { border-color:var(--warn); color:var(--warn); font-weight:600; }
+  #meldung.ok { border-color:var(--ok); color:var(--ok); }
+</style>
+<div class="handy" data-mandant="{{ request.mandant.pk }}">
+  {% csrf_token %}
+  <div class="karte">
+    <h1>Inventur am Handy · {{ request.mandant }}</h1>
+    <form id="scanform" autocomplete="off">
+      <label for="code">Barcode (EAN) oder Artikelnummer</label>
+      <div class="scanzeile">
+        <input id="code" data-scan autofocus enterkeyhint="go" autocapitalize="off" spellcheck="false">
+        <button type="submit">OK</button>
+      </div>
+    </form>
+    <p class="meldung" id="meldung" role="status" aria-live="assertive" hidden></p>
+    <div id="auswahl"></div>
+    <form id="artikelform" hidden autocomplete="off">
+      <h2 id="a-titel"></h2>
+      <div class="fein" id="a-platz"></div>
+      <div class="zahlen"><div>bisher gezählt<strong id="a-gezaehlt"></strong></div><div>Soll (Bestand)<strong id="a-soll"></strong></div></div>
+      <p class="warnung" id="a-hinweis" hidden></p>
+      <label for="menge">Menge dazu</label>
+      <div class="mengenzeile">
+        <button type="button" class="leise" data-schritt="-1" aria-label="eins weniger">−</button>
+        <input id="menge" inputmode="decimal" enterkeyhint="done">
+        <button type="button" class="leise" data-schritt="1" aria-label="eins mehr">+</button>
+        <button type="button" class="leise" data-abbrechen>Nicht zählen</button>
+      </div>
+      <button type="submit" class="speichern">Speichern</button>
+      <p class="fein">Derselbe Code noch einmal: +1. Der nächste Code speichert diesen Artikel automatisch.</p>
+    </form>
+  </div>
+  <div class="karte" id="liste">{% include "lager/_zaehlungen.html" %}</div>
+  <p><a class="knopf leise" href="{% url 'lager:inventur_liste' %}">Zur Zählliste</a></p>
+</div>
+<script>
+  // Zählen am Handy: Kamera, Handscanner und Tastatur schreiben in dasselbe Feld (Enter = übernehmen). Die Eingaben werden
+  // nacheinander verarbeitet, damit schnelle Scans nicht durcheinander kommen.
+  document.addEventListener('DOMContentLoaded', function () {
+    var seite = document.querySelector('.handy'), code = document.getElementById('code'), menge = document.getElementById('menge');
+    var scanform = document.getElementById('scanform'), artikelform = document.getElementById('artikelform');
+    var meldung = document.getElementById('meldung'), auswahl = document.getElementById('auswahl'), liste = document.getElementById('liste');
+    var csrf = seite.querySelector('[name=csrfmiddlewaretoken]').value, offen = null, schlange = Promise.resolve();
+
+    function zahl(t) { t = String(t).trim(); if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); return Number(t); }
+    function deutsch(z) { return String(Math.round(z * 1000) / 1000).replace('.', ','); }
+    function melden(text, art) { meldung.textContent = text; meldung.className = 'meldung ' + art; meldung.hidden = !text; }
+    function brummen() { try { if (navigator.vibrate) navigator.vibrate([80, 60, 80]); } catch (e) {} }
+    function danach(f) {  // nacheinander; Verbindungsfehler melden, ohne etwas zu verlieren
+      schlange = schlange.then(f).catch(function () {
+        brummen(); melden('Keine Verbindung oder neu anmelden – bitte die Seite neu laden. Zuletzt nicht gespeichert.', 'fehler');
+      });
+    }
+    function holen(url, daten) {
+      var opt = {credentials: 'same-origin'};
+      if (daten) {
+        var f = new FormData(); Object.keys(daten).forEach(function (k) { f.append(k, daten[k]); });
+        f.append('mandant', seite.dataset.mandant); f.append('csrfmiddlewaretoken', csrf);
+        opt.method = 'POST'; opt.body = f;
+      }
+      return fetch(url, opt).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+    }
+    function schliessen() { offen = null; artikelform.hidden = true; }
+    function zeigen(a) {
+      offen = a;
+      document.getElementById('a-titel').textContent = a.nummer + ' – ' + a.bezeichnung;
+      document.getElementById('a-platz').textContent = a.platz ? 'Lagerplatz ' + a.platz : '';
+      document.getElementById('a-gezaehlt').textContent = a.gezaehlt;
+      document.getElementById('a-soll').textContent = a.soll;
+      var h = document.getElementById('a-hinweis'); h.textContent = a.hinweis; h.hidden = !a.hinweis;
+      menge.value = '1'; artikelform.hidden = false;
+      if (meldung.classList.contains('fehler')) melden('', '');  // „gespeichert“ zum vorigen Artikel bleibt stehen
+    }
+    function speichern() {  // liefert true, wenn nichts mehr offen ist
+      if (!offen) return Promise.resolve(true);
+      return holen('{% url "lager:inventur_handy_zaehlen" %}', {artikel: offen.id, menge: menge.value}).then(function (d) {
+        if (!d.ok) { brummen(); melden(d.meldung, 'fehler'); return false; }
+        liste.innerHTML = d.liste; schliessen(); melden(d.meldung, 'ok'); return true;
+      });
+    }
+    function nachschlagen(abfrage) {
+      return holen('{% url "lager:inventur_handy_artikel" %}?' + new URLSearchParams(abfrage)).then(function (d) {
+        auswahl.textContent = '';
+        if (d.ok) { zeigen(d.artikel); return; }
+        brummen(); melden(d.meldung, 'fehler');
+        (d.auswahl || []).forEach(function (a) {
+          var b = document.createElement('button'); b.type = 'button'; b.className = 'leise gross'; b.style.width = '100%';
+          b.textContent = a.text;
+          b.addEventListener('click', function () { danach(function () { return nachschlagen({artikel: a.id}); }); });
+          auswahl.appendChild(b);
+        });
+      });
+    }
+    function uebernehmen() {
+      var text = code.value.trim(); code.value = '';
+      danach(function () {
+        if (!text) return speichern();  // Enter im leeren Feld speichert den angezeigten Artikel
+        if (offen && offen.codes.indexOf(text.toLowerCase()) >= 0) { menge.value = deutsch((zahl(menge.value) || 0) + 1); return; }
+        return speichern().then(function (frei) { if (frei) return nachschlagen({code: text}); });
+      });
+    }
+    scanform.addEventListener('submit', function (e) { e.preventDefault(); uebernehmen(); });
+    // Kamera-Scan (kern/_scan.html) setzt den Wert und meldet „change“ aus dem Skript
+    code.addEventListener('change', function (e) { if (!e.isTrusted && code.value.trim()) uebernehmen(); });
+    artikelform.addEventListener('submit', function (e) { e.preventDefault(); danach(speichern); code.focus(); });
+    artikelform.addEventListener('click', function (e) {
+      var schritt = e.target.closest('[data-schritt]');
+      if (schritt) menge.value = deutsch(Math.max(1, (zahl(menge.value) || 0) + Number(schritt.dataset.schritt)));
+      if (e.target.closest('[data-abbrechen]')) { schliessen(); melden('Nicht gezählt.', ''); code.focus(); }
+    });
+    menge.addEventListener('focus', function () { menge.select(); });
+    function korrigieren(f, aktion) {
+      var daten = {zaehlung: f.elements.zaehlung.value, alt: f.elements.alt.value, menge: f.elements.menge.value, aktion: aktion};
+      danach(function () {
+        return holen('{% url "lager:inventur_handy_korrigieren" %}', daten).then(function (d) {
+          if (d.liste) liste.innerHTML = d.liste;
+          if (!d.ok) brummen();
+          melden(d.meldung, d.ok ? 'ok' : 'fehler');
+          return auffrischen();
+        });
+      });
+    }
+    function auffrischen() {  // nach einer Korrektur wäre „bisher gezählt“ des angezeigten Artikels veraltet
+      if (!offen) return;
+      return holen('{% url "lager:inventur_handy_artikel" %}?artikel=' + offen.id).then(function (d) {
+        if (!d.ok) return;
+        document.getElementById('a-gezaehlt').textContent = d.artikel.gezaehlt;
+        var h = document.getElementById('a-hinweis'); h.textContent = d.artikel.hinweis; h.hidden = !d.artikel.hinweis;
+      });
+    }
+    liste.addEventListener('submit', function (e) { e.preventDefault(); korrigieren(e.target, 'aendern'); });
+    liste.addEventListener('click', function (e) {
+      var k = e.target.closest('[data-verwerfen]'); if (!k) return;
+      var f = k.closest('form');
+      window.wwokDialog('Zählung von ' + k.dataset.verwerfen + ' verwerfen?', [{text: 'Verwerfen', wert: true, haupt: true}, {text: 'Abbrechen', wert: false}])
+        .then(function (ja) { if (ja) korrigieren(f, 'verwerfen'); });
+    });
+    window.addEventListener('beforeunload', function (e) { if (offen) { e.preventDefault(); e.returnValue = ''; } });  // noch nicht gespeichert
+  });
+</script>
+{% endblock %}

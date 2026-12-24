@@ -1,31 +1,29 @@
-from decimal import Decimal, InvalidOperation
+import re
+from datetime import date
+from decimal import Decimal
 
 from django.contrib import messages
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.template.loader import render_to_string
+from django.views.decorators.http import require_GET, require_POST
 
 from apps.kern.seiten import blaettern
 from apps.stammdaten.models import Artikel, Kunde
-from apps.verkauf.views import mit_mandant
+from apps.verkauf.views import dezimal, mit_mandant
 
 from . import services
-from .models import Reparatur, ReparaturPosition, Status
+from .models import Freigabe, Reparatur, ReparaturFoto, ReparaturPosition, Status
 from .pdf import schein_pdf
 
 
 def zahl(text, standard=None):
-    text = (text or "").strip().replace(",", ".")
-    if not text:
-        return standard
-    try:
-        wert = Decimal(text)
-    except InvalidOperation:
-        raise ValueError(f"Ungültige Zahl: {text}")
-    if not wert.is_finite():
-        raise ValueError(f"Ungültige Zahl: {text}")
-    return wert
+    """Deutsche Eingabe: „1.200,50“, „1200,5“, „12.50“. „1.200“ wäre 1200 oder 1,2 – abgelehnt statt geraten."""
+    text = (text or "").strip()
+    if re.fullmatch(r"-?[1-9]\d{0,2}\.\d{3}", text):
+        raise ValueError(f"„{text}“ ist mehrdeutig (Tausenderpunkt oder Komma?) – bitte ohne Punkt bzw. mit Komma eingeben.")
+    return dezimal(text, standard)
 
 
 def holen(request, reparatur_id):
@@ -73,18 +71,26 @@ def annahme(request):
                 request.mandant, kunde, request.POST["geraet"].strip(), request.POST["fehler"].strip(),
                 request.POST.get("seriennummer", "").strip(), request.POST.get("zubehoer", "").strip(), artikel,
                 bool(request.POST.get("garantie")), request.user)
-            meldung = services.statusmail(reparatur, request.user) if request.POST.get("mail") else None
+            _, fehler = services.fotos_speichern(reparatur, request.FILES.getlist("fotos"), request.user)
+            for text in fehler:  # der Auftrag steht schon; das Foto lässt sich auf der Detailseite neu hochladen
+                messages.warning(request, text)
+            meldung = (services.statusmail(reparatur, request.user, request.build_absolute_uri)
+                       if request.POST.get("mail") else None)
             messages.success(request, f"{reparatur.nummer} angenommen. {meldung or ''}")
             return redirect("werkstatt:detail", reparatur_id=reparatur.pk)
     return render(request, "werkstatt/annahme.html", {"kunde": kunde, "post": request.POST})
 
 
-@mit_mandant
-def detail(request, reparatur_id):
-    reparatur = holen(request, reparatur_id)
+def detail_seite(request, reparatur, **mehr):
     return render(request, "werkstatt/detail.html", {
         "r": reparatur, "positionen": reparatur.positionen.select_related("artikel"), "stati": Status.choices,
-        "netto": reparatur.summe_netto, "rma": reparatur.rmas.first()})
+        "netto": reparatur.summe_netto, "rma": reparatur.rmas.first(), "fotos": reparatur.fotos.all(),
+        "freigaben": Freigabe.choices, "statuslink": services.statuslink(reparatur, request.build_absolute_uri), **mehr})
+
+
+@mit_mandant
+def detail(request, reparatur_id):
+    return detail_seite(request, holen(request, reparatur_id))
 
 
 def schutz(view):
@@ -105,12 +111,10 @@ def status(request, reparatur_id):
     reparatur = holen(request, reparatur_id)
     try:
         meldung = services.status_setzen(reparatur, request.POST.get("status"), request.user, mail=bool(request.POST.get("mail")),
-                                         ohne_berechnung=bool(request.POST.get("ohne_berechnung")))
+                                         ohne_berechnung=bool(request.POST.get("ohne_berechnung")),
+                                         absolut=request.build_absolute_uri)
     except services.OhneBerechnungRueckfrage as rueckfrage:  # zweiter Schritt: Bestätigung im Formular
-        return render(request, "werkstatt/detail.html", {
-            "r": reparatur, "positionen": reparatur.positionen.select_related("artikel"), "stati": Status.choices,
-            "netto": reparatur.summe_netto, "rma": reparatur.rmas.first(), "rueckfrage": str(rueckfrage),
-            "rueckfrage_mail": bool(request.POST.get("mail"))})
+        return detail_seite(request, reparatur, rueckfrage=str(rueckfrage), rueckfrage_mail=bool(request.POST.get("mail")))
     messages.success(request, f"Status: {reparatur.get_status_display()}. {meldung or ''}")
     return redirect("werkstatt:detail", reparatur_id=reparatur.pk)
 
@@ -183,6 +187,100 @@ def notiz(request, reparatur_id):
     return redirect("werkstatt:detail", reparatur_id=reparatur.pk)
 
 
+def tag(text):
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"Ungültiges Datum: {text}")
+
+
+@mit_mandant
+@require_POST
+@schutz
+def kostenvoranschlag(request, reparatur_id):
+    reparatur = holen(request, reparatur_id)
+    services.kostenvoranschlag_speichern(
+        reparatur, zahl(request.POST.get("kv_betrag")), tag(request.POST.get("kv_datum")), request.POST.get("kv_freigabe", ""),
+        tag(request.POST.get("kv_freigabe_am")), request.POST.get("kv_notiz", ""))
+    messages.success(request, "Kostenvoranschlag gespeichert.")
+    return redirect("werkstatt:detail", reparatur_id=reparatur.pk)
+
+
+@mit_mandant
+@require_POST
+@schutz
+def fotos(request, reparatur_id):
+    reparatur = holen(request, reparatur_id)
+    dateien = request.FILES.getlist("fotos")
+    if not dateien:
+        raise ValueError("Bitte zuerst ein Foto wählen.")
+    anzahl, fehler = services.fotos_speichern(reparatur, dateien, request.user)
+    for text in fehler:
+        messages.error(request, text)
+    if anzahl:
+        messages.success(request, f"{anzahl} Foto(s) gespeichert.")
+    return redirect("werkstatt:detail", reparatur_id=reparatur.pk)
+
+
+@mit_mandant
+@require_GET
+def foto(request, reparatur_id, foto_id, vorschau=False):
+    """Fotos liegen außerhalb der Medien und werden nur hier, angemeldet und je Mandant, ausgeliefert."""
+    eintrag = get_object_or_404(ReparaturFoto, pk=foto_id, reparatur=holen(request, reparatur_id))
+    try:
+        datei = (eintrag.vorschau if vorschau else eintrag.bild).open("rb")
+    except (OSError, ValueError):
+        raise Http404("Foto nicht gefunden.")
+    antwort = FileResponse(datei, content_type="image/jpeg")
+    antwort["Cache-Control"] = "private, max-age=3600"
+    return antwort
+
+
+@mit_mandant
+@require_POST
+@schutz
+def foto_loeschen(request, reparatur_id, foto_id):
+    reparatur = holen(request, reparatur_id)
+    services.foto_loeschen(get_object_or_404(ReparaturFoto, pk=foto_id, reparatur=reparatur))
+    messages.success(request, "Foto gelöscht.")
+    return redirect("werkstatt:detail", reparatur_id=reparatur.pk)
+
+
+# Statusseite: Wortlaut für den Kunden (ohne interne Begriffe) und Schritt der Fortschrittsanzeige (1–3, 0 = keine)
+KUNDENSTATUS = {
+    Status.ANGENOMMEN: ("Angenommen", 1),
+    Status.IN_REPARATUR: ("In Reparatur", 2),
+    Status.WARTET: ("Wartet auf Teile oder Rückmeldung", 2),
+    Status.RMA: ("Beim Hersteller bzw. Lieferanten in Bearbeitung", 2),
+    Status.FERTIG: ("Fertig – abholbereit", 3),
+    Status.ABGEHOLT: ("Abgeholt bzw. ausgeliefert", 3),
+    Status.STORNIERT: ("Storniert", 0),
+}
+SCHRITTE = ("Angenommen", "In Reparatur", "Fertig / abholbereit")
+
+
+@require_GET
+def kundenstatus(request, token):
+    """Öffentlich, ohne Anmeldung (Entscheidung „Nur Status, keine Freigabe“). In die Vorlage gehen bewusst nur die
+    einzelnen Werte unten – nie der Auftrag selbst – und kein request (keine Menü- und Mandantendaten)."""
+    r = get_object_or_404(Reparatur.objects.select_related("mandant"), status_token=token)
+    m = r.mandant
+    text, schritt = KUNDENSTATUS[r.status]
+    antwort = HttpResponse(render_to_string("werkstatt/kundenstatus.html", {
+        "firma": m.firmenname, "logo": m.logo.url if m.logo else "", "telefon": m.telefon,
+        "telefon_link": re.sub(r"[^0-9+]", "", m.telefon),
+        "farbe": m.farbe if re.fullmatch(r"#[0-9a-fA-F]{6}", m.farbe) else "#1d4ed8",
+        "nummer": r.nummer, "geraet": r.geraet, "status": text, "datum": r.status_datum,
+        "schritte": [(name, i <= schritt, i == schritt) for i, name in enumerate(SCHRITTE, 1)] if schritt else []}))
+    antwort["X-Robots-Tag"] = "noindex, nofollow"
+    antwort["Cache-Control"] = "no-store"
+    antwort["Referrer-Policy"] = "no-referrer"
+    return antwort
+
+
 @mit_mandant
 def schein(request, reparatur_id, art):
     reparatur = holen(request, reparatur_id)
@@ -195,8 +293,6 @@ def schein(request, reparatur_id, art):
 def reklamation(request, beleg_id):
     """Kunde reklamiert ein Gerät: aus einer Rechnung oder einem Lieferschein einen Werkstattauftrag anlegen.
     Seriennummer, Artikel und Garantie (Belegdatum + Garantiemonate des Artikels, sonst 24 Monate) werden vorbelegt."""
-    from datetime import date
-
     from apps.verkauf.models import Beleg, Belegart
     beleg = get_object_or_404(Beleg.objects.select_related("kunde"), pk=beleg_id, mandant=request.mandant,
                               art__in=[Belegart.RECHNUNG, Belegart.LIEFERSCHEIN])

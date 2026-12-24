@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block titel %}Bestellungen gesendet – wwok{% endblock %}
+{% block inhalt %}
+<a href="{% url 'einkauf:bestellungen' %}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>Ergebnis · {{ gesendet }} Bestellung{{ gesendet|pluralize:"en" }} gesendet</h1>
+  {% if rest %}<p class="warnung">{{ rest }} Bestellung{{ rest|pluralize:"en" }} noch nicht bearbeitet (Höchstzahl bzw. Zeitgrenze je Lauf) – bitte in der Übersicht erneut senden.</p>{% endif %}
+  <div class="scroll"><table>
+    <thead><tr><th>Bestellung</th><th>Lieferant</th><th>Ergebnis</th><th></th></tr></thead>
+    <tbody>{% for e in ergebnis %}<tr>
+      <td><a href="{% url 'einkauf:bestellung' e.bestellung.pk %}">{{ e.bestellung.nummer_text }}</a></td><td>{{ e.bestellung.lieferant.name1 }}</td>
+      <td{% if e.stand == 'fehler' %} style="color:var(--warn)"{% elif e.stand != 'gesendet' %} style="color:var(--hinweis)"{% endif %}>{{ e.meldung }}</td>
+      <td>{% if e.stand == 'ohne_adresse' %}<form method="post" action="{% url 'einkauf:bestellung_bestellen' e.bestellung.pk %}">{% csrf_token %}
+        <button type="submit" class="leise">Als bestellt markieren</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="4">Nichts bearbeitet.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p><a class="knopf leise" href="{% url 'einkauf:bestellentwuerfe' %}">Zu den offenen Entwürfen</a> <a class="knopf leise" href="{% url 'einkauf:bestellungen' %}">Zu den Bestellungen</a></p>
+</div>
+{% endblock %}

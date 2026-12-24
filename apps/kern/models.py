@@ -122,6 +122,9 @@ class Mandant(Zeitstempel):
         help_text="Eine Zeile je Kostenstelle: „Kostenstelle = Konto“, z. B. „Apetito = 8401“. Gilt für Positionen mit 19 %, deren Artikel "
                   "diese Kostenstelle hat; alle anderen laufen auf das Erlöskonto 19 %.")
     kopie_an = models.EmailField("Kopie (BCC) an", blank=True, help_text="Optional: jede Belegmail zusätzlich hierhin.")
+    esd_mail_automatisch = models.BooleanField(
+        "ESD-Keys nach Rechnungsabschluss automatisch mailen", default=True,
+        help_text="Nur wenn alle Keys zugeordnet sind, eine E-Mail-Adresse vorhanden ist und bei Vorkasse schon bezahlt wurde.")
 
     class Meta:
         verbose_name = "Mandant"
@@ -227,6 +230,46 @@ class Listenansicht(models.Model):
 
     def __str__(self):
         return f"{self.benutzer} – {self.schluessel}"
+
+
+class GespeicherterFilter(models.Model):
+    """Unter einem Namen gespeicherte Filter einer Liste (Query-Parameter), je Benutzer und Mandant (filterspeicher.py)."""
+
+    benutzer = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="Benutzer", on_delete=models.CASCADE, related_name="gespeicherte_filter"
+    )
+    mandant = models.ForeignKey(Mandant, verbose_name="Mandant", on_delete=models.CASCADE, related_name="gespeicherte_filter")
+    liste = models.CharField("Liste", max_length=50)
+    name = models.CharField("Name", max_length=60)
+    parameter = models.CharField("Filter", max_length=1000)
+
+    class Meta:
+        verbose_name = "Gespeicherter Filter"
+        verbose_name_plural = "Gespeicherte Filter"
+        ordering = ["name", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["benutzer", "mandant", "liste", "name"], name="filtername_je_benutzer_eindeutig"),
+        ]
+
+    def __str__(self):
+        return f"{self.benutzer} – {self.name}"
+
+
+class Zuletzt(models.Model):
+    """Zuletzt geöffnete Belege, Kunden, Lieferanten und Artikel eines Benutzers je Mandant (zuletzt.py)."""
+
+    benutzer = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="Benutzer", on_delete=models.CASCADE, related_name="zuletzt")
+    mandant = models.ForeignKey(Mandant, verbose_name="Mandant", on_delete=models.CASCADE, related_name="zuletzt")
+    eintraege = models.JSONField("Einträge", default=list)  # [[Art, ID], …], neueste zuerst
+    geaendert_am = models.DateTimeField("geändert", auto_now=True)
+
+    class Meta:
+        verbose_name = "Zuletzt geöffnet"
+        verbose_name_plural = "Zuletzt geöffnet"
+        constraints = [models.UniqueConstraint(fields=["benutzer", "mandant"], name="zuletzt_je_benutzer_und_mandant")]
+
+    def __str__(self):
+        return f"{self.benutzer} – {self.mandant}"
 
 
 # ---- Zahlungskonten und Online-Plattformen je Mandant (Wunsch des Nutzers 25.11.2026) ----------------

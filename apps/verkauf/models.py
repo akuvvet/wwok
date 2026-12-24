@@ -60,11 +60,13 @@ class Mailart(models.TextChoices):
     ESD = "ES", "Lizenzschlüssel"
     VERSAND = "VS", "Versandmitteilung"
     MAHNUNG = "MA", "Mahnung"
+    ZAHLUNGSERINNERUNG = "ZE", "Zahlungserinnerung (vor der Mahnung)"
     KONTOAUSZUG = "KA", "Kontoauszug (Kunde oder Lieferant)"
     ZAHLUNGSAVIS = "ZA", "Zahlungsavis an Lieferanten"
     REPARATUR_ANGENOMMEN = "RA", "Reparatur angenommen"
     REPARATUR_LAEUFT = "RR", "Gerät in Reparatur"
     REPARATUR_FERTIG = "RF", "Reparatur fertig"
+    NACHFASSEN = "NF", "Angebot nachfassen"
 
 
 # Nächste Stufe im Belegfluss ("per Klick")
@@ -1331,6 +1333,8 @@ class Beleg(Zeitstempel):
             anzahlungen_verrechnen(self, benutzer)
         if war_vorlaeufig:
             self._vorgang_nachholen()
+        from apps.esd.versand import nach_abschluss  # ESD-Keys zur Rechnung mailen, erst nach dem Commit
+        nach_abschluss(self, benutzer)
 
     def _vorgang_nachholen(self):
         """Der Abschluss macht den Vorgang endgültig: P-Angebot nummerieren, vorgemerkten Abschluss der Quelle ausführen

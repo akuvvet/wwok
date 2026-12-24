@@ -33,6 +33,10 @@ STANDARD = {
                       "{anrede},\n\nIhre Ware zu {art} {nummer} wurde am {versanddatum} mit {dienst} versendet.\n"
                       "{sendung}\n\n" + GRUSS),
     Mailart.MAHNUNG: ("{bezeichnung} zu Rechnung {nummer}", "{mahntext}"),
+    Mailart.ZAHLUNGSERINNERUNG: ("Zahlungserinnerung zu Rechnung {nummer} – {firma}",
+                                 "{anrede},\n\nvielleicht ist es Ihnen im Alltag nur entgangen: Zur Rechnung {nummer} vom {datum} sind "
+                                 "noch {offen} € offen, fällig am {faelligkeit}. Die Rechnung finden Sie noch einmal im Anhang.\n\n"
+                                 "Falls Sie inzwischen überwiesen haben, betrachten Sie diese Nachricht bitte als gegenstandslos.\n\n" + GRUSS),
     Mailart.KONTOAUSZUG: ("Kontoauszug {zeitraum} – {firma}",
                           "{anrede},\n\nanbei erhalten Sie den Kontoauszug Ihres Kontos bei uns ({zeitraum}).\n"
                           "{saldotext}: {saldo} €\n\nBitte prüfen Sie die Buchungen und melden Sie sich bei Abweichungen.\n\n" + GRUSS),
@@ -41,15 +45,20 @@ STANDARD = {
                            "mit Skonto und verrechneten Gutschriften finden Sie im Anhang.\n\n" + GRUSS),
     Mailart.REPARATUR_ANGENOMMEN: ("Reparatur {nummer}: {status}",
                                    "{anrede},\n\nwir haben Ihr Gerät {geraet} unter der Auftragsnummer {nummer} "
-                                   "angenommen und kümmern uns darum.\n\n" + GRUSS),
+                                   "angenommen und kümmern uns darum.\n\nDen aktuellen Stand sehen Sie hier: {statuslink}\n\n" + GRUSS),
     Mailart.REPARATUR_LAEUFT: ("Reparatur {nummer}: {status}",
-                               "{anrede},\n\nIhr Gerät {geraet} (Auftrag {nummer}) ist jetzt in Reparatur.\n\n" + GRUSS),
+                               "{anrede},\n\nIhr Gerät {geraet} (Auftrag {nummer}) ist jetzt in Reparatur.\n\n"
+                               "Den aktuellen Stand sehen Sie hier: {statuslink}\n\n" + GRUSS),
     Mailart.REPARATUR_FERTIG: ("Reparatur {nummer}: {status}",
                                "{anrede},\n\nIhr Gerät {geraet} (Auftrag {nummer}) ist fertig und kann bei uns "
-                               "abgeholt werden.\n\n" + GRUSS),
+                               "abgeholt werden.\n\nDen aktuellen Stand sehen Sie hier: {statuslink}\n\n" + GRUSS),
+    Mailart.NACHFASSEN: ("Unser Angebot {nummer} – {firma}",
+                         "{anrede},\n\nam {datum} haben wir Ihnen unser Angebot {nummer} erstellt und wollten kurz nachfragen, ob es "
+                         "Ihren Vorstellungen entspricht. Sie finden es noch einmal im Anhang.\n\nHaben Sie Fragen oder wünschen Sie "
+                         "Änderungen? Wir helfen gerne.\n\n" + GRUSS),
 }
 BELEG_WERTE = ("anrede", "art", "art_mit_artikel", "nummer", "firma", "kunde", "datum", "faelligkeit", "zahlungstext", "betrag", "bezahlt", "downloads")
-REPARATUR_WERTE = ("anrede", "geraet", "nummer", "status", "firma", "kunde")
+REPARATUR_WERTE = ("anrede", "geraet", "nummer", "status", "firma", "kunde", "statuslink")
 PLATZHALTER = {
     **{art: BELEG_WERTE for art in Belegart},
     Mailart.LIEFERANT: ("anrede", "nummer", "firma", "lieferant"),
@@ -57,11 +66,13 @@ PLATZHALTER = {
     Mailart.VERSAND: BELEG_WERTE + ("versanddatum", "dienst", "sendung"),
     Mailart.MAHNUNG: ("anrede", "kunde", "nummer", "datum", "faelligkeit", "offen", "gebuehr", "gesamt", "frist", "firma",
                       "bezeichnung", "mahntext"),
+    Mailart.ZAHLUNGSERINNERUNG: BELEG_WERTE + ("offen",),
     Mailart.KONTOAUSZUG: ("anrede", "partner", "nummer", "firma", "zeitraum", "saldo", "saldotext"),
     Mailart.ZAHLUNGSAVIS: ("anrede", "lieferant", "firma", "datum", "betrag", "anzahl", "rechnungen"),
     Mailart.REPARATUR_ANGENOMMEN: REPARATUR_WERTE,
     Mailart.REPARATUR_LAEUFT: REPARATUR_WERTE,
     Mailart.REPARATUR_FERTIG: REPARATUR_WERTE,
+    Mailart.NACHFASSEN: BELEG_WERTE,
 }
 PLATZHALTER = {art: werte + ("benutzer",) for art, werte in PLATZHALTER.items()}  # {benutzer} gilt in jeder Vorlage
 PFLICHT = {Mailart.ESD: ("keys",)}  # ohne diesen Platzhalter wäre die Mail nutzlos
