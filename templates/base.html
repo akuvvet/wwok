@@ -321,6 +321,7 @@
 <a class="sl-link sl-dashboard{% if bereich == 'dashboard' %} aktiv{% endif %}" {% if bereich == 'dashboard' %}aria-current="page" {% endif %}href="{% url 'dashboard' %}" title="Dashboard"><svg class="ic"><use href="#i-dashboard"/></svg><span>Dashboard</span></a>
 <a class="sl-link{% if not namensraum and un == 'heute' %} aktiv{% endif %}" {% if not namensraum and un == 'heute' %}aria-current="page" {% endif %}href="{% url 'heute' %}" title="Heute dran"><svg class="ic"><use href="#i-liste"/></svg><span>Heute dran</span></a>
 <a class="sl-link{% if not namensraum and un == 'auswertungen' %} aktiv{% endif %}" {% if not namensraum and un == 'auswertungen' %}aria-current="page" {% endif %}href="{% url 'auswertungen' %}" title="Auswertungen"><svg class="ic"><use href="#i-bestpreis"/></svg><span>Auswertungen</span></a>
+<a class="sl-link{% if not namensraum and un == 'kennzahlen' %} aktiv{% endif %}" {% if not namensraum and un == 'kennzahlen' %}aria-current="page" {% endif %}href="{% url 'kennzahlen' %}" title="Kennzahlen"><svg class="ic"><use href="#i-dashboard"/></svg><span>Kennzahlen</span></a>
 
 <details class="gruppe{% if bereich == 'verkauf' %} aktiv{% endif %}" {% if bereich == 'verkauf' %}open{% endif %}>
 <summary title="Verkauf"><svg class="ic"><use href="#i-verkauf"/></svg><span>Verkauf</span><span class="gpfeil" aria-hidden="true">▾</span></summary>

@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block titel %}Kennzahlen – wwok{% endblock %}
+{% block inhalt %}
+<style>
+  /* Seitenspezifisch (Präfix kz-), Kacheln wie im Dashboard */
+  .kz-leise { color:color-mix(in srgb, var(--text) 62%, var(--karte)); }
+  .kz-kopf { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:12px; }
+  .kz-kopf h1 { margin:0; }
+  .kz-gruppe { margin:18px 0 8px; font-size:15px; text-transform:uppercase; letter-spacing:.04em; }
+  .kz-raster { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(260px,100%), 1fr)); gap:14px; }
+  .kz-kachel { position:relative; display:flex; flex-direction:column; gap:2px; min-width:0; background:var(--karte); border:1px solid var(--rand);
+               border-radius:10px; padding:14px 16px 12px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .kz-kachel::before { content:""; position:absolute; inset:0 auto 0 0; width:4px; border-radius:10px 0 0 10px; background:var(--akzent); }
+  .kz-kachel.ok::before { background:var(--ok); } .kz-kachel.warn::before { background:var(--warn); }
+  .kz-titel { font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .kz-titel a { color:inherit; }
+  .kz-gross { font-size:28px; font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .kz-gross small { font-size:14px; font-weight:400; }
+  .kz-klein { font-size:13px; line-height:1.5; }
+  .kz-kachel table { width:100%; font-size:13px; margin-top:6px; }
+  .kz-kachel td { padding:2px 4px; border:0; }
+  .kz-kachel td.zahl { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .kz-kachel details { font-size:13px; margin-top:6px; }
+  .kz-kachel summary { cursor:pointer; }
+  .kz-delta { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .kz-delta.auf { color:var(--ok); background:color-mix(in srgb, var(--ok) 13%, var(--karte)); }
+  .kz-delta.ab { color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, var(--karte)); }
+  .kz-delta.gleich { color:inherit; background:color-mix(in srgb, var(--text) 8%, var(--karte)); }
+</style>
+<div class="kz-kopf">
+  <div><h1>Kennzahlen</h1><p class="kz-leise" style="margin:4px 0 0">Zeitraum {{ von|date:"d.m.Y" }} – {{ bis|date:"d.m.Y" }} · Bestände Stand heute {{ heute|date:"d.m.Y" }}</p></div>
+  <form method="get" class="zeile" style="margin:0">
+    <div><label for="kz-von">von</label><input type="date" id="kz-von" name="von" value="{{ von|date:'Y-m-d' }}" required></div>
+    <div><label for="kz-bis">bis</label><input type="date" id="kz-bis" name="bis" value="{{ bis|date:'Y-m-d' }}" required></div>
+    <button type="submit">Anzeigen</button>
+  </form>
+</div>
+<div class="aktionen">{% for s in schnell %}<a class="knopf klein{% if not s.aktiv %} leise{% endif %}"{% if s.aktiv %} aria-current="true"{% endif %} href="{{ s.url }}">{{ s.text }}</a>{% endfor %}</div>
+
+<h2 class="kz-gruppe kz-leise">Verkauf im Zeitraum</h2>
+<div class="kz-raster">
+  <section class="kz-kachel" data-kz="umsatz">
+    <div class="kz-titel kz-leise"><a href="{% url 'verkauf:belege' %}?art=RE&status=abgeschlossen&von={{ von|date:'Y-m-d' }}&bis={{ bis|date:'Y-m-d' }}">Umsatz netto</a></div>
+    <div class="kz-gross">{{ umsatz.netto|floatformat:"2g" }} <small>€</small></div>
+    <div class="kz-klein">brutto {{ umsatz.brutto|floatformat:"2g" }} € · {{ umsatz.rechnungen }} Rechnung{{ umsatz.rechnungen|pluralize:"en" }}{% if umsatz.gutschriften %} · {{ umsatz.gutschriften }} Gutschrift{{ umsatz.gutschriften|pluralize:"en" }} ({{ umsatz.gs_netto|floatformat:"2g" }} € netto){% endif %}</div>
+    <div class="kz-klein"><span class="kz-delta {{ umsatz.veraenderung.richtung }}">{% if umsatz.veraenderung.art == 'prozent' %}{% if umsatz.veraenderung.richtung == 'auf' %}+{% elif umsatz.veraenderung.richtung == 'ab' %}−{% endif %}{{ umsatz.veraenderung.prozent|floatformat:"1" }} %{% elif umsatz.veraenderung.art == 'neu' %}neu{% else %}–{% endif %}</span>
+      <span class="kz-leise">gegenüber {{ umsatz.vorher_von|date:"d.m." }}–{{ umsatz.vorher_bis|date:"d.m.Y" }}: {{ umsatz.vorher|floatformat:"2g" }} €</span></div>
+  </section>
+  <section class="kz-kachel ok" data-kz="rohertrag">
+    <div class="kz-titel kz-leise"><a href="{% url 'auswertungen' %}?bericht=kunden&von={{ von|date:'Y-m-d' }}&bis={{ bis|date:'Y-m-d' }}">Rohertrag</a></div>
+    <div class="kz-gross">{{ umsatz.rohertrag|floatformat:"2g" }} <small>€{% if umsatz.ek_luecke %} *{% endif %}</small></div>
+    <div class="kz-klein">Marge {% if umsatz.marge is not None %}{{ umsatz.marge|floatformat:"1" }} %{% else %}–{% endif %} · mit dem heutigen EK</div>
+    {% if umsatz.ek_luecke %}<div class="kz-klein kz-leise">* bei mindestens einer Position fehlt der EK, der Rohertrag ist dort zu hoch</div>{% endif %}
+  </section>
+  <section class="kz-kachel" data-kz="zahlung">
+    <div class="kz-titel kz-leise">Umsatz nach Zahlungsbedingung</div>
+    {% if umsatz.zahlung %}<table>{% for z in umsatz.zahlung %}<tr><td>{{ z.name }}</td><td class="zahl">{{ z.netto|floatformat:"2g" }} €</td><td class="zahl kz-leise">{% if z.prozent is not None %}{{ z.prozent|floatformat:"1" }} %{% endif %}</td></tr>{% endfor %}</table>
+    {% else %}<div class="kz-klein kz-leise">Kein Umsatz im Zeitraum.</div>{% endif %}
+  </section>
+  <section class="kz-kachel" data-kz="weg">
+    <div class="kz-titel kz-leise">Abholung / Versand</div>
+    {% if umsatz.weg %}<table>{% for z in umsatz.weg %}<tr><td>{{ z.name }}</td><td class="zahl">{{ z.netto|floatformat:"2g" }} €</td><td class="zahl kz-leise">{% if z.prozent is not None %}{{ z.prozent|floatformat:"1" }} %{% endif %}</td></tr>{% endfor %}</table>
+    {% else %}<div class="kz-klein kz-leise">Kein Umsatz im Zeitraum.</div>{% endif %}
+    <div class="kz-titel kz-leise" style="margin-top:10px"><a href="{% url 'verkauf:versandliste' %}">Versendungen</a></div>
+    {% if versand.zeilen %}<table>{% for z in versand.zeilen %}<tr><td>{{ z.name }}</td><td class="zahl">{{ z.anzahl }}</td><td class="zahl kz-leise">{% if z.porto %}Porto {{ z.porto|floatformat:"2g" }} €{% endif %}</td></tr>{% endfor %}</table>
+    {% else %}<div class="kz-klein kz-leise">Keine Versendungen im Zeitraum.</div>{% endif %}
+  </section>
+</div>
+
+<h2 class="kz-gruppe kz-leise">Kunden · Stand heute</h2>
+<div class="kz-raster">
+  <section class="kz-kachel{% if kunden.posten.ueberfaellig_anzahl %} warn{% else %} ok{% endif %}" data-kz="posten">
+    <div class="kz-titel kz-leise"><a href="{% url 'finanzen:offene_posten' %}">Offene Posten Kunden</a></div>
+    <div class="kz-gross">{{ kunden.posten.betrag|floatformat:"2g" }} <small>€</small></div>
+    <div class="kz-klein">{{ kunden.posten.anzahl }} Rechnung{{ kunden.posten.anzahl|pluralize:"en" }} offen{% if kunden.posten.ueberfaellig_anzahl %} · <strong style="color:var(--warn)">{{ kunden.posten.ueberfaellig_anzahl }} überfällig: {{ kunden.posten.ueberfaellig_betrag|floatformat:"2g" }} €</strong>{% endif %}</div>
+  </section>
+  <section class="kz-kachel{% if kunden.ueber_limit_anzahl %} warn{% else %} ok{% endif %}" data-kz="kreditlimit">
+    <div class="kz-titel kz-leise">Über dem Kreditlimit</div>
+    <div class="kz-gross">{{ kunden.ueber_limit_anzahl }} <small>Kunde{{ kunden.ueber_limit_anzahl|pluralize:"n" }}</small></div>
+    {% if kunden.ueber_limit_anzahl %}<div class="kz-klein">zusammen {{ kunden.ueber_limit_betrag|floatformat:"2g" }} € über dem Limit</div>
+    <details><summary>anzeigen</summary><table>{% for z in kunden.ueber_limit %}<tr><td><a href="{{ z.url }}">{{ z.kunde.nummer }} {{ z.kunde.name1 }}</a></td><td class="zahl" title="offen {{ z.offen|floatformat:'2g' }} € / Limit {{ z.limit|floatformat:'2g' }} €">+{{ z.ueber|floatformat:"2g" }} €</td></tr>{% endfor %}</table>
+      {% if kunden.ueber_limit_anzahl > kunden.ueber_limit|length %}<div class="kz-leise">die {{ kunden.ueber_limit|length }} höchsten von {{ kunden.ueber_limit_anzahl }}</div>{% endif %}</details>
+    {% else %}<div class="kz-klein kz-leise">Alle Kunden mit Kreditlimit liegen darunter.</div>{% endif %}
+  </section>
+  <section class="kz-kachel" data-kz="bestellungen">
+    <div class="kz-titel kz-leise"><a href="{% url 'verkauf:belege' %}?art=AB&status=dashboard">Offene Kundenbestellungen</a></div>
+    <div class="kz-gross">{{ kunden.bestellungen.netto|floatformat:"2g" }} <small>€ netto</small></div>
+    <div class="kz-klein">{{ kunden.bestellungen.anzahl }} Bestellung{{ kunden.bestellungen.anzahl|pluralize:"en" }} noch nicht ausgeliefert{% if kunden.vorkasse.anzahl %} · davon Vorkasse: {{ kunden.vorkasse.anzahl }} ({{ kunden.vorkasse.netto|floatformat:"2g" }} €){% endif %}</div>
+  </section>
+</div>
+
+<h2 class="kz-gruppe kz-leise">Einkauf und Lager</h2>
+<div class="kz-raster">
+  <section class="kz-kachel" data-kz="einkauf">
+    <div class="kz-titel kz-leise"><a href="{% url 'einkauf:rechnungen' %}">Einkauf im Zeitraum</a></div>
+    <div class="kz-gross">{{ lieferanten.einkauf.netto|floatformat:"2g" }} <small>€ netto</small></div>
+    <div class="kz-klein">{{ lieferanten.einkauf.anzahl }} Lieferantenrechnung{{ lieferanten.einkauf.anzahl|pluralize:"en" }} nach Rechnungsdatum</div>
+  </section>
+  <section class="kz-kachel{% if lieferanten.rechnungen_ueberfaellig %} warn{% endif %}" data-kz="lieferanten">
+    <div class="kz-titel kz-leise"><a href="{% url 'einkauf:rechnungen' %}">Offene Lieferantenrechnungen</a></div>
+    <div class="kz-gross">{{ lieferanten.rechnungen_brutto|floatformat:"2g" }} <small>€ brutto</small></div>
+    <div class="kz-klein">{{ lieferanten.rechnungen_anzahl }} offen{% if lieferanten.rechnungen_ueberfaellig %} · <strong style="color:var(--warn)">{{ lieferanten.rechnungen_ueberfaellig }} überfällig</strong>{% endif %}</div>
+    <div class="kz-titel kz-leise" style="margin-top:10px"><a href="{% url 'einkauf:bestellungen' %}?status=bestellt">Offene Lieferantenbestellungen</a></div>
+    <div class="kz-klein">{{ lieferanten.bestellungen_anzahl }} Bestellung{{ lieferanten.bestellungen_anzahl|pluralize:"en" }} · noch nicht geliefert {{ lieferanten.bestellungen_netto|floatformat:"2g" }} € netto</div>
+  </section>
+  <section class="kz-kachel{% if lieferanten.ohne_rechnung_anzahl %} warn{% else %} ok{% endif %}" data-kz="ohne_rechnung">
+    <div class="kz-titel kz-leise"><a href="{% url 'einkauf:wareneingaenge' %}">Wareneingänge ohne Rechnung</a></div>
+    <div class="kz-gross">{{ lieferanten.ohne_rechnung_anzahl }} <small>· {{ lieferanten.ohne_rechnung_wert|floatformat:"2g" }} € netto</small></div>
+    {% if lieferanten.ohne_rechnung %}<details><summary>älteste anzeigen</summary><table>{% for w in lieferanten.ohne_rechnung %}<tr><td><a href="{% url 'einkauf:wareneingang' w.pk %}">{{ w.nummer }}</a> {{ w.lieferant.name1 }}</td><td class="zahl">{{ w.datum|date:"d.m.Y" }}</td><td class="zahl">{{ w.wert|floatformat:"2g" }} €</td></tr>{% endfor %}</table></details>
+    {% else %}<div class="kz-klein kz-leise">Alle gebuchten Wareneingänge haben eine Rechnung.</div>{% endif %}
+  </section>
+  <section class="kz-kachel" data-kz="lager">
+    <div class="kz-titel kz-leise"><a href="{% url 'lager:uebersicht' %}?bestand=1">Lagerwert</a></div>
+    <div class="kz-gross">{{ lager.wert|floatformat:"2g" }} <small>€</small></div>
+    <div class="kz-klein">{{ lager.artikel }} Artikel mit Bestand{% if lager.ohne_ek %} · {{ lager.ohne_ek }} ohne EK (nicht im Wert){% endif %}</div>
+  </section>
+</div>
+{% endblock %}

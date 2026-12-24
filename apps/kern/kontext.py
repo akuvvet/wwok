@@ -84,6 +84,8 @@ def seitenpfad(request):
         return {"seitenpfad": [("Heute dran", None)]}
     if not treffer.namespace and treffer.url_name == "auswertungen":
         return {"seitenpfad": [("Auswertungen", None)]}
+    if not treffer.namespace and treffer.url_name == "kennzahlen":
+        return {"seitenpfad": [("Kennzahlen", None)]}
     eintrag = PFAD.get(treffer.namespace)
     if eintrag is None:
         return {}
