@@ -5,6 +5,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
 from apps.kern import auswertungen as kern_auswertungen
+from apps.kern import kennzahlen as kern_kennzahlen
 from apps.kern import listen as kern_listen
 from apps.kern import filterspeicher as kern_filter
 from apps.kern import schnellsuche as kern_schnellsuche
@@ -41,6 +42,7 @@ urlpatterns = [
     path("favicon.ico", kern_views.favicon, name="favicon"),
     path("heute/", kern_views.heute_dran, name="heute"),
     path("auswertungen/", kern_auswertungen.auswertungen, name="auswertungen"),
+    path("kennzahlen/", kern_kennzahlen.kennzahlen, name="kennzahlen"),
     path("", kern_views.dashboard, name="dashboard"),
 ]
 
