@@ -70,11 +70,13 @@
     <thead><tr><th></th><th>Beleg</th><th>Datum</th><th>fällig</th><th class="zahl">Brutto</th><th class="zahl">bezahlt</th><th class="zahl">offen</th><th>Bezug</th><th>Status</th></tr></thead>
     <tbody>
     {% for z in zeilen %}{% with b=z.beleg %}
-    <tr><td>{% if sammelrechnung and z.abrechenbar %}<input type="checkbox" name="auswahl" value="{{ b.pk }}" title="Lieferschein für Rechnung auswählen">{% endif %}</td>
+    <tr><td>{% if sammelrechnung and z.abrechenbar %}<input type="checkbox" name="auswahl" value="{{ b.pk }}" data-brutto="{{ b.summe_brutto|stringformat:'s' }}" title="Lieferschein für Rechnung auswählen">{% endif %}</td>
         <td><a href="{% url 'verkauf:beleg' b.pk %}" title="{{ b.get_art_display }}">{% if b.vorlaeufig or not b.nummer %}{{ b.get_art_display }} {% endif %}{% if b.vorlaeufig %}<span class="marke gesperrt" title="Nicht gespeichert: wird verworfen, wenn er nicht mit „Speichern: abschließen &amp; Nummer vergeben“ gespeichert wird">nicht gespeichert</span>{% else %}{{ b.nummer|default:"(nicht abgeschlossen)" }}{% endif %}</a>{% include "verkauf/versand_marke.html" %}
           {% if z.vormals %}<small style="display:block;opacity:.7">vormals {{ z.vormals }}</small>{% endif %}
           {% if z.positionen %}<details><summary style="cursor:pointer;opacity:.7;font-size:12px">{{ z.positionen|length }} Position(en)</summary>
-            <ul style="margin:4px 0 0 16px;padding:0;font-size:12px;opacity:.85">{% for p in z.positionen %}<li>{{ p.menge|floatformat:"-3" }} × {{ p.bezeichnung }}</li>{% endfor %}</ul></details>{% endif %}</td>
+            <ul style="margin:4px 0 0 16px;padding:0;font-size:12px;opacity:.85">{% for p in z.positionen %}<li>{{ p.menge|floatformat:"-3" }} × {{ p.bezeichnung }}</li>{% endfor %}</ul></details>{% endif %}
+          {% if z.lieferscheine %}<details class="abgerechnete-ls"><summary style="cursor:pointer;opacity:.7;font-size:12px">{% if z.lieferscheine|length == 1 %}aus 1 Lieferschein{% else %}aus {{ z.lieferscheine|length }} Lieferscheinen{% endif %}</summary>
+            <ul style="margin:4px 0 0 16px;padding:0;font-size:12px;opacity:.85">{% for l in z.lieferscheine %}<li><a href="{% url 'verkauf:beleg' l.pk %}">{{ l.nummer }}</a> · {{ l.belegdatum|date:"d.m.Y" }} · {{ l.summe_brutto|floatformat:"2g" }} €</li>{% endfor %}</ul></details>{% endif %}</td>
         <td>{{ b.belegdatum|date:"d.m.Y" }}</td><td>{{ z.faellig|date:"d.m.Y"|default:"" }}</td>
         <td class="zahl">{{ b.summe_brutto|floatformat:"2g" }}</td>
         <td class="zahl">{% if z.bezahlt is not None %}{{ z.bezahlt|floatformat:"2g" }}{% endif %}</td>
@@ -87,9 +89,24 @@
   </table>
   </div>
   {% if sammelrechnung %}<p class="zeile" style="margin-top:10px"><button type="submit" class="leise">Ausgewählte Lieferscheine in Rechnung umwandeln</button>
-    <span style="opacity:.7">Es gibt mehrere offene Lieferscheine – wähle die aus, die gemeinsam abgerechnet werden sollen.</span></p>{% endif %}
+    <span style="opacity:.7" data-ls-hinweis>Es gibt mehrere offene Lieferscheine – wähle die aus, die gemeinsam abgerechnet werden sollen.</span>
+    <strong data-ls-summe hidden></strong></p>{% endif %}
   </form>
   {% include "seiten.html" %}
   </div>
 </div>
+<script>
+/* Summe der markierten Lieferscheine vor dem Umwandeln (Wunsch des Nutzers 24.12.2026); Delegation, weil der Livefilter die Liste neu lädt */
+document.addEventListener('change', function (e) {
+  if (!e.target.matches('input[name=auswahl][data-brutto]')) return;
+  var form = e.target.form, summe = 0, anzahl = 0;
+  form.querySelectorAll('input[name=auswahl][data-brutto]:checked').forEach(function (c) { summe += Math.round(parseFloat(c.dataset.brutto) * 100); anzahl++; });
+  var ziel = form.querySelector('[data-ls-summe]'), hinweis = form.querySelector('[data-ls-hinweis]');
+  if (!ziel) return;
+  ziel.hidden = anzahl === 0;
+  if (hinweis) hinweis.hidden = anzahl > 0;
+  ziel.textContent = anzahl + (anzahl === 1 ? ' Lieferschein' : ' Lieferscheine') + ' ausgewählt: ' +
+    (summe / 100).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' € brutto';
+});
+</script>
 {% endblock %}

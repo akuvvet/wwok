@@ -137,6 +137,24 @@ def start(request):
         "offene": offene, "vorlaeufige": vorlaeufige})
 
 
+def _lieferscheine_je_rechnung(rechnungen) -> dict:
+    """Rechnungs-ID → abgerechnete Lieferscheine (Sammelrechnung und Rechnung aus einem Lieferschein), nach Datum.
+    Zwei Abfragen für die ganze Seite."""
+    ids = [r.pk for r in rechnungen]
+    if not ids:
+        return {}
+    zuordnung = {}
+    for re_id, ls_id in Beleg.lieferscheine.through.objects.filter(from_beleg_id__in=ids).values_list("from_beleg_id", "to_beleg_id"):
+        zuordnung.setdefault(re_id, set()).add(ls_id)
+    for r in rechnungen:
+        if r.vorgaenger_id and r.vorgaenger.art == Belegart.LIEFERSCHEIN:
+            zuordnung.setdefault(r.pk, set()).add(r.vorgaenger_id)
+    alle = {pk for menge in zuordnung.values() for pk in menge}
+    belege = {b.pk: b for b in Beleg.objects.filter(pk__in=alle).only("pk", "nummer", "art", "belegdatum", "summe_brutto")}
+    return {re_id: sorted((belege[pk] for pk in menge if pk in belege), key=lambda b: (b.belegdatum, b.pk))
+            for re_id, menge in zuordnung.items()}
+
+
 def _berechnete_lieferscheine(ids) -> set:
     """IDs der Lieferscheine aus `ids`, die schon in eine Rechnung übernommen wurden (zwei Abfragen für beliebig viele Belege)."""
     ids = list(ids)
@@ -179,6 +197,11 @@ def kunde_detail(request, kunde_id):
         # nicht gespeicherte Gutschriften zur Rechnung ausblenden (erreichbar über die Rechnung); eine freie Gutschrift bleibt sichtbar
         belege = belege.exclude(pk__in=[g.pk for g in erledigt] + storniert).exclude(
             art=Belegart.GUTSCHRIFT, abgeschlossen=False, vorgaenger__art=Belegart.RECHNUNG)
+    lieferscheine = list(Beleg.objects.filter(kunde=kunde, mandant=request.mandant, art=Belegart.LIEFERSCHEIN,
+                                              abgeschlossen=True).values_list("pk", flat=True))
+    berechnet_alle = _berechnete_lieferscheine(lieferscheine)
+    if art != Belegart.LIEFERSCHEIN:  # berechnete Lieferscheine stehen aufklappbar unter ihrer Rechnung (Wunsch des Nutzers 24.12.2026); Filter „Lieferscheine“ zeigt alle
+        belege = belege.exclude(pk__in=berechnet_alle)
     parameter = request.GET.copy()
     parameter.pop("seite", None)
     seite = Paginator(belege, 25).get_page(request.GET.get("seite"))
@@ -193,6 +216,7 @@ def kunde_detail(request, kunde_id):
     berechnet = _berechnete_lieferscheine(ls_ids)
     from apps.finanzen.anzahlung import status_je_proforma
     pf_status = status_je_proforma(seite.object_list)
+    abgerechnet = _lieferscheine_je_rechnung([b for b in seite.object_list if b.art == Belegart.RECHNUNG])
     null = Decimal("0")
     for b in seite.object_list:
         rechnung = b.art == Belegart.RECHNUNG and b.abgeschlossen
@@ -211,12 +235,11 @@ def kunde_detail(request, kunde_id):
             "offen": b.summe_brutto - erledigt if rechnung else status["offen"] if proforma else
                      -(b.summe_brutto - summen["verrechnet"].get(b.pk, null) + summen["bezahlt"].get(b.pk, null)) if gutschrift else None,
             "abrechenbar": b.pk in ls_ids and b.pk not in berechnet,
-            "bezug": b.vorgaenger if b.vorgaenger_id and b.vorgaenger.nummer else None,
+            "lieferscheine": abgerechnet.get(b.pk, []),
+            "bezug": b.vorgaenger if b.vorgaenger_id and b.vorgaenger.nummer and len(abgerechnet.get(b.pk, [])) < 2 else None,
             "vormals": b.vormals,
             "positionen": positionen.get(b.pk, [])[:15]})
-    lieferscheine = list(Beleg.objects.filter(kunde=kunde, mandant=request.mandant, art=Belegart.LIEFERSCHEIN,
-                                              abgeschlossen=True).values_list("pk", flat=True))
-    offene_lieferscheine = len(lieferscheine) - len(_berechnete_lieferscheine(lieferscheine))
+    offene_lieferscheine = len(lieferscheine) - len(berechnet_alle)
     mandantendaten = kunde.mandantendaten.filter(mandant=request.mandant).first()
     offen = fin.kunde_offen(request.mandant, kunde)
     limit = mandantendaten.kreditlimit if mandantendaten else None

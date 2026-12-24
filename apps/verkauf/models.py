@@ -538,6 +538,14 @@ class Beleg(Zeitstempel):
         return list(self.folgebelege.filter(art=Belegart.LIEFERSCHEIN).order_by("pk").only("pk", "nummer", "art", "vorgaenger_id"))
 
     @cached_property
+    def sammel_lieferscheine(self) -> list:
+        """Rechnung: alle Lieferscheine, die sie abrechnet (Sammelrechnung), nach Datum. Der Kopf zeigt sie statt des einen
+        Vorgängers (Wunsch des Nutzers 24.12.2026); bei nur einem Lieferschein bleibt es bei „aus …“."""
+        if self.art != Belegart.RECHNUNG or not self.pk:
+            return []
+        return list(self.lieferscheine.order_by("belegdatum", "pk").only("pk", "nummer", "art", "belegdatum"))
+
+    @cached_property
     def rechnungen_aus_bestellung(self) -> list:
         """Bestellung: direkt daraus erstellte Rechnungen (Markierung „R“); eine Rechnung aus dem Lieferschein zählt hier
         nicht, die hängt am Lieferschein. Listen setzen den Wert vorab (versand_markieren)."""
