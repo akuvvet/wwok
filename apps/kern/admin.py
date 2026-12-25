@@ -327,7 +327,7 @@ class MandantAdmin(admin.ModelAdmin):
                                            "werden hier eingetragen; mit „Testmail senden“ lässt sich der Versand prüfen. "
                                            "Jede Mail trägt die Unterschrift des Benutzers, das Logo und den Firmenfuß "
                                            "(Angaben aus „Firma“ und „Steuer und Bank“; leere Angaben entfallen)."}),
-        ("DATEV und Konten", {"fields": ["datev_berater", "datev_mandant", "datev_zahlungen", "konto_erloes_19", "konto_erloes_7", "konto_erloes_0",
+        ("DATEV und Konten", {"fields": ["datev_berater", "datev_mandant", "datev_zahlungen", "belegexport_nach", "konto_erloes_19", "konto_erloes_7", "konto_erloes_0",
                                          "konto_eg_lieferung", "konto_eg_leistung", "konto_ausfuhr", "konto_bank", "konto_kasse", "konto_skonto", "kostenstellen_konten"]}),
         ("Online-Shops (Shopware)", {"fields": ["shopware_shops"],
                                      "description": "Shopware-Shops haben eine eigene Anbindung (Bestand, Preise, Bestellungen)."}),

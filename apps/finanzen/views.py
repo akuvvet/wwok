@@ -742,7 +742,30 @@ def datev_export(request):
         antwort = HttpResponse(datevmodul.export(request.mandant, von, bis), content_type="text/csv; charset=cp1252")
         antwort["Content-Disposition"] = f'attachment; filename="EXTF_Buchungsstapel_{request.mandant.kurzname}_{von:%Y%m%d}_{bis:%Y%m%d}.csv"'
         return antwort
-    return render(request, "finanzen/datev.html", {"von": heute.replace(day=1).isoformat(), "bis": heute.isoformat()})
+    vormonat = heute.replace(day=1) - timedelta(days=1)  # die Belegliste geht nach Monatsende an das Kontierungsbüro
+    return render(request, "finanzen/datev.html", {"von": heute.replace(day=1).isoformat(), "bis": heute.isoformat(),
+                                                   "monat": f"{vormonat:%Y-%m}"})
+
+
+@mit_mandant
+@require_POST
+def datev_belegliste(request):
+    """Belegliste für das Kontierungsbüro: ein Monat, Eingang (Lieferanten) oder Ausgang (Kunden), siehe kontierung.py."""
+    import calendar
+
+    from . import kontierung
+    try:
+        jahr, monat = (int(t) for t in request.POST.get("monat", "").split("-"))
+        von = date(jahr, monat, 1)
+    except ValueError:
+        messages.error(request, "Bitte einen Monat wählen.")
+        return redirect("finanzen:datev")
+    bis = von.replace(day=calendar.monthrange(jahr, monat)[1])
+    art = "eingang" if request.POST.get("art") == "eingang" else "ausgang"
+    zeilen = (kontierung.eingang if art == "eingang" else kontierung.ausgang)(request.mandant, von, bis)
+    antwort = HttpResponse(kontierung.csv_datei(zeilen), content_type="text/csv; charset=utf-8")
+    antwort["Content-Disposition"] = f'attachment; filename="{art}-wwok-{request.mandant.kurzname.lower()}-{von:%Y-%m}.csv"'
+    return antwort
 
 
 @mit_mandant

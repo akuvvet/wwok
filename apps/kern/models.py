@@ -104,6 +104,12 @@ class Mandant(Zeitstempel):
         "Zahlungen im DATEV-Export", default=False,
         help_text="Aus lassen, wenn der Steuerberater das Bankkonto selbst aus den Kontoauszügen bucht (sonst doppelt). "
                   "Eingeschaltet: Bank/Kasse/Skonto an Debitor, Zahlung und ihr Storno im selben Zeitraum entfallen.")
+    belegexport_nach = models.CharField(
+        "Belegliste fürs Kontierungsbüro", max_length=12, default="belegdatum",
+        choices=[("belegdatum", "nach Rechnungsdatum (Soll-Versteuerung)"), ("zahlung", "nach Zahlung (Ist-Versteuerung)")],
+        help_text="Welche Rechnungen in die Monatsliste gehören (Finanzen → DATEV-Export → Belegliste): alle mit "
+                  "Rechnungsdatum im Monat – oder die im Monat vollständig bezahlten. Gilt für Kunden- und "
+                  "Lieferantenrechnungen; der DATEV-Buchungsstapel bleibt beim Rechnungsdatum.")
     konto_erloes_19 = models.CharField("Erlöskonto 19 %", max_length=8, default="8400")
     konto_erloes_7 = models.CharField("Erlöskonto 7 %", max_length=8, default="8300")
     konto_erloes_0 = models.CharField("Erlöskonto steuerfrei", max_length=8, default="8200")

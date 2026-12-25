@@ -25,7 +25,7 @@ class ZahlungsUndPlattformkontenTest(TestCase):
         """POST-Daten der Mandantenmaske samt leerer Inline-Verwaltung."""
         daten = {"kurzname": "OKAY", "firmenname": "OKAY Computer", "land": "DE", "aktiv": "on", "farbe": "#1d4ed8",
                  "flaechenmodus": self.m.flaechenmodus, "standard_vk": self.m.standard_vk, "smtp_port": "587",
-                 "smtp_sicherheit": self.m.smtp_sicherheit, "konto_erloes_19": "8400", "konto_erloes_7": "8300",
+                 "smtp_sicherheit": self.m.smtp_sicherheit, "belegexport_nach": "belegdatum", "konto_erloes_19": "8400", "konto_erloes_7": "8300",
                  "konto_erloes_0": "8120", "konto_bank": "1200", "konto_kasse": "1000", "konto_skonto": "8736"}
         for praefix in ("zahlungskonten", "plattformkonten"):
             daten.update({f"{praefix}-TOTAL_FORMS": "0", f"{praefix}-INITIAL_FORMS": "0",
