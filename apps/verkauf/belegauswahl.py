@@ -63,9 +63,15 @@ def filtern(mandant, parameter) -> dict:
                    .exclude(folgebelege__art=Belegart.RECHNUNG).order_by())
         codes = ("offen", "teilbezahlt") if zahlung == "offen" else ("bezahlt", "ueberzahlt")
         liste = liste.filter(pk__in=[pk for pk, st in status_je_proforma(pfs).items() if st["code"] in codes])
+    erweitert = erweitert_filtern(mandant, parameter)
+    for bedingung in erweitert.pop("bedingungen"):
+        liste = liste.filter(bedingung)
+    if erweitert["ohne_storno"]:
+        liste = liste.exclude(art=Belegart.PROFORMA_STORNO).exclude(art=Belegart.PROFORMA, folgebelege__art=Belegart.PROFORMA_STORNO)
+    datumsfeld = DATUMSARTEN[erweitert["datumsart"]][1]
     zeitraum = {}
     zeitraum_standard = {"von": (timezone.localdate() - timedelta(days=30)).isoformat()} if standard_30 else {}
-    for feld, bedingung in (("von", "belegdatum__gte"), ("bis", "belegdatum__lte")):
+    for feld, bedingung in (("von", datumsfeld + "__gte"), ("bis", datumsfeld + "__lte")):
         wert = parameter.get(feld, zeitraum_standard.get(feld, ""))
         try:
             if wert:
@@ -74,7 +80,54 @@ def filtern(mandant, parameter) -> dict:
             wert = ""
         zeitraum[feld] = wert
     return {"liste": liste, "q": q, "art": art, "status": status, "zahlung": zahlung, "von": zeitraum["von"],
-            "bis": zeitraum["bis"], "standard_30": standard_30}
+            "bis": zeitraum["bis"], "standard_30": standard_30, "erweitert": erweitert}
+
+
+# Erweiterte Suche (Wunsch des Nutzers 25.12.2026, Vorbild: Belegsuche in Mention). Jedes Feld schränkt zusätzlich ein.
+TEXTFELDER = {
+    "artikel": ("Artikel-Nr. oder Bezeichnung in den Positionen",
+                lambda w: Q(positionen__artikel__nummer__icontains=w) | Q(positionen__artikel__bezeichnung__icontains=w)
+                | Q(positionen__bezeichnung__icontains=w)),
+    "seriennr": ("Seriennummer", lambda w: Q(positionen__seriennummern__nummer__icontains=w)),
+    "sendung": ("Sendungsnummer (Paket)", lambda w: Q(versendungen__sendungsnummer__icontains=w)),
+    "referenz": ("Kunden-Bestellnr. / Referenz", lambda w: Q(referenz__icontains=w)),
+    "kategorie": ("Artikelkategorie", lambda w: Q(positionen__artikel__kategorie__name__icontains=w)),
+    "hersteller": ("Hersteller", lambda w: Q(positionen__artikel__hersteller__name__icontains=w)),
+}
+DATUMSARTEN = {"beleg": ("Belegdatum", "belegdatum"), "angelegt": ("angelegt am", "angelegt_am__date"),
+               "termin": ("Liefertermin", "liefertermin")}
+
+
+def erweitert_filtern(mandant, parameter) -> dict:
+    """Werte und Bedingungen der erweiterten Suche; „aktiv“ zählt die gesetzten Felder (für die Anzeige am Aufklapper)."""
+    werte = {k: parameter.get(k, "").strip()[:100] for k in TEXTFELDER}
+    bedingungen = [TEXTFELDER[k][1](w) for k, w in werte.items() if w]
+    bearbeiter = parameter.get("bearbeiter", "")
+    if bearbeiter.isdigit():
+        bedingungen.append(Q(bearbeiter_id=int(bearbeiter)))
+    else:
+        bearbeiter = ""
+    zb = parameter.get("zb", "")
+    if zb.isdigit():
+        bedingungen.append(Q(zahlungsbedingung_id=int(zb)))
+    else:
+        zb = ""
+    datumsart = parameter.get("datumsart", "beleg")
+    datumsart = datumsart if datumsart in DATUMSARTEN else "beleg"
+    ohne_storno = parameter.get("ohne_storno") == "1"
+    aktiv = sum(1 for w in werte.values() if w) + bool(bearbeiter) + bool(zb) + (datumsart != "beleg") + ohne_storno
+    return {**werte, "bearbeiter": bearbeiter, "zb": zb, "datumsart": datumsart, "ohne_storno": ohne_storno,
+            "aktiv": aktiv, "bedingungen": bedingungen}
+
+
+def erweitert_auswahl(mandant) -> dict:
+    """Auswahllisten der erweiterten Suche: nur Bearbeiter und Zahlungsbedingungen, die beim Mandanten vorkommen."""
+    from django.contrib.auth import get_user_model
+    from apps.stammdaten.models import Zahlungsbedingung
+    belege = Beleg.objects.filter(mandant=mandant).order_by()
+    return {"bearbeiter_liste": get_user_model().objects.filter(pk__in=belege.values("bearbeiter_id")).order_by("username"),
+            "zb_liste": Zahlungsbedingung.objects.filter(pk__in=belege.values("zahlungsbedingung_id")).order_by("bezeichnung"),
+            "textfelder": TEXTFELDER, "datumsarten": [(k, v[0]) for k, v in DATUMSARTEN.items()]}
 
 
 def auswahl(mandant, ids) -> list:
