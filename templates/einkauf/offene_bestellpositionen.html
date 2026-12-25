@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titel %}Offene Bestellpositionen – wwok{% endblock %}
+{% block inhalt %}
+<a href="{% url 'einkauf:bestellungen' %}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>Offene Bestellpositionen</h1>
+  <p class="zeile" style="margin:0 0 10px">
+    <a class="knopf leise" href="{% url 'einkauf:bestellungen' %}?status=offen">Offene</a>
+    <a class="knopf leise" href="{% url 'einkauf:bestellungen' %}?status=bestellt">Bestellt</a>
+    <a class="knopf leise" href="{% url 'einkauf:bestellungen' %}?status=alle">Alle</a>
+    <a class="knopf" href="{% url 'einkauf:bestellpositionen_offen' %}">Offene Positionen</a>
+  </p>
+  <form method="get" class="zeile" data-livefilter>
+    <div><label for="q">Artikel, Bezeichnung oder Bestellnr.</label><input id="q" name="q" value="{{ q }}" size="28" autocomplete="off" autofocus></div>
+    <div><label for="lieferant">Lieferant</label><select id="lieferant" name="lieferant"><option value="">alle</option>
+      {% for l in lieferanten %}<option value="{{ l.pk }}" {% if lieferant == l.pk|stringformat:"d" %}selected{% endif %}>{{ l.kurz }} – {{ l.name1 }}</option>{% endfor %}</select></div>
+    <div><label for="sort">Sortierung</label><select id="sort" name="sort">
+      {% for wert, name in sortierungen %}<option value="{{ wert }}" {% if sortierung == wert %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+    <label class="zeile" style="gap:4px"><input type="checkbox" name="ueberfaellig" value="1" {% if ueberfaellig %}checked{% endif %}> nur überfällige</label>
+    <label class="zeile" style="gap:4px"><input type="checkbox" name="kunde" value="1" {% if kunde %}checked{% endif %}> nur für Kundenbelege</label>
+    <label class="zeile" style="gap:4px" title="Bestellungen, die noch nicht abgeschlossen bzw. bestellt sind"><input type="checkbox" name="entwuerfe" value="1" {% if entwuerfe %}checked{% endif %}> auch nicht abgeschlossene</label>
+    {% if filter_aktiv %}<a href="{% url 'einkauf:bestellpositionen_offen' %}"><small>Filter leeren</small></a>{% endif %}
+  </form>
+  <div data-ergebnis style="margin-top:12px">
+    <p class="zeile" style="justify-content:space-between;margin:0 0 8px" data-summe>
+      <span><strong>{{ anzahl }}</strong> offene Position{{ anzahl|pluralize:"en" }} aus <strong>{{ bestellungen }}</strong> Bestellung{{ bestellungen|pluralize:"en" }} · offener Wert netto <strong>{{ summe|floatformat:"2g" }} €</strong></span>
+      {% if anzahl %}<a class="knopf leise" href="?{{ export_parameter }}{% if export_parameter %}&{% endif %}export=csv">Als CSV (Excel)</a>{% endif %}
+    </p>
+    <div class="scroll"><table>
+      <thead><tr><th>Bestellung</th><th>Datum</th><th>Lieferant</th><th>Artikel-Nr.</th><th>Bezeichnung</th><th>Bestellnr. LF</th>
+        <th class="zahl">bestellt</th><th class="zahl">geliefert</th><th class="zahl">offen</th><th class="zahl">EK netto</th><th class="zahl">offener Wert</th>
+        <th>Liefertermin</th><th>für Kunde</th></tr></thead>
+      <tbody>{% for p in positionen %}<tr data-bp="{{ p.pk }}">
+        <td><a href="{% url 'einkauf:bestellung' p.bestellung_id %}">{% if p.bestellung.vorlaeufig %}nicht gespeichert{% else %}{{ p.bestellung.nummer }}{% endif %}</a>
+          {% if p.bestellung.status == "entwurf" %}<span class="marke gesperrt">nicht abgeschlossen</span>{% endif %}
+          {% if p.im_wareneingang %}<span class="marke" title="Steckt in einem Wareneingang, der noch nicht gebucht ist">im WE</span>{% endif %}</td>
+        <td>{{ p.bestellung.datum|date:"d.m.Y" }}</td>
+        <td><a href="{% url 'einkauf:lieferant' p.bestellung.lieferant_id %}" title="{{ p.bestellung.lieferant.name1 }}">{{ p.bestellung.lieferant.kurz }}</a></td>
+        <td>{% if p.artikel_id %}<a href="{% url 'lager:artikel' p.artikel_id %}">{{ p.nummer }}</a>{% else %}{{ p.nummer }}{% endif %}</td>
+        <td>{{ p.bezeichnung }}</td><td>{{ p.bestellnummer }}</td>
+        <td class="zahl">{{ p.menge|floatformat:"-3" }}</td><td class="zahl">{{ p.geliefert|floatformat:"-3" }}</td>
+        <td class="zahl"><strong>{{ p.rest|floatformat:"-3" }}</strong></td>
+        <td class="zahl">{{ p.ek|floatformat:"2g" }}</td><td class="zahl">{{ p.rest_wert|floatformat:"2g" }}</td>
+        <td>{% if p.bestellung.liefertermin %}<span{% if p.ueberfaellig %} class="ueberfaellig" style="color:var(--warn);font-weight:600" title="Liefertermin überschritten"{% endif %}>{{ p.bestellung.liefertermin|date:"d.m.Y" }}</span>{% else %}<small>–</small>{% endif %}</td>
+        <td>{% if p.bestellung.aus_beleg_id %}<a href="{% url 'verkauf:beleg' p.bestellung.aus_beleg_id %}" title="{{ p.bestellung.aus_beleg.kunde.name1 }}">{{ p.bestellung.aus_beleg.nummer|default:p.bestellung.aus_beleg }}</a>{% endif %}</td>
+      </tr>{% empty %}<tr><td colspan="13">{% if filter_aktiv %}Keine offenen Positionen zu diesen Filtern.{% else %}Keine offenen Bestellpositionen – alles geliefert.{% endif %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% include "seiten.html" %}
+  </div>
+</div>
+{% endblock %}
