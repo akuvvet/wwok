@@ -1766,7 +1766,7 @@ def belege(request):
     """Alle Belege des Mandanten, kundenübergreifend: Suche, Belegart, Status, Zeitraum (Filter: belegauswahl.py)."""
     from django.core.paginator import Paginator
 
-    from .belegauswahl import filtern
+    from .belegauswahl import erweitert_auswahl, filtern
     f = filtern(request.mandant, request.GET)
     liste = f.pop("liste")
     parameter = request.GET.copy()
@@ -1787,7 +1787,7 @@ def belege(request):
     from apps.kern.filterspeicher import schnellwahl
     return render(request, "verkauf/belege.html", {
         **f, "seite": seite, "arten": Belegart.choices, "parameter": parameter.urlencode(), "anzahl": seite.paginator.count,
-        "gewaehlt": gewaehlt, "positionen": positionen, **schnellwahl(request, "belege")})
+        "gewaehlt": gewaehlt, "positionen": positionen, **erweitert_auswahl(request.mandant), **schnellwahl(request, "belege")})
 
 @mit_mandant
 def suche(request):
