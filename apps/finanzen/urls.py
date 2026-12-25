@@ -27,6 +27,7 @@ urlpatterns = [
     path("lastschrift/export/", views.lastschrift_export, name="lastschrift_export"),
     path("lastschrift/<int:ls_id>/aufheben/", views.lastschrift_aufheben, name="lastschrift_aufheben"),
     path("datev/", views.datev_export, name="datev"),
+    path("datev/belegliste/", views.datev_belegliste, name="datev_belegliste"),
     path("mahnwesen/", views.mahnwesen, name="mahnwesen"),
     path("mahnwesen/erinnern/", views.mahnwesen_erinnern, name="mahnwesen_erinnern"),
     path("mahnwesen/erstellen/", views.mahnungen_erstellen, name="mahnungen_erstellen"),

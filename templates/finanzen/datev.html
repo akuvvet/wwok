@@ -16,4 +16,16 @@
      Debitor = Kundennummer. Beraternummer, Mandantennummer und Konten stellst du unter Verwaltung → Mandanten ein (Vorgabe SKR03: Erlöse 8400/8300, Bank 1200, Kasse 1000).
      Vor dem ersten Einsatz bitte mit dem Steuerberater prüfen.</p>
 </div>
+<div class="karte">
+  <h2>Belegliste für das Kontierungsbüro</h2>
+  <form method="post" action="{% url 'finanzen:datev_belegliste' %}" class="zeile">{% csrf_token %}
+    <div><label>Monat</label><input type="month" name="monat" value="{{ monat }}" required></div>
+    <button type="submit" name="art" value="ausgang">Ausgang (Kundenrechnungen)</button>
+    <button type="submit" name="art" value="eingang">Eingang (Lieferantenrechnungen)</button>
+  </form>
+  <p style="opacity:.8">Zwei CSV-Dateien im bisherigen Aufbau (Umsatz brutto, Belegnummer, Rechnungsdatum, Name, USt-ID).
+     {% if request.mandant.belegexport_nach == "zahlung" %}Für {{ request.mandant }} gilt <strong>nach Zahlung</strong> (Ist-Versteuerung): enthalten sind die Rechnungen und Gutschriften, die im gewählten Monat vollständig bezahlt bzw. verrechnet wurden – auch mit älterem Rechnungsdatum.
+     {% else %}Für {{ request.mandant }} gilt <strong>nach Rechnungsdatum</strong> (Soll-Versteuerung): enthalten sind alle Rechnungen und Gutschriften mit Rechnungsdatum im gewählten Monat.{% endif %}
+     Umstellen: Verwaltung → Mandanten → DATEV und Konten → „Belegliste fürs Kontierungsbüro“.</p>
+</div>
 {% endblock %}
