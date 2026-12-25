@@ -1,11 +1,12 @@
 from django.urls import path
 
-from . import views, views_assistent
+from . import offene_positionen, views, views_assistent
 
 app_name = "einkauf"
 
 urlpatterns = [
     path("", views.bestellungen, name="bestellungen"),
+    path("positionen/", offene_positionen.offene_bestellpositionen, name="bestellpositionen_offen"),
     path("entwuerfe/", views.bestellentwuerfe, name="bestellentwuerfe"),
     path("entwuerfe/senden/", views.bestellentwuerfe_senden, name="bestellentwuerfe_senden"),
     path("bestellung/neu/", views.bestellung_neu, name="bestellung_neu"),
