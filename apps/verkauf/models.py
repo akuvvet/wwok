@@ -1001,11 +1001,7 @@ class Beleg(Zeitstempel):
                 teile.setdefault(p.gruppe_id, []).append(p)
 
         def einzel_ek(p):
-            if p.preisliste_artikel_id:
-                return p.preisliste_artikel.ek
-            if p.artikel_id and p.artikel.typ in ("A", "G", "L"):
-                return p.artikel.ek_errechnet
-            return None
+            return p.ek_einheit()  # festgeschrieben (abgeschlossene Rechnung/Gutschrift), sonst aktueller EK
 
         for p in positionen:
             if p.gruppe_id:
@@ -1042,11 +1038,7 @@ class Beleg(Zeitstempel):
             return (zaehler / nenner * hundert).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if nenner else None
 
         def einzel_ek(p):
-            if p.preisliste_artikel_id:
-                return p.preisliste_artikel.ek
-            if p.artikel_id and p.artikel.typ in ("A", "G", "L"):
-                return p.artikel.ek_errechnet
-            return None
+            return p.ek_einheit()  # festgeschrieben (abgeschlossene Rechnung/Gutschrift), sonst aktueller EK
 
         positionen = list(self.positionen.select_related("artikel", "preisliste_artikel").order_by("pos", "id"))
         teile = {}
@@ -1231,6 +1223,19 @@ class Beleg(Zeitstempel):
         """Gutschrift ohne Rechnung (unter dem Kunden angelegt, Entscheidung des Nutzers 19.11.2026)."""
         return self.art == Belegart.GUTSCHRIFT and not (self.vorgaenger_id and self.vorgaenger.art == Belegart.RECHNUNG)
 
+    def ek_festschreiben(self):
+        """EK je Position beim Abschluss festhalten (Entscheidung des Nutzers 28.12.2026): derselbe EK wie in der Belegmaske, danach
+        ändern Preisimporte Marge und Rohertrag dieses Belegs nicht mehr. Eine Gutschrift übernimmt den festen EK der
+        Rechnungsposition, aus der sie stammt; sonst gilt der aktuelle EK. Ohne bekannten EK bleibt das Feld leer."""
+        for p in self.positionen.select_related("artikel", "preisliste_artikel", "quellposition__beleg"):
+            q = p.quellposition
+            if self.art == Belegart.GUTSCHRIFT and q is not None and q.ek_fest is not None and q.beleg.art == Belegart.RECHNUNG:
+                wert = q.ek_fest
+            else:
+                wert = p.ek_aktuell()
+            if wert is not None:
+                Position.objects.filter(pk=p.pk).update(ek_fest=wert)
+
     @transaction.atomic
     def abschliessen(self, p_erlaubt=False, esd_ohne_key=False, ueber_grund="", gutschrift_grund=""):
         """p_erlaubt: nur für „erst abschließen, dann übernehmen“ (views._erst_abschliessen): eine Bestellung mit Preislistenartikeln
@@ -1318,6 +1323,8 @@ class Beleg(Zeitstempel):
                                                 belegdatum=self.belegdatum, kaeufer_name=self.kaeufer_name,
                                                 kaeufer_strasse=self.kaeufer_strasse, kaeufer_plz=self.kaeufer_plz,
                                                 kaeufer_ort=self.kaeufer_ort, kaeufer_land=self.kaeufer_land)
+        if self.art in (Belegart.RECHNUNG, Belegart.GUTSCHRIFT):
+            self.ek_festschreiben()
         from apps.lager.services import buche_beleg  # Lieferschein/Rechnung buchen den Bestand ab
         from apps.kern.middleware import aktueller_benutzer
         benutzer = aktueller_benutzer()
@@ -2120,6 +2127,10 @@ class Position(Zeitstempel):
                                      help_text="Nur bei Gruppen (Typ G): ein von Hand eingetragener Preis wird nicht aus den Unterpositionen berechnet.")
     steuer_prozent = models.DecimalField("Steuer %", max_digits=5, decimal_places=2, default=Decimal("19"))
     ruecknahme = models.CharField("Bestand (Gutschrift)", max_length=1, blank=True, choices=Ruecknahme.choices)
+    ek_fest = models.DecimalField(
+        "EK bei Abschluss", max_digits=12, decimal_places=4, null=True, blank=True, editable=False,
+        help_text="EK netto je Einheit, beim Abschluss von Rechnung und Gutschrift festgeschrieben (Entscheidung des Nutzers "
+                  "28.12.2026). Leer: Altbeleg oder kein EK bekannt – dann gilt der aktuelle EK.")
     verschoben = models.BooleanField(
         "aus der Bestellung verschoben", default=False, editable=False,
         help_text="Die Menge dieser Position im Lieferschein, in der Rechnung oder Proforma wurde aus der Bestellung herausgenommen "
@@ -2183,11 +2194,20 @@ class Position(Zeitstempel):
                         return None
                     summe += e * t.menge
                 return (summe / self.menge) if self.menge else None
+        return self.ek_einheit()
+
+    def ek_aktuell(self):
+        """EK netto je Einheit nach heutigem Stand: Preislistenartikel mit ihrem EK, Lagerartikel, Gruppen und Leistungen mit dem
+        errechneten EK des Artikels; freie Positionen ohne EK (None)."""
         if self.preisliste_artikel_id:
             return self.preisliste_artikel.ek
         if self.artikel_id and self.artikel.typ in ("A", "G", "L"):
             return self.artikel.ek_errechnet
         return None
+
+    def ek_einheit(self):
+        """EK je Einheit für Marge und Rohertrag: der beim Abschluss festgeschriebene, sonst der aktuelle."""
+        return self.ek_fest if self.ek_fest is not None else self.ek_aktuell()
 
     @property
     def betrag_roh(self) -> Decimal:
