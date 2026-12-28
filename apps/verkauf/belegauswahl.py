@@ -42,10 +42,10 @@ def filtern(mandant, parameter) -> dict:
     art = parameter.get("art", "")
     if art in Belegart.values:
         liste = liste.filter(art=art)
-    # Aufruf ohne Filter (z. B. über das Menü): Standard „Entwurf“ und „letzte 30 Tage“. Ein geleertes Feld zeigt alles;
+    # Aufruf ohne Filter (z. B. über das Menü): Status „alle“, Belege der letzten 30 Tage (Wunsch des Nutzers 28.12.2026). Ein geleertes Feld zeigt alles;
     # Links mit eigenen Filtern (Dashboard, globale Suche) bleiben unbegrenzt.
     standard_30 = not any(k not in ("seite", "pos") for k in parameter)  # „pos“ markiert nur eine Zeile, es filtert nicht
-    status = parameter.get("status", "offen" if standard_30 else "")
+    status = parameter.get("status", "")
     if status == "offen":
         liste = liste.filter(abgeschlossen=False)
     elif status == "abgeschlossen":

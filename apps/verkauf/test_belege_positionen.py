@@ -126,7 +126,7 @@ class BelegePositionenTest(TestCase):
                 self.assertIn("AB2026-00001", r.content.decode())  # die Liste selbst steht weiter
 
     def test_markierung_hebt_die_vorauswahl_der_letzten_30_tage_nicht_auf(self):
-        """Ohne Filter zeigt die Liste nicht abgeschlossene Belege der letzten 30 Tage. `pos` ist kein Filter."""
+        """Ohne Filter zeigt die Liste alle Belege der letzten 30 Tage. `pos` ist kein Filter."""
         beleg = self._beleg(nummer="AB2026-00001")
         self._position(beleg, "Tastatur", self.artikel)
 

@@ -556,7 +556,7 @@ def mahnungen_sammel(request):
     return redirect("finanzen:mahnwesen")
 
 
-# ---- Lieferanten: dieselbe Liste wie Einkauf → Lieferantenrechnungen, nach Aufgabe getrennt -----------
+# ---- Lieferanten: dieselbe Liste wie Einkauf → Lieferantenbelege → Rechnungen, nach Aufgabe getrennt -----------
 
 def op_lieferanten(request):
     """Offene Posten Lieferanten: unbezahlte Rechnungen, Rechnung erfassen, E-Rechnung einlesen."""

@@ -31,7 +31,8 @@
 {% endblock %}
 {% block inhalt %}
 <a href="{% url 'einkauf:rechnungen' %}" data-escape style="display:none">zurück</a>
-<div class="karte">
+{% include "einkauf/_lieferantenbelege.html" with aktiv="gutschriften" %}
+<div class="karte tabinhalt">
   <h1>Lieferanten-Gutschriften · Mandant {{ request.mandant }}</h1>
   <p style="opacity:.85">Gutschriften des Lieferanten ohne Rücksendung (z. B. Bonus, Preisnachlass, Gutschrift zu einer Rechnung) hier erfassen.
      Gutschriften aus einer WE-Rücksendung (Lieferant → + WE-Rücksendung) entstehen dort mit „Gutschrift erhalten“ und stehen ebenfalls in dieser Liste.</p>

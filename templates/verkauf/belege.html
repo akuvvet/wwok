@@ -41,7 +41,7 @@
     </details>
     <noscript><button type="submit">Filtern</button></noscript>
   </form>
-  <p data-zahl aria-live="polite">{{ anzahl }} Belege{% if standard_30 %} (nicht abgeschlossene der letzten 30 Tage) · <a href="?status=&amp;von=">alle anzeigen</a>{% endif %}</p>
+  <p data-zahl aria-live="polite">{{ anzahl }} Belege{% if standard_30 %} (der letzten 30 Tage) · <a href="?von=">alle anzeigen</a>{% endif %}</p>
   {# Sammelaktionen: die Haken in der Liste gehören über form="sammel" dazu #}
   <form method="post" action="{% url 'verkauf:belege_drucken' %}" id="sammel" class="zeile">{% csrf_token %}
     <span data-auswahl-text aria-live="polite">0 ausgewählt</span>

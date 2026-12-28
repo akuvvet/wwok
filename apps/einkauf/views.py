@@ -1911,7 +1911,7 @@ def _gutschrift(request, gutschrift_id):
 
 @mit_mandant
 def gutschriften(request):
-    """Einkauf → Lieferanten-Gutschriften: Liste (offen = Restguthaben > 0) und Erfassen ohne Rücksendung
+    """Einkauf → Lieferantenbelege → Gutschriften: Liste (offen = Restguthaben > 0) und Erfassen ohne Rücksendung
     (z. B. Bonus, Preisnachlass, Gutschrift zu einer Rechnung; Wunsch des Nutzers 19.11.2026)."""
     status = request.GET.get("status", "offen")
     liste = Lieferantengutschrift.objects.filter(mandant=request.mandant).select_related("lieferant", "ruecksendung") \
