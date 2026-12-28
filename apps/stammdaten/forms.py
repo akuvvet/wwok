@@ -146,6 +146,7 @@ ARTIKEL_TABS = [
     ("logistik", "Maße & Versand", ["laenge_cm", "breite_cm", "hoehe_cm", "gewicht_kg", "sperrgut", "zolltarifnummer",
                                     "garantie_monate", "eol_datum", "nachfolger", "esd_key", "download_link", "anleitung_link"]),
     ("online", "Online & Texte", ["online", "ohne_lieferantenupdate", "kurzbeschreibung", "keywords", "meta_titel", "meta_description", "meta_keywords"]),
+    ("bilder", "Bilder", ["bild_mitsenden"]),  # die Galerie ergänzt masken.artikel_tabs
 ]
 
 

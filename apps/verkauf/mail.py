@@ -227,13 +227,14 @@ def adressen(text: str) -> list:
 
 
 def senden_an(mandant, an: str, betreff: str, text: str, pdf: bytes = None, dateiname: str = "", beleg=None,
-              bezug: str = "", benutzer=None) -> MailVersand:
-    """Verschickt eine Mail (optional mit PDF-Anhang) für einen Mandanten und protokolliert sie in jedem Fall."""
+              bezug: str = "", benutzer=None, bilder=()) -> MailVersand:
+    """Verschickt eine Mail (optional mit PDF-Anhang und Bildern [(Dateiname, JPG)]) für einen Mandanten und protokolliert sie
+    in jedem Fall."""
     empfaenger = adressen(an)
     if not empfaenger:
         raise MailFehler("Keine Empfängeradresse angegeben.")
     protokoll = MailVersand(beleg=beleg, mandant=mandant, bezug=bezug, an=", ".join(empfaenger), betreff=betreff,
-                            text=text, benutzer=benutzer)
+                            text=text, benutzer=benutzer, anhaenge="\n".join([dateiname] * bool(pdf) + [name for name, _ in bilder]))
     try:
         nachricht = EmailMultiAlternatives(
             subject=betreff, body=text, to=empfaenger, bcc=[mandant.kopie_an] if mandant.kopie_an else [],
@@ -241,6 +242,8 @@ def senden_an(mandant, an: str, betreff: str, text: str, pdf: bytes = None, date
             connection=verbindung(mandant))
         if pdf:
             nachricht.attach(dateiname, pdf, "application/pdf")
+        for name, daten in bilder:
+            nachricht.attach(name, daten, "image/jpeg")
         from .mail_html import html_anhaengen
         html_anhaengen(nachricht, mandant, text, benutzer)  # gestaltete Fassung mit Logo und Firmenfuß; der reine Text bleibt enthalten
         nachricht.send()
@@ -254,13 +257,14 @@ def senden_an(mandant, an: str, betreff: str, text: str, pdf: bytes = None, date
     return protokoll
 
 
-def senden(beleg, an: str, betreff: str, text: str, pdf: bytes, dateiname: str, benutzer=None) -> MailVersand:
+def senden(beleg, an: str, betreff: str, text: str, pdf: bytes, dateiname: str, benutzer=None, bilder=()) -> MailVersand:
     """Verschickt eine Mail mit PDF-Anhang und legt einen Protokolleintrag zum Beleg an."""
-    return senden_an(beleg.mandant, an, betreff, text, pdf, dateiname, beleg=beleg, benutzer=benutzer)
+    return senden_an(beleg.mandant, an, betreff, text, pdf, dateiname, beleg=beleg, benutzer=benutzer, bilder=bilder)
 
 
 def beleg_senden(beleg, an: str, betreff: str, text: str, benutzer=None) -> MailVersand:
-    """Verschickt den Beleg als PDF."""
+    """Verschickt den Beleg als PDF, ein Angebot samt Produktbildern (bildanhang.py). Was an Bildern fehlt, steht im Ergebnis
+    unter bildhinweise."""
     if not beleg.nummer:
         raise MailFehler("Nicht abgeschlossene Belege ohne Belegnummer können nicht versendet werden.")
     if not beleg.positionen.exists():
@@ -271,4 +275,8 @@ def beleg_senden(beleg, an: str, betreff: str, text: str, benutzer=None) -> Mail
         raise MailFehler(hindernis)
     from .zugferd import beleg_pdf_mit_xml  # abgeschlossene Rechnungen/Gutschriften gehen als ZUGFeRD-PDF raus
     pdf, _ = beleg_pdf_mit_xml(beleg)
-    return senden(beleg, an, betreff, text, pdf, f"{beleg.nummer}.pdf", benutzer)
+    from .bildanhang import anhaenge
+    bilder, hinweise = anhaenge(beleg, len(pdf))
+    versand = senden(beleg, an, betreff, text, pdf, f"{beleg.nummer}.pdf", benutzer, bilder)
+    versand.bildhinweise = hinweise
+    return versand

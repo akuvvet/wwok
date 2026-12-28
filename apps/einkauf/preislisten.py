@@ -17,6 +17,8 @@ from django.utils import timezone
 
 from apps.stammdaten.models import Artikel, ArtikelLieferant, GruppenKomponente, Preislistenartikel
 
+from apps.verkauf.bildanhang import bild_festhalten
+
 from .services import passender_artikel
 from .models import BestellPosition, BestellStatus, Dateityp, Preislistenimport, Preislistenprofil, Preispruefung, Quelle
 
@@ -376,6 +378,7 @@ def entfernen(lieferant, bestellnummern: list, ids: list) -> int:
         bestellnummern, ids = [bn for bn, _ in paare], [pk for _, pk in paare]
     for i in range(0, len(ids), 1000):
         block = ids[i:i + 1000]
+        bild_festhalten(Position.objects.filter(preisliste_artikel_id__in=block))
         Position.objects.filter(preisliste_artikel_id__in=block).update(preisliste_artikel=None)
         BestellPosition.objects.filter(preisliste_artikel_id__in=block).update(preisliste_artikel=None)
         KatalogArtikel.objects.filter(preislistenartikel_id__in=block).update(preislistenartikel=None)  # der Katalogabgleich schaltet ihn ab

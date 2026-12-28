@@ -172,6 +172,7 @@
           <form method="post" action="{% url 'lager:position_sn' p.pk %}">{% csrf_token %}
             <textarea name="seriennummern" rows="3" cols="30">{% for sn in p.seriennummern.all %}{{ sn.nummer }}
 {% endfor %}</textarea><br><button type="submit" class="leise">Speichern</button></form></details>{% endif %}
+        {% if beleg.art == 'AN' %}{% include "verkauf/_position_bild.html" %}{% endif %}
         {% if not beleg.positionen_gesperrt %}
         <details><summary style="cursor:pointer;opacity:.8">bearbeiten</summary>
           <form method="post" action="{% url 'verkauf:position_aendern' beleg.pk p.pk %}" class="zeile" style="margin-top:6px" data-rechnen>{% csrf_token %}
@@ -566,7 +567,7 @@
     try { stand = sessionStorage.getItem(merker); sessionStorage.removeItem(merker); } catch (e) {}
     if (stand !== null) liste.scrollTop = stand === 'unten' ? liste.scrollHeight : Number(stand);
     document.getElementById('tab-positionen').addEventListener('submit', function (e) {  // nach dem Neuladen an derselben Stelle, neue Positionen im Blick
-      var f = e.target, ansEnde = f.matches('[enctype]') || f.id === 'positionsform' && !(f.gruppe && f.gruppe.value && !(f.gruppe_auto && f.gruppe_auto.value === '1'));  // Unterpositionen stehen bei ihrer Gruppe
+      var f = e.target, ansEnde = f.matches('[enctype]') && !liste.contains(f) || f.id === 'positionsform' && !(f.gruppe && f.gruppe.value && !(f.gruppe_auto && f.gruppe_auto.value === '1'));  // Unterpositionen stehen bei ihrer Gruppe
       try { sessionStorage.setItem(merker, ansEnde ? 'unten' : liste.scrollTop); } catch (x) {}
     });
     liste.addEventListener('toggle', function (e) { if (e.target.open) e.target.scrollIntoView({block: 'nearest'}); }, true);

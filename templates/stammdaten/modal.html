@@ -63,6 +63,7 @@
           <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" data-bild-datei hidden>
           <span class="fein">JPG, PNG, WEBP oder GIF (wird als JPG gespeichert), je höchstens {{ t.max_mb }} MB, bis zu {{ t.max }} Bilder, empfohlen mindestens {{ t.min_kante }} px an der längeren Seite. Position 1 ist das Hauptbild.</span>
         </div>
+        <div style="margin-top:8px">{% include "stammdaten/_feld.html" with f=t.mitsenden %}</div>
         <div class="fehlertext" data-bild-meldung role="status"></div>
         <div class="bilder-raster">
           <div class="bilder-liste" data-bild-liste></div>

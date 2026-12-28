@@ -735,6 +735,8 @@ def artikel_aus_preisliste(eintrag):
             hersteller=hersteller, gewicht_kg=eintrag.gewicht_kg,
             laenge_cm=eintrag.laenge_cm, breite_cm=eintrag.breite_cm, hoehe_cm=eintrag.hoehe_cm, steuersatz=steuer)
         from apps.shop.katalog_seo import auf_artikel_uebertragen
+        from apps.stammdaten.kopie import preislistenbild_uebernehmen
+        preislistenbild_uebernehmen(artikel, eintrag)
         auf_artikel_uebertragen(artikel, herstellernr)  # SEO-Texte des Katalogartikels gehen mit (Wunsch des Nutzers 19.12.2026)
     eintrag.artikel = artikel
     eintrag.save(update_fields=["artikel"])
@@ -751,6 +753,8 @@ def p_positionen_umstellen(eintrag, artikel):
     BestellPosition.objects.filter(preisliste_artikel=eintrag, artikel__isnull=True).update(artikel=artikel)
     umstellen = Position.objects.filter(preisliste_artikel=eintrag, artikel__isnull=True).exclude(
         beleg__art__in=("RE", "GS", "SP"), beleg__abgeschlossen=True)  # Verkaufspositionen (außer abgeschlossene Rechnungen, Gutschriften, Proforma-Stornos) werden zu A
+    from apps.verkauf.bildanhang import bild_festhalten
+    bild_festhalten(umstellen)  # Angebote behalten ihr Produktbild
     umstellen.update(artikel=artikel, typ="A", preisliste_artikel=None)
 
 

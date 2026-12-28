@@ -222,7 +222,7 @@ def _beleg_mailen(b, zeile, stand, benutzer):
             except MailFehler as fehler:
                 zeile["text"] = str(fehler)
             else:
-                zeile.update(ok=True, text=f"Gesendet an {versand.an}")
+                zeile.update(ok=True, text=" ".join([f"Gesendet an {versand.an}", *(f"– {h}" for h in versand.bildhinweise)]))
 
 
 def mail_fortsetzen(mandant, stand: dict, benutzer=None, sichern=lambda: None, zeitlimit=None) -> dict:

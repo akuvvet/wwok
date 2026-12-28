@@ -17,12 +17,12 @@ from django.views.decorators.http import require_POST
 from apps.kern.kontext import MANDANT_COOKIE, mandant_oder_none
 from apps.kern.models import Mandant
 from apps.kern.seiten import blaettern
-from apps.stammdaten.models import (Ansprechpartner, Anschriftart, Artikel, Kunde, Preislistenartikel, Zahlungsbedingung)
+from apps.stammdaten.models import (Ansprechpartner, Anschriftart, Artikel, Kunde, Preislistenartikel, PreislistenBild, Zahlungsbedingung)
 
 from apps.lager.models import BestandReichtNicht
 from .models import (runden, GutschriftGrundFehlt, GutschriftUeberRechnung, zahlungsbedingung_vorkasse, Abo, AboPosition, Beleg, BelegGesperrt, Belegart, Bezugnahmetext, Briefprodukt, Mengenregel, Position, Ruecknahme, Versand, Versandart,
                      Vorgangsweg, Wiedervorlage, letzte_preise, regel_vorschlag)
-from . import vorgang
+from . import bildanhang, vorgang
 from .mail import MailFehler, beleg_senden
 from .mail import vorschlag as mail_vorschlag
 from .pdf import beleg_pdf
@@ -324,7 +324,9 @@ def beleg_detail(request, beleg_id):
     if beleg.art in ("AB", "PF") and beleg.positionen.filter(gruppe__isnull=False).exists():
         from apps.lager.models import gruppen_reservierung
         gruppen_reservierung(beleg.mandant)  # Anzeige „wartet auf …“ immer aktuell
-    positionen = list(beleg.positionen.select_related("artikel", "preisliste_artikel__lieferant", "gruppe"))
+    positionen = list(beleg.positionen.select_related("artikel", "preisliste_artikel__lieferant", "preisliste_artikel__artikel", "preislistenbild", "gruppe")
+                      .prefetch_related(*(["artikel__bilder", "preisliste_artikel__artikel__bilder"] if beleg.art == Belegart.ANGEBOT else [])))
+    bildanhang.anzeige(beleg, positionen)
     letzte = {} if beleg.art == Belegart.GUTSCHRIFT else letzte_preise(
         beleg.mandant, beleg.kunde, [p.artikel_id for p in positionen], [p.preisliste_artikel_id for p in positionen], ohne_beleg=beleg.pk)
     for p in positionen:  # Warnung, wenn der verfügbare Bestand nicht reicht
@@ -381,6 +383,7 @@ def beleg_detail(request, beleg_id):
         "kredit_warnung": kredit_warnung, "kredit_differenz": kredit_differenz,"kunde_offen": offen, "kreditlimit": limit,
         "esd_positionen": any(p.artikel_id and p.artikel.esd_key for p in positionen),
         "hat_lagerartikel": any(p.artikel_id and p.artikel.typ == "A" for p in positionen), "retoure_offen": retoure_offen(beleg),
+        "bild_offen": request.GET.get("bild", ""),  # nach einer Bildänderung bleibt der Bereich der Position aufgeklappt
         "beleg": beleg, "positionen": positionen, "loeschbar": beleg.loeschhindernis() is None or beleg.verwerfen_moeglich,
         "verwerfen_moeglich": beleg.verwerfen_moeglich,
         "druckhindernis": druckhindernis(beleg),
@@ -848,6 +851,44 @@ def position_verschieben(request, beleg_id, position_id):
                 if g.unterpos != nr:
                     Position.objects.filter(pk=g.pk).update(unterpos=nr)  # nur die Reihenfolge, ohne Neuberechnung
     return redirect(reverse("verkauf:beleg", args=[beleg.pk]) + "#positionsliste")
+
+
+@mit_mandant
+@require_POST
+@sperr_schutz
+def position_bild(request, beleg_id, position_id):
+    """Bild eines P-Artikels für die Angebotsmail: suchen, hochladen, Mitsenden an/aus, entfernen (bildanhang.py). Es gehört zum
+    Produkt, nicht zum Beleg – deshalb auch am abgeschlossenen Angebot möglich."""
+    from apps.stammdaten.masken import bild_pruefen  # hier wegen Ringimport
+    beleg = beleg_holen(request, beleg_id)
+    if beleg.art != Belegart.ANGEBOT:
+        raise ValueError("Produktbilder gibt es nur am Angebot.")
+    p = get_object_or_404(Position.objects.select_related("artikel", "preisliste_artikel__artikel", "preislistenbild"),
+                          pk=position_id, beleg=beleg)
+    if not bildanhang.mit_bildbereich(p):
+        raise ValueError("Bei eigenen Artikeln steht der Haken „Bild beim Angebot mitsenden“ im Artikelstamm, Reiter Bilder.")
+    aktion, vorhanden = request.POST.get("aktion"), bildanhang.bild_von(p)
+    try:
+        if aktion == "hochladen":
+            datei = request.FILES.get("bild")
+            fehler = bild_pruefen(datei) if datei else "Bitte zuerst eine Bilddatei wählen."
+            if fehler:
+                raise ValueError(fehler)
+            datei.seek(0)
+            bildanhang.speichern(p, bildanhang.verkleinern(datei.read()), PreislistenBild.Quelle.HAND)
+            messages.success(request, f"{p.bezeichnung}: Bild gespeichert, es geht mit dem Angebot mit.")
+        elif aktion == "suchen" and p.preisliste_artikel_id:
+            bildanhang.speichern(p, *bildanhang.suchen(p.preisliste_artikel))
+            messages.success(request, f"{p.bezeichnung}: Bild gefunden, es geht mit dem Angebot mit.")
+        elif aktion == "umschalten" and vorhanden:
+            vorhanden.mitsenden = request.POST.get("mitsenden") == "1"
+            vorhanden.save(update_fields=["mitsenden", "geaendert_am"])
+        elif aktion == "entfernen" and vorhanden:
+            vorhanden.delete()
+            messages.success(request, f"{p.bezeichnung}: Bild entfernt.")
+    except ValueError as fehler:
+        messages.error(request, str(fehler))
+    return redirect(reverse("verkauf:beleg", args=[beleg.pk]) + f"?bild={p.pk}#bild-{p.pk}")
 
 
 @mit_mandant
@@ -1418,11 +1459,14 @@ def beleg_mail(request, beleg_id):
         try:
             versand = beleg_senden(beleg, an, betreff, text, benutzer=request.user)
             messages.success(request, f"{beleg} an {versand.an} versendet.")
+            for hinweis in versand.bildhinweise:
+                messages.warning(request, hinweis)
             return redirect("verkauf:kunde", kunde_id=beleg.kunde_id)
         except MailFehler as fehler:
             messages.error(request, str(fehler))
     return render(request, "verkauf/mail.html", {
-        "beleg": beleg, "an": an, "betreff": betreff, "text": text, "bisher": beleg.mails.all()[:10]})
+        "beleg": beleg, "an": an, "betreff": betreff, "text": text, "bisher": beleg.mails.all()[:10],
+        "bilder": [name for name, _ in bildanhang.quellen(beleg)[0]]})
 
 
 def vorschlag_preis(artikel, kunde):

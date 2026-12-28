@@ -37,7 +37,7 @@ LOESCHEN = {
     "kern.AenderungsProtokoll", "kern.Zuletzt",
     "stammdaten.Kunde", "stammdaten.KundeMandant", "stammdaten.Kundenanschrift", "stammdaten.Artikel", "stammdaten.ArtikelMandant",
     "stammdaten.ArtikelBild", "stammdaten.ArtikelLieferant", "stammdaten.GruppenKomponente", "stammdaten.Kundenpreis",
-    "stammdaten.Preislistenartikel", "stammdaten.UstIdPruefung", "stammdaten.RadarGesehen",
+    "stammdaten.Preislistenartikel", "stammdaten.PreislistenBild", "stammdaten.UstIdPruefung", "stammdaten.RadarGesehen",
     "stammdaten.Systemvorlage", "stammdaten.Systemplatz", "stammdaten.Systemwechsel", "stammdaten.Wahlliste",
     "verkauf.Nummernkreis", "verkauf.Beleg", "verkauf.BelegUmwandlung", "verkauf.BelegVorgang", "verkauf.BelegUebernahme",
     "verkauf.MailVersand", "verkauf.Position", "verkauf.BelegArbeitsstand", "verkauf.Abo", "verkauf.AboPosition", "verkauf.Versand",

@@ -1,0 +1,21 @@
+{% comment %}Produktbild für die Angebotsmail (Variablen: p, beleg, bild_offen). Eigene Artikel: nur Anzeige, der Haken steht im Artikelstamm.{% endcomment %}
+{% if p.bildbereich %}
+<details id="bild-{{ p.pk }}"{% if bild_offen == p.pk|stringformat:"d" %} open{% endif %}>
+  <summary style="cursor:pointer;opacity:.8">{% if p.bild_status == "geht mit" %}📎 Bild geht mit{% elif p.bild_status == "fehlt" %}<span style="color:var(--warn)">Bild soll mit, aber keines hinterlegt</span>{% else %}Bild mitsenden{% endif %}</summary>
+  <form method="post" action="{% url 'verkauf:position_bild' beleg.pk p.pk %}" enctype="multipart/form-data" class="zeile" style="margin-top:6px">{% csrf_token %}
+    {% if p.pl_bild %}
+    <img src="{{ p.pl_bild.bild.url }}" alt="Bild zu {{ p.bezeichnung }}" style="max-width:120px;max-height:90px;object-fit:contain;background:#fff;border:1px solid var(--rand);border-radius:6px">
+    <input type="hidden" name="mitsenden" value="{% if p.pl_bild.mitsenden %}0{% else %}1{% endif %}">
+    <button type="submit" name="aktion" value="umschalten" class="leise">{% if p.pl_bild.mitsenden %}Nicht mitsenden{% else %}Mitsenden{% endif %}</button>
+    <button type="submit" name="aktion" value="entfernen" class="gefahr">Bild entfernen</button>
+    {% elif p.preisliste_artikel_id %}
+    {% if p.bild_status == "geht mit" %}<small style="flex-basis:100%">Das Bild kommt vom eigenen Artikel {{ p.preisliste_artikel.artikel.nummer }} (Haken „Bild beim Angebot mitsenden“ im Artikelstamm).</small>{% endif %}
+    <button type="submit" name="aktion" value="suchen">Bild suchen</button>
+    {% endif %}
+    <div><label for="bilddatei-{{ p.pk }}">{% if p.pl_bild %}Anderes Bild{% else %}oder eigenes Bild{% endif %} (JPG, PNG, WEBP, GIF)</label>
+      <input type="file" name="bild" id="bilddatei-{{ p.pk }}" accept="image/jpeg,image/png,image/webp,image/gif"></div>
+    <button type="submit" name="aktion" value="hochladen" class="leise">Hochladen</button>
+    <small style="flex-basis:100%;opacity:.75">{% if p.pl_bild %}Herkunft: {{ p.pl_bild.get_quelle_display }}. {% endif %}Gilt für dieses Produkt in allen Angeboten.</small>
+  </form></details>
+{% elif p.bild_status == "geht mit" %}<br><small style="opacity:.75" title="Haken „Bild beim Angebot mitsenden“ im Artikelstamm, Reiter Bilder">📎 Bild geht mit</small>
+{% elif p.bild_status == "fehlt" %}<br><small style="color:var(--warn)" title="Im Artikelstamm ist „Bild beim Angebot mitsenden“ gesetzt, der Artikel hat aber kein Bild">Bild soll mit, aber keines hinterlegt</small>{% endif %}
