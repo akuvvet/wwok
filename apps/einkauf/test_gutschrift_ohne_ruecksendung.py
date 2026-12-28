@@ -72,5 +72,15 @@ class GutschriftOhneRuecksendungTest(TestCase):
         self.assertNotContains(alle, fremd.nummer)
 
     def test_menuepunkt(self):
-        seite = self.client.get(reverse("einkauf:gutschriften"))
-        self.assertContains(seite, 'aria-current="page" href="' + reverse("einkauf:gutschriften") + '"')
+        """Ein Menüpunkt „Lieferantenbelege“ mit den Reitern Rechnungen und Gutschriften (Wunsch des Nutzers 28.12.2026)."""
+        rechnungen, gutschriften = reverse("einkauf:rechnungen"), reverse("einkauf:gutschriften")
+        for url, anderer in ((rechnungen, gutschriften), (gutschriften, rechnungen)):
+            html = self.client.get(url).content.decode()
+            menue = html[html.index('id="seitenleiste"'):html.index('id="leistenschleier"')]
+            self.assertIn(f'aria-current="page" href="{rechnungen}" title="Lieferantenbelege"', menue)
+            self.assertNotIn(f'href="{gutschriften}"', menue)
+            self.assertNotIn('title="Lieferantenrechnungen"', menue)
+            self.assertIn(f'<a class="tab aktiv" aria-current="page" href="{url}">', html)
+            self.assertIn(f'<a class="tab" href="{anderer}">', html)
+        # Finanzen zeigt dieselbe Rechnungsliste ohne die Reiter
+        self.assertNotContains(self.client.get(reverse("finanzen:op_lieferanten")), 'aria-label="Lieferantenbelege"')

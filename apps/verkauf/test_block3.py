@@ -77,19 +77,20 @@ class Block3Test(TestCase):
         Beleg.objects.filter(pk=fertig.pk).update(abgeschlossen=True)
         url = reverse("verkauf:belege")
         antwort = self.client.get(url)
-        self.assertEqual([b.pk for b in antwort.context["seite"].object_list], [neu.pk])  # nur Entwürfe, nur 30 Tage
+        self.assertEqual([b.pk for b in antwort.context["seite"].object_list], [fertig.pk, neu.pk])  # jeder Status, nur 30 Tage
         self.assertEqual(antwort.context["von"], (date.today() - timedelta(days=30)).isoformat())
-        self.assertEqual(antwort.context["status"], "offen")
-        self.assertContains(antwort, '<option value="offen" selected>')
-        self.assertContains(antwort, "nicht abgeschlossene der letzten 30 Tage")
-        self.assertContains(antwort, 'href="?status=&amp;von="')
+        self.assertEqual(antwort.context["status"], "")
+        self.assertNotContains(antwort, '<option value="offen" selected>')
+        self.assertContains(antwort, "2 Belege (der letzten 30 Tage)")
+        self.assertContains(antwort, 'href="?von="')
+        self.assertEqual(self.client.get(url, {"von": ""}).context["anzahl"], 3)
         # Felder geleert, Suche (globale Kopfsuche) oder Dashboard-Link: kein Standardfilter
         self.assertEqual(self.client.get(url, {"status": "", "von": ""}).context["anzahl"], 3)
         self.assertEqual(self.client.get(url, {"q": "Muster"}).context["anzahl"], 3)
         self.assertEqual(self.client.get(url, {"status": "", "von": antwort.context["von"]}).context["anzahl"], 2)
         self.assertNotContains(self.client.get(url, {"von": ""}), "der letzten 30 Tage")
         # Blättern behält den Standard
-        self.assertEqual(self.client.get(url, {"seite": "1"}).context["anzahl"], 1)
+        self.assertEqual(self.client.get(url, {"seite": "1"}).context["anzahl"], 2)
 
     def test_belegliste_braucht_login(self):
         self.client.logout()

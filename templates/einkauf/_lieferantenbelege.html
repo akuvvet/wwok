@@ -1,0 +1,5 @@
+{# Menüpunkt „Lieferantenbelege“: Rechnungen und Gutschriften als Reiter (aktiv = rechnungen | gutschriften) #}
+<nav class="tabs" aria-label="Lieferantenbelege">
+  <a class="tab{% if aktiv == 'rechnungen' %} aktiv{% endif %}" {% if aktiv == 'rechnungen' %}aria-current="page" {% endif %}href="{% url 'einkauf:rechnungen' %}">Rechnungen</a>
+  <a class="tab{% if aktiv == 'gutschriften' %} aktiv{% endif %}" {% if aktiv == 'gutschriften' %}aria-current="page" {% endif %}href="{% url 'einkauf:gutschriften' %}">Gutschriften</a>
+</nav>

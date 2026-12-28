@@ -97,7 +97,8 @@
 {% endif %}{% endblock %}
 {% block inhalt %}
 <a href="{% url 'einkauf:bestellungen' %}" data-escape style="display:none">zurück</a>
-<div class="karte">
+{% if not sicht %}{% include "einkauf/_lieferantenbelege.html" with aktiv="rechnungen" %}{% endif %}
+<div class="karte{% if not sicht %} tabinhalt{% endif %}">
   <h1>{% if sicht == 'op' %}Offene Posten Lieferanten{% elif sicht == 'zahlung' %}Zahlungen Lieferanten{% else %}Lieferantenrechnungen{% endif %} · Mandant {{ request.mandant }}</h1>
   {% if sicht == 'zahlung' %}<p style="opacity:.85">Rechnungen ankreuzen und unten die <strong>SEPA-Datei</strong> für die Bank erzeugen. Sie stehen danach unter „SEPA erstellt, nicht gebucht“,
      bis du die Zahlung in der Rechnung als bezahlt buchst. Neue Rechnungen erfasst du unter <a href="{% url 'finanzen:op_lieferanten' %}">Offene Posten → Lieferanten</a>.</p>{% endif %}
