@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load telefon %}
 {% block titel %}Kunde – wwok{% endblock %}
 {% block inhalt %}
 {% if not mandant %}
@@ -34,7 +35,7 @@
       <tr><th>Nr.</th><th>Name</th><th>PLZ Ort</th><th>Telefon</th></tr>
       {% for k in treffer %}
       <tr><td><a href="{% url 'verkauf:kunde' k.pk %}">{{ k.nummer }}</a></td><td>{{ k.name1 }} {{ k.name2 }}</td>
-          <td>{{ k.plz }} {{ k.ort }}</td><td>{{ k.telefon }}</td></tr>
+          <td>{{ k.plz }} {{ k.ort }}</td><td>{{ k.telefon|anrufen }}</td></tr>
       {% endfor %}
     </table>
     {% include "seiten.html" %}

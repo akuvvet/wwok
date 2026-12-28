@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load telefon %}
 {% load l10n %}
 {% block titel %}{{ beleg }} – wwok{% endblock %}
 {% block inhalt %}
@@ -72,8 +73,8 @@
     {% with a=beleg.ansprechpartner %}{% if a %}<div class="ap-daten">
       <div><strong>{% if a.anrede %}{{ a.anrede }} {% endif %}{{ a.vorname }} {{ a.nachname }}</strong></div>
       {% if a.abteilung %}<div class="fein">{{ a.abteilung }}</div>{% endif %}
-      <div>Tel. {% if a.telefon %}<a href="tel:{{ a.telefon }}{{ a.durchwahl }}">{{ a.telefon }}{% if a.durchwahl %}-{{ a.durchwahl }}{% endif %}</a>{% else %}–{% endif %}</div>
-      {% if a.mobil %}<div>Mobil <a href="tel:{{ a.mobil }}">{{ a.mobil }}</a></div>{% endif %}
+      <div>Tel. {{ a.telefon|anrufen:a.durchwahl|default:"–" }}</div>
+      {% if a.mobil %}<div>Mobil {{ a.mobil|anrufen }}</div>{% endif %}
       <div>{% if a.email %}<a href="mailto:{{ a.email }}">{{ a.email }}</a>{% else %}E-Mail –{% endif %}</div>
     </div>{% elif beleg.gesperrt %}<div>–</div>{% endif %}{% endwith %}
   </div>{% endif %}

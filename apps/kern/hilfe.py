@@ -224,6 +224,12 @@ HILFE = (
        [_weg("Auf der Kundenseite", "Verkauf → Kunde → Kunde wählen → Wiedervorlage: fällig am und Notiz eintragen → Merken",
              "Fällige Wiedervorlagen stehen auf der Startseite Verkauf → Kunde unter „Heute zu erledigen“ und werden dort mit „erledigt“ abgehakt.")],
        "verkauf:start", "Verkauf → Kunde"),
+    _h("anrufen", "Wie rufe ich einen Kunden oder Lieferanten per Mausklick an?",
+       "anrufen, telefon, telefonieren, rufnummer wählen, nummer wählen, wählhilfe, fritzbox, softphone, click to dial",
+       [_weg("Rufnummer anklicken", "Verkauf → Kunde → Kunde wählen → Rufnummer bei Tel. oder Mobil anklicken",
+             "Das Telefonprogramm am Arbeitsplatz wählt die Nummer. Es muss an der FRITZ!Box als IP-Telefon angemeldet und in Windows "
+             "als Standard-App für TEL-Links eingestellt sein. Ist eine Nummer nicht anklickbar, steht im Feld mehr als eine reine Rufnummer.")],
+       "verkauf:start", "Verkauf → Kunde"),
 
     # ---- Finanzen -----------------------------------------------------------------------------------------------
     _h("zahlung_kunde", "Wie buche ich einen Zahlungseingang?",

@@ -32,7 +32,7 @@ class BelegAnsprechpartnerTest(TestCase):
         seite = self.client.get(reverse("verkauf:beleg", args=[b.pk]))
         self.assertEqual(seite.context["ansprechpartner"], [self.haupt, self.erster])  # Hauptkontakt zuerst
         self.assertContains(seite, reverse("verkauf:beleg_ansprechpartner", args=[b.pk]))
-        self.assertContains(seite, "tel:0212 1")
+        self.assertContains(seite, "tel:02121")
         url = reverse("verkauf:beleg_ansprechpartner", args=[b.pk])
         self.client.post(url, {"ansprechpartner": self.haupt.pk})
         b.refresh_from_db()

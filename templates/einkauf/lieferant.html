@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load telefon %}
 {% block titel %}{{ lieferant.name1 }} – wwok{% endblock %}
 {% block inhalt %}
 <a href="{% url 'einkauf:lieferanten' %}" data-escape style="display:none">zurück</a>
@@ -23,7 +24,7 @@
       {% if lieferant.ort %}<a class="symbol" data-tip="Karte" aria-label="Karte" href="https://www.google.com/maps/search/?api=1&query={{ lieferant.strasse|urlencode }}+{{ lieferant.plz }}+{{ lieferant.ort|urlencode }}" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></a>{% endif %}
     </div>
-    <div style="margin-top:4px">Tel. {{ lieferant.telefon|default:"–" }}<br>{{ lieferant.email|default:"–" }}</div>
+    <div style="margin-top:4px">Tel. {{ lieferant.telefon|anrufen|default:"–" }}<br>{{ lieferant.email|default:"–" }}</div>
     </div>
     <dl class="infoblock">
       <dt>Unsere Kd.-Nr.:</dt><dd>{{ unsere_kundennummer|default:"–" }}</dd>
