@@ -84,9 +84,27 @@ class PreislisteVerknuepfungTest(TestCase):
     def test_gleiche_herstellernummer_anderer_hersteller_nicht_verknuepft(self):
         self.assertIsNone(self.importieren("X-1;MX-100;4099999999999;Fremdmaus;Razer;12,50;1;1").artikel)
 
-    def test_nur_herstellernummer_ohne_hersteller_und_ean_nicht_verknuepft(self):
-        self.assertIsNone(self.importieren("X-1;MX-100;;Maus;;12,50;1;1").artikel)
-        self.assertEqual(ArtikelLieferant.objects.count(), 0)
+    def test_nur_herstellernummer_eindeutig_verknuepft(self):
+        # Entscheidung des Nutzers 28.12.2026: die Herstellernummer ist maßgebend (eindeutig, mindestens 5 Zeichen)
+        self.assertEqual(self.importieren("X-1;MX-100;;Maus;;12,50;1;1").artikel, self.maus)
+        self.assertEqual(ArtikelLieferant.objects.count(), 1)
+
+    def test_anderer_herstellername_verknuepft(self):  # „Kaspersky Lab“ in wwok, „Kaspersky“ beim Lieferanten
+        self.assertEqual(self.importieren("X-1;mx-100;;Maus;Logitech International;12,50;1;1").artikel, self.maus)
+
+    def test_kurze_herstellernummer_allein_nicht(self):
+        st = Steuersatz.objects.get(nummer=1)
+        kurz = Artikel.objects.create(nummer="K1", bezeichnung="Kurz", herstellernummer="A100", steuersatz=st)
+        kopf = "Best.-Nr.;Herst.-Nr.;EAN;Bezeichnung;Hersteller;EK;Bestand;Lieferzeit\n"
+        preislisten.importieren(profil(self.lf), (kopf + "X-2;A100;;Kurz;;5,00;1;1\n").encode())
+        self.assertIsNone(Preislistenartikel.objects.get(bestellnummer="X-2").artikel)
+        self.assertIsNotNone(kurz)
+
+    def test_mehrere_eigene_artikel_entscheidet_ean_sonst_keiner(self):
+        st = Steuersatz.objects.get(nummer=1)
+        zweite = Artikel.objects.create(nummer="M2", bezeichnung="Maus 2", herstellernummer="MX-100", ean="4099999999999", steuersatz=st)
+        self.assertEqual(preislisten.artikel_finden({"herstellernummer": "MX-100", "ean": "4099999999999"}), zweite)
+        self.assertIsNone(preislisten.artikel_finden({"herstellernummer": "MX-100"}))  # zwei Kandidaten, nichts passt
 
     def test_zweiter_kandidat_mit_passendem_hersteller_wird_gefunden(self):
         st = Steuersatz.objects.get(nummer=1)
@@ -102,8 +120,8 @@ class PreislisteVerknuepfungTest(TestCase):
 
     def test_vorschau_nutzt_dieselbe_zuordnung(self):
         self.assertEqual(preislisten.artikel_finden({"herstellernummer": "MX-100", "hersteller": "Logitech"}), self.maus)
-        self.assertIsNone(preislisten.artikel_finden({"herstellernummer": "MX-100", "hersteller": "Razer"}))
-        self.assertIsNone(preislisten.artikel_finden({"herstellernummer": "MX-100"}))
+        self.assertEqual(preislisten.artikel_finden({"herstellernummer": "MX-100", "hersteller": "Razer"}), self.maus)  # Nummer maßgebend
+        self.assertIsNone(preislisten.artikel_finden({"herstellernummer": "MX-100", "ean": "4099999999999"}))  # EAN widerspricht
         self.assertEqual(preislisten.artikel_finden({"ean": "4012345678901"}), self.maus)
 
 
