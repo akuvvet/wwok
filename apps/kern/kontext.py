@@ -42,7 +42,7 @@ PFAD = {
     "shop": ("Verkauf", [("Shop & Online", "shop:uebersicht", ["*"])]),
     "einkauf": ("Einkauf", [("Lieferant", "einkauf:lieferanten", ["lieferant*", "ruecksendung*"]),
                             ("Bestellvorschlag", "einkauf:vorschlag", ["vorschlag"]),
-                            ("Bestellungen", "einkauf:bestellungen", ["bestell*", "aus_beleg"]),
+                            ("Bestellungen", "einkauf:bestellungen", ["bestell*", "aus_beleg", "abweichungen"]),
                             ("Wareneingänge", "einkauf:wareneingaenge", ["wareneingang*"]),
                             ("Lieferantenrechnungen", "einkauf:rechnungen", ["rechnung*", "sepa"]),
                             ("Lieferanten-Gutschriften", "einkauf:gutschriften", ["gutschrift*"]),
