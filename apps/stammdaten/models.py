@@ -5,6 +5,7 @@ Gemeinsam für beide Mandanten: Kunden, Lieferanten, Artikel, Kategorien.
 Pro Mandant getrennt: Kreditlimit, Kundennummer beim Lieferanten, Lieferanten-
 Ansprechpartner, letzter EK.
 """
+import hashlib
 import logging
 import os
 import re
@@ -657,6 +658,9 @@ class Artikel(Zeitstempel):
     anleitung_link = models.URLField(
         "Link Installationsanleitung", max_length=500, blank=True,
         help_text="Adresse der Installationsanleitung auf der Webseite; wird wie der Download-Link mitgeschickt.")
+    bild_mitsenden = models.BooleanField(
+        "Bild beim Angebot mitsenden", default=False,
+        help_text="Das Hauptbild (Position 1) geht als Anhang mit, sobald der Artikel in einem Angebot steht und es per E-Mail gesendet wird.")
     steuersatz = models.ForeignKey(Steuersatz, on_delete=models.PROTECT)
     kostenstelle = models.CharField("Kostenstelle", max_length=20, blank=True,
                                     help_text="Für die Buchhaltung (DATEV: KOST1), z. B. 100 Hardware, 200 Werkstatt.")
@@ -1365,6 +1369,56 @@ class Preislistenartikel(models.Model):
     def nummer(self) -> str:
         """Nummer für die Anzeige: MSKU, sonst Bestellnummer des Lieferanten."""
         return self.herstellernummer or self.bestellnummer
+
+
+def preislistenbild_pfad(instanz, dateiname):
+    return f"preislistenbilder/{uuid.uuid4().hex}.jpg"
+
+
+class PreislistenBild(Zeitstempel):
+    """Bild zu einem Preislistenartikel (Typ P) für die Angebotsmail (Wunsch des Nutzers 28.12.2026). Es hängt am Produkt
+    (Hersteller + Herstellernummer), nicht an der Preislistenzeile: So gilt es für alle Lieferanten und übersteht jeden Import."""
+
+    class Quelle(models.TextChoices):
+        ICECAT = "I", "Icecat"
+        ARTIKEL = "A", "eigener Artikel"
+        HAND = "H", "von Hand"
+
+    schluessel = models.CharField(max_length=64, unique=True, editable=False,
+                                  help_text="Prüfsumme aus Hersteller und Herstellernummer: MariaDB hielte „ä“ und „a“ sonst für gleich")
+    produkt = models.CharField("Produkt", max_length=255, blank=True)
+    bild = models.ImageField("Bild", upload_to=preislistenbild_pfad, max_length=255)
+    quelle = models.CharField("Herkunft", max_length=1, choices=Quelle.choices, default=Quelle.HAND)
+    mitsenden = models.BooleanField("beim Angebot mitsenden", default=True)
+
+    class Meta:
+        verbose_name = "Preislistenbild"
+        verbose_name_plural = "Preislistenbilder"
+
+    def __str__(self):
+        return self.produkt or self.schluessel
+
+    @staticmethod
+    def pruefsumme(text: str) -> str:
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    @classmethod
+    def schluessel_von(cls, eintrag) -> str:
+        """Ohne Hersteller oder Herstellernummer gilt das Bild nur für diese Bestellnummer des Lieferanten."""
+        hersteller, nummer = eintrag.hersteller.strip().casefold(), eintrag.herstellernummer.strip().casefold()
+        if hersteller and nummer:
+            return cls.pruefsumme(f"{hersteller}|{nummer}")
+        return cls.pruefsumme(f"#{eintrag.lieferant_id}|{eintrag.bestellnummer.strip().casefold()}")
+
+    @classmethod
+    def zu(cls, eintrag):
+        return cls.objects.filter(schluessel=cls.schluessel_von(eintrag)).first()
+
+
+@receiver(post_delete, sender=PreislistenBild)
+def preislistenbild_datei_entfernen(sender, instance, **kwargs):
+    if instance.bild:
+        instance.bild.delete(save=False)
 
 
 # ---------------------------------------------------------------------------

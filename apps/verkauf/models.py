@@ -1751,7 +1751,7 @@ class Beleg(Zeitstempel):
                 continue
             neue[p.pk] = Position.objects.create(
                 beleg=neu, gruppe=neue.get(p.gruppe_id), typ=p.typ, artikel=p.artikel, bezeichnung=p.bezeichnung,
-                preisliste_artikel=p.preisliste_artikel, menge=p.menge, einzelpreis=p.einzelpreis, preiseinheit=p.preiseinheit,
+                preisliste_artikel=p.preisliste_artikel, preislistenbild_id=p.preislistenbild_id, menge=p.menge, einzelpreis=p.einzelpreis, preiseinheit=p.preiseinheit,
                 rabatt_prozent=p.rabatt_prozent, steuer_prozent=p.steuer_prozent, zusatztext=p.zusatztext, preis_fest=p.preis_fest)
         neu.steuerart_uebernehmen()  # anderer Kunde (z. B. EG-Ausland): Steuersätze der Positionen passend setzen
         neu.berechne()
@@ -1969,6 +1969,7 @@ class MailVersand(models.Model):
     an = models.CharField("An", max_length=500)
     betreff = models.CharField("Betreff", max_length=200)
     text = models.TextField("Text")
+    anhaenge = models.TextField("Anhänge", blank=True, help_text="Dateinamen, je Zeile einer; leer bei Mails vor Version 0.62.54.")
     erfolgreich = models.BooleanField(default=False)
     fehler = models.CharField(max_length=500, blank=True)
 
@@ -2037,7 +2038,7 @@ def kopiere_positionen(quelle, ziel, mengen=None, ausser=()):
                     continue
         neu[p.pk] = Position.objects.create(
             beleg=ziel, gruppe=neu.get(p.gruppe_id), typ=p.typ, artikel=p.artikel, bezeichnung=p.bezeichnung,
-            preisliste_artikel=p.preisliste_artikel, menge=menge, einzelpreis=p.einzelpreis, preiseinheit=p.preiseinheit,
+            preisliste_artikel=p.preisliste_artikel, preislistenbild_id=p.preislistenbild_id, menge=menge, einzelpreis=p.einzelpreis, preiseinheit=p.preiseinheit,
             rabatt_prozent=p.rabatt_prozent,
             steuer_prozent=p.steuer_prozent, zusatztext=p.zusatztext, lieferschein=lieferschein or p.lieferschein,
             quellposition=p, preis_fest=p.preis_fest)  # reservieren wird nicht kopiert: eine Kopie startet mit Haken „R“
@@ -2115,6 +2116,9 @@ class Position(Zeitstempel):
     artikel = models.ForeignKey(Artikel, on_delete=models.PROTECT, null=True, blank=True)
     preisliste_artikel = models.ForeignKey("stammdaten.Preislistenartikel", on_delete=models.SET_NULL, null=True, blank=True,
                                            related_name="+", help_text="Typ P: Artikel aus der Lieferantenpreisliste ohne eigene Artikelanlage")
+    preislistenbild = models.ForeignKey(
+        "stammdaten.PreislistenBild", on_delete=models.SET_NULL, null=True, blank=True, related_name="+", editable=False,
+        help_text="Nur Angebot: Bild für die Mail, wenn die Preislistenzeile entfallen oder zum eigenen Artikel geworden ist (bildanhang.py)")
     bezeichnung = models.CharField("Bezeichnung", max_length=255)
     zusatztext = models.TextField("Zusatztext", blank=True)
     menge = models.DecimalField("Menge", max_digits=10, decimal_places=3, default=Decimal("1"))

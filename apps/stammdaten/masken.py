@@ -217,7 +217,7 @@ def bilder_speichern(artikel, plan):
 
 def artikel_tabs(form, mandantform, komponenten, fehler=False, bilder=None, bilderfehler=False, artikel=None):
     """Artikel-Registerkarten; Komponenten (nur Typ G) und Bilder stehen nach den Preisen."""
-    tabs = baue_tabs("artikel", form, [], mandantform)
+    tabs = [t for t in baue_tabs("artikel", form, [], mandantform) if t["id"] != "bilder"]  # eigener Reiter mit Galerie, siehe unten
     vorlage = getattr(artikel, "systemvorlage", None) if artikel is not None and artikel.pk else None
     tabs.insert(2, {"id": "komponenten", "titel": "Komponenten", "felder": [], "form": None, "formset": None, "extra": None,
                     "komponenten": komponenten, "fehler": fehler, "systemvorlage": vorlage,
@@ -232,7 +232,7 @@ def artikel_tabs(form, mandantform, komponenten, fehler=False, bilder=None, bild
     bilder = bilder or []
     tabs.insert(3, {"id": "bilder", "titel": "Bilder", "felder": [], "form": None, "formset": None, "extra": None,
                     "daten": bilder, "anzahl": len(bilder), "max": MAX_BILDER, "max_bytes": MAX_BILD_BYTES,
-                    "max_mb": MAX_BILD_BYTES // (1024 * 1024), "min_kante": MIN_BILD_KANTE, "fehler": bilderfehler})
+                    "max_mb": MAX_BILD_BYTES // (1024 * 1024), "min_kante": MIN_BILD_KANTE, "fehler": bilderfehler, "mitsenden": form["bild_mitsenden"]})
     return tabs
 
 
@@ -507,6 +507,8 @@ def artikel_bearbeiten(request, pk=None):
                         system_vorlage.save(update_fields=list(regel))
                         zusammenstellen(system_vorlage)
                     bilder_speichern(objekt, bilderplan)  # zuletzt: Dateien erst, wenn alles andere gelungen ist
+                    if pl_eintrag:
+                        kopie.preislistenbild_uebernehmen(objekt, pl_eintrag)
             except (IntegrityError, ArtikelnummerVergeben) as grund:
                 # Zweiter Benutzer war schneller und hat dieselbe Nummer gespeichert: neue Nummer vorschlagen statt Fehler 500
                 nummer_alt, art_nummer = form.cleaned_data["nummer"], form.cleaned_data["typ"]

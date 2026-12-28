@@ -9,7 +9,7 @@
       <input id="an" name="an" value="{{ an }}" style="width:100%" autofocus></p>
     <p><label for="betreff">Betreff</label><input id="betreff" name="betreff" value="{{ betreff }}" style="width:100%"></p>
     <p><label for="text">Text</label><textarea id="text" name="text" rows="12" style="width:100%">{{ text }}</textarea></p>
-    <p>Anhang: <a href="{% url 'verkauf:beleg_pdf' beleg.pk %}" target="_blank">{{ beleg.nummer }}.pdf</a></p>
+    <p>Anhang: <a href="{% url 'verkauf:beleg_pdf' beleg.pk %}" target="_blank">{{ beleg.nummer }}.pdf</a>{% if bilder %}<br><span class="fein">und {{ bilder|length }} Produktbild{{ bilder|length|pluralize:"er" }}: {{ bilder|join:", " }}</span>{% endif %}</p>
     <p class="zeile"><button type="submit">Senden</button>
       <a class="knopf leise" href="{% url 'verkauf:beleg' beleg.pk %}">Abbrechen (Esc)</a></p>
   </form>

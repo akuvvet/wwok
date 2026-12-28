@@ -134,7 +134,11 @@ def auswerten(antwort: dict) -> dict:
 
 def produktdaten(eintrag, wartezeit=WARTEZEIT) -> Produktdaten:
     """Gemerkte oder frisch abgefragte Daten zu einem Preislistenartikel."""
-    key = schluessel(eintrag.hersteller, eintrag.herstellernummer)
+    key, ean = schluessel(eintrag.hersteller, eintrag.herstellernummer), eintrag.ean.strip()
+    if not (eintrag.hersteller.strip() and eintrag.herstellernummer.strip()):
+        if not ean:
+            return Produktdaten(schluessel=key, meldung="ohne Hersteller, Herstellernummer und EAN nicht zu finden")  # nicht merken
+        key = f"ean|{ean}"  # sonst teilten sich alle Artikel ohne Nummer eine Antwort
     gemerkt = Produktdaten.objects.filter(schluessel=key).first()
     if gemerkt and (gemerkt.gefunden or gemerkt.abgerufen_am > timezone.now() - timedelta(days=TAGE_NEU_FRAGEN)):
         return gemerkt
