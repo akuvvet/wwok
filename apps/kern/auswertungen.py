@@ -3,8 +3,9 @@
 Fachliche Festlegungen (dieselben Zahlen wie Dashboard und Tab „Kalkulation“ am Beleg):
 - Umsatz (netto) = abgeschlossene Rechnungen minus abgeschlossene Gutschriften nach Belegdatum (dashboard.umsatzbelege).
 - Wareneinsatz = Menge × EK wie in Beleg.kalkulation(): Preislistenartikel mit ihrem Preislisten-EK, sonst der EK des Artikels
-  (Leistungen: Kosten), Gruppen über ihre Unterpositionen, je Position auf den Cent gerundet. Der EK ist an der Position nicht
-  gespeichert, es gilt also immer der EK von heute. Positionen ohne EK zählen mit 0 € und werden mit * markiert.
+  (Leistungen: Kosten), Gruppen über ihre Unterpositionen, je Position auf den Cent gerundet. Seit 0.62.51 gilt der beim
+  Abschluss festgeschriebene EK der Position (Position.ek_fest); nur Altbelege ohne ihn rechnen mit dem EK von heute.
+  Positionen ohne EK zählen mit 0 € und werden mit * markiert.
 - Gutschrift: mindert den Umsatz. Der Wareneinsatz sinkt nur, wenn Ware zurückkommt (Spalte B nicht „keine Ware zurück“).
 - Je Artikel und Warengruppe zählt der Netto-Betrag der Positionen wie bei den Top-Artikeln des Dashboards; Versand, Verpackung,
   Versicherung und Rundung stehen in einer eigenen Zeile, damit die Summe dem Umsatz entspricht.
@@ -84,7 +85,7 @@ def wareneinsatz(mandant, von, bis, felder) -> dict:
     basis = _positionen(mandant, von, bis)
     if "monat" in felder:
         basis = basis.annotate(monat=TruncMonth("beleg__belegdatum"))
-    ek_felder = ("artikel_id", "preisliste_artikel_id", "ruecknahme", "beleg__art")
+    ek_felder = ("artikel_id", "preisliste_artikel_id", "ruecknahme", "beleg__art", "ek_fest")
     hat_teile = Exists(Position.objects.filter(gruppe=OuterRef("pk")))
     # gleiche Menge zusammen: so wird wie in der Kalkulation je Position gerundet
     einzeln = list(basis.filter(gruppe__isnull=True).exclude(hat_teile)
@@ -92,18 +93,22 @@ def wareneinsatz(mandant, von, bis, felder) -> dict:
     kopf = [f if f == "monat" or f.startswith("beleg__") else f"gruppe__{f}" for f in felder]
     teile = list(basis.filter(gruppe__isnull=False).values(*dict.fromkeys(("gruppe_id", *kopf, *ek_felder)))
                  .annotate(stueck=Sum("menge")))
-    ids = {z["artikel_id"] for z in einzeln + teile if z["artikel_id"] and not z["preisliste_artikel_id"]}
+    ids = {z["artikel_id"] for z in einzeln + teile if z["artikel_id"] and not z["preisliste_artikel_id"] and z["ek_fest"] is None}
     artikel_ek = {pk: ek for pk, (ek, _) in ek_je_artikel(
         Artikel.objects.filter(pk__in=ids, typ__in=(Artikeltyp.A, Artikeltyp.G, Artikeltyp.L))).items()}
     liste_ek = dict(Preislistenartikel.objects.filter(
-        pk__in={z["preisliste_artikel_id"] for z in einzeln + teile if z["preisliste_artikel_id"]}).values_list("pk", "ek"))
+        pk__in={z["preisliste_artikel_id"] for z in einzeln + teile if z["preisliste_artikel_id"] and z["ek_fest"] is None}
+    ).values_list("pk", "ek"))
 
     def je_einheit(z):
         """(EK je Einheit mit Vorzeichen, zählt?) – „keine Ware zurück“ auf der Gutschrift bringt keinen Wareneinsatz zurück."""
         gutschrift = z["beleg__art"] == Belegart.GUTSCHRIFT
         if gutschrift and z["ruecknahme"] == Ruecknahme.KEINE:
             return NULL, False
-        ek = liste_ek.get(z["preisliste_artikel_id"]) if z["preisliste_artikel_id"] else artikel_ek.get(z["artikel_id"])
+        if z["ek_fest"] is not None:  # beim Abschluss festgeschrieben (Entscheidung des Nutzers 28.12.2026)
+            ek = z["ek_fest"]
+        else:
+            ek = liste_ek.get(z["preisliste_artikel_id"]) if z["preisliste_artikel_id"] else artikel_ek.get(z["artikel_id"])
         return (None if ek is None else -ek if gutschrift else ek), True
 
     summen = {}

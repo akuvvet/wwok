@@ -49,7 +49,7 @@
   <section class="kz-kachel ok" data-kz="rohertrag">
     <div class="kz-titel kz-leise"><a href="{% url 'auswertungen' %}?bericht=kunden&von={{ von|date:'Y-m-d' }}&bis={{ bis|date:'Y-m-d' }}">Rohertrag</a></div>
     <div class="kz-gross">{{ umsatz.rohertrag|floatformat:"2g" }} <small>€{% if umsatz.ek_luecke %} *{% endif %}</small></div>
-    <div class="kz-klein">Marge {% if umsatz.marge is not None %}{{ umsatz.marge|floatformat:"1" }} %{% else %}–{% endif %} · mit dem heutigen EK</div>
+    <div class="kz-klein">Marge {% if umsatz.marge is not None %}{{ umsatz.marge|floatformat:"1" }} %{% else %}–{% endif %} · EK beim Abschluss der Rechnung</div>
     {% if umsatz.ek_luecke %}<div class="kz-klein kz-leise">* bei mindestens einer Position fehlt der EK, der Rohertrag ist dort zu hoch</div>{% endif %}
   </section>
   <section class="kz-kachel" data-kz="zahlung">
