@@ -677,6 +677,29 @@ def wareneingang_anlegen(mandant, lieferant, bestellung=None, benutzer=None) -> 
     return we
 
 
+HNR_MIN_LAENGE = 5  # kürzere Herstellernummern („100“, „A1“) reichen allein nicht für eine Verknüpfung
+
+
+def passender_artikel(hnr: str, hersteller: str, ean: str, kandidaten):
+    """Eigener Artikel zu einer Lieferantenzeile über die Herstellernummer (Entscheidung des Nutzers 28.12.2026):
+    kandidaten = [(artikel_id, artikel_ean, artikel_hersteller)] mit derselben Herstellernummer, älteste zuerst.
+    - Widersprechen sich die EANs (beide gefüllt, verschieden), ist es ein anderes Produkt: nie verknüpfen.
+    - Bleibt genau ein Kandidat und hat die Nummer mindestens HNR_MIN_LAENGE Zeichen, ist die Herstellernummer maßgebend –
+      der Herstellername zählt nicht („Kaspersky Lab“ = „Kaspersky“).
+    - Sonst (mehrere eigene Artikel mit der Nummer oder sehr kurze Nummer) muss die EAN, ersatzweise der Hersteller passen."""
+    ean = (ean or "").strip()
+    passend = [k for k in kandidaten if not (ean and (k[1] or "").strip() and (k[1] or "").strip() != ean)]
+    if len(passend) == 1 and len((hnr or "").strip()) >= HNR_MIN_LAENGE:
+        return passend[0][0]
+    for artikel_id, art_ean, art_hersteller in passend:
+        if ean and (art_ean or "").strip() == ean:
+            return artikel_id
+    for artikel_id, art_ean, art_hersteller in passend:
+        if gleicher_artikel(hersteller, ean, art_hersteller, art_ean):
+            return artikel_id
+    return None
+
+
 def gleicher_artikel(hersteller: str, ean: str, artikel_hersteller: str, artikel_ean: str) -> bool:
     """Herstellernummern sind nicht eindeutig: Ein Treffer über die Herstellernummer gilt nur, wenn auch der Hersteller
     oder die EAN übereinstimmt. Fehlen beide Angaben auf einer Seite, wird nicht verknüpft."""
@@ -695,11 +718,10 @@ def artikel_aus_preisliste(eintrag):
     from apps.stammdaten.models import Hersteller, Stammnummer, Steuersatz
     herstellernr = (eintrag.herstellernummer or "").strip()
     artikel = None
-    if herstellernr:  # nur verknüpfen, wenn auch Hersteller oder EAN passen (Herstellernummern sind nicht eindeutig)
-        for kandidat in Artikel.objects.filter(herstellernummer__iexact=herstellernr).select_related("hersteller").order_by("pk"):
-            if gleicher_artikel(eintrag.hersteller, eintrag.ean, kandidat.hersteller.name if kandidat.hersteller_id else "", kandidat.ean):
-                artikel = kandidat
-                break
+    if herstellernr:  # Herstellernummer maßgebend, Schutzregeln siehe passender_artikel
+        kandidaten = list(Artikel.objects.filter(herstellernummer__iexact=herstellernr).order_by("pk").values_list("pk", "ean", "hersteller__name"))
+        treffer = passender_artikel(herstellernr, eintrag.hersteller, eintrag.ean, kandidaten)
+        artikel = Artikel.objects.get(pk=treffer) if treffer else None
     if artikel is None:
         nummer = Stammnummer.naechste("A")
         steuer = Steuersatz.standard()
