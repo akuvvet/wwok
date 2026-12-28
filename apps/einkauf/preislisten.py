@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from apps.stammdaten.models import Artikel, ArtikelLieferant, GruppenKomponente, Preislistenartikel
 
-from .services import gleicher_artikel
+from .services import passender_artikel
 from .models import BestellPosition, BestellStatus, Dateityp, Preislistenimport, Preislistenprofil, Preispruefung, Quelle
 
 FELDER = ("bestellnummer", "herstellernummer", "ean", "bezeichnung", "hersteller", "kategorie", "ek",
@@ -220,12 +220,14 @@ def mass(wert: str, feld: str, dezimal: str):
 # ---- Import -----------------------------------------------------------------------------------------
 
 def artikel_finden(zeile: dict):
-    """Eigener Artikel (Typ A/L/G) zur Zeile: Herstellernummer nur zusammen mit gleichem Hersteller oder gleicher EAN
-    (wie bei der Zuordnung im Wareneingang), ersatzweise allein über die EAN."""
+    """Eigener Artikel (Typ A/L/G) zur Zeile: Herstellernummer maßgebend (siehe services.passender_artikel), ersatzweise
+    allein über die EAN."""
     if zeile.get("herstellernummer"):
-        for a in Artikel.objects.filter(herstellernummer__iexact=zeile["herstellernummer"]).select_related("hersteller").order_by("pk"):
-            if gleicher_artikel(zeile.get("hersteller", ""), zeile.get("ean", ""), a.hersteller.name if a.hersteller_id else "", a.ean):
-                return a
+        hnr = zeile["herstellernummer"].strip()
+        kandidaten = list(Artikel.objects.filter(herstellernummer__iexact=hnr).order_by("pk").values_list("pk", "ean", "hersteller__name"))
+        treffer = passender_artikel(hnr, zeile.get("hersteller", ""), zeile.get("ean", ""), kandidaten)
+        if treffer:
+            return Artikel.objects.get(pk=treffer)
     if zeile.get("ean"):
         return Artikel.objects.filter(ean=zeile["ean"]).first()
     return None
@@ -234,9 +236,9 @@ def artikel_finden(zeile: dict):
 def artikel_zuordnen(hnr: str, hersteller: str, ean: str, nach_hnr: dict, nach_ean: dict):
     """Artikel-ID zu einer Preislistenzeile aus den vorberechneten Verzeichnissen (siehe _importieren) oder None."""
     if hnr:
-        for artikel_id, art_ean, art_hersteller in nach_hnr.get(hnr.lower(), ()):
-            if gleicher_artikel(hersteller, ean, art_hersteller, art_ean):
-                return artikel_id
+        treffer = passender_artikel(hnr, hersteller, ean, nach_hnr.get(hnr.lower(), ()))
+        if treffer:
+            return treffer
     return nach_ean.get(ean) if ean else None
 
 

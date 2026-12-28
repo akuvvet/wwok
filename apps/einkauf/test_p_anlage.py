@@ -107,10 +107,18 @@ class PAnlageNurNachRueckfrageTest(TestCase):
         self.pl.refresh_from_db()
         self.assertEqual(self.pl.artikel, vorhanden)
 
-    def test_gleiche_herstellernummer_anderer_hersteller_ergibt_neuen_artikel(self):
+    def test_gleiche_herstellernummer_anderer_hersteller_wird_verknuepft(self):
+        # Entscheidung des Nutzers 28.12.2026: Herstellernummer maßgebend, der Herstellername zählt nicht
         from apps.stammdaten.models import Hersteller
         fremd = Hersteller.objects.create(name="Fremd")
         vorhanden = Artikel.objects.create(nummer="X1", bezeichnung="Anderes", herstellernummer="PSAZ-650", hersteller=fremd,
+                                           steuersatz=self.st)
+        self.assertEqual(services.artikel_aus_preisliste(self.pl), vorhanden)
+
+    def test_gleiche_herstellernummer_andere_ean_ergibt_neuen_artikel(self):
+        self.pl.ean = "4006381333931"
+        self.pl.save()
+        vorhanden = Artikel.objects.create(nummer="X1", bezeichnung="Anderes", herstellernummer="PSAZ-650", ean="4099999999999",
                                            steuersatz=self.st)
         a = services.artikel_aus_preisliste(self.pl)
         self.assertNotEqual(a, vorhanden)
