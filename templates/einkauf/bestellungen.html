@@ -9,6 +9,7 @@
       <a class="knopf {% if status != 'bestellt' %}leise{% endif %}" href="?status=bestellt">Bestellt</a>
       <a class="knopf {% if status != 'alle' %}leise{% endif %}" href="?status=alle">Alle</a>
       <a class="knopf leise" href="{% url 'einkauf:bestellpositionen_offen' %}" title="Alle noch nicht gelieferten Positionen aller Bestellungen">Offene Positionen</a>
+      <a class="knopf leise" href="{% url 'einkauf:abweichungen' %}" title="Preis- und Mengenabweichungen zwischen Bestellung, Wareneingang und Rechnung">Abweichungen</a>
       <a class="knopf leise" href="{% url 'einkauf:bestellentwuerfe' %}">Entwürfe abschließen &amp; senden</a>
     </p>
     <form method="post" action="{% url 'einkauf:bestellung_neu' %}" class="zeile">{% csrf_token %}

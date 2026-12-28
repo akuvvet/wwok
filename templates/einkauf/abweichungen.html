@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block titel %}Abweichungen Bestellung / Wareneingang / Rechnung – wwok{% endblock %}
+{% block inhalt %}
+<a href="{% url 'einkauf:bestellungen' %}" data-escape style="display:none">zurück</a>
+<div class="karte">
+  <h1>Abweichungen Bestellung / Wareneingang / Rechnung</h1>
+  <p style="margin:4px 0 10px"><small>Preis: EK im Wareneingang ≠ EK der Bestellung · Menge: mehr geliefert als bestellt oder Rest gestrichen ·
+    Rechnung: Netto der Lieferantenrechnung ≠ Wareneingang. Zeitraum {{ von|date:"d.m.Y" }} – {{ bis|date:"d.m.Y" }}.</small></p>
+  <form method="get" class="zeile">
+    <div><label for="ab-von">von</label><input type="date" id="ab-von" name="von" value="{{ von|date:'Y-m-d' }}" required></div>
+    <div><label for="ab-bis">bis</label><input type="date" id="ab-bis" name="bis" value="{{ bis|date:'Y-m-d' }}" required></div>
+    <div><label for="ab-lf">Lieferant</label><select id="ab-lf" name="lieferant"><option value="">alle</option>
+      {% for l in lieferanten %}<option value="{{ l.pk }}" {% if lieferant == l.pk %}selected{% endif %}>{{ l.kurz }} – {{ l.name1 }}</option>{% endfor %}</select></div>
+    <label class="zeile" style="gap:4px"><input type="checkbox" name="nur_offene" value="1" {% if nur_offene %}checked{% endif %}> Rechnungen: nur nicht bestätigte</label>
+    <button type="submit">Anzeigen</button>
+  </form>
+  <div class="aktionen" style="margin-top:8px">{% for s in schnell %}<a class="knopf klein{% if not s.aktiv %} leise{% endif %}"{% if s.aktiv %} aria-current="true"{% endif %} href="{{ s.url }}">{{ s.text }}</a>{% endfor %}</div>
+  <p class="zeile" style="margin:12px 0 0;gap:8px" data-uebersicht>
+    <a class="knopf leise" href="#preis">Preis: <strong>{{ preis|length }}</strong></a>
+    <a class="knopf leise" href="#menge">Menge: <strong>{{ mehr|length|add:weniger|length }}</strong></a>
+    <a class="knopf leise" href="#rechnung">Rechnung: <strong>{{ rechnung|length }}</strong>{% if rechnung_offen %} ({{ rechnung_offen }} offen){% endif %}</a>
+  </p>
+</div>
+
+<div class="karte" id="preis">
+  <h2>Preisabweichungen Bestellung → Wareneingang</h2>
+  {% if preis %}
+  <div class="scroll"><table data-teil="preis">
+    <thead><tr><th>WE-Datum</th><th>Wareneingang</th><th>Bestellung</th><th>Lieferant</th><th>Artikel</th><th class="zahl">Menge</th>
+      <th class="zahl">EK bestellt</th><th class="zahl">EK geliefert</th><th class="zahl">Diff. / Stück</th><th class="zahl">%</th><th class="zahl">Diff. gesamt</th></tr></thead>
+    <tbody>{% for p in preis %}<tr>
+      <td>{{ p.wareneingang.datum|date:"d.m.Y" }}</td>
+      <td><a href="{% url 'einkauf:wareneingang' p.wareneingang_id %}">{{ p.wareneingang.nummer }}</a></td>
+      <td><a href="{% url 'einkauf:bestellung' p.bestellposition.bestellung_id %}">{{ p.bestellposition.bestellung.nummer|default:"–" }}</a></td>
+      <td>{{ p.wareneingang.lieferant.kurz }}</td>
+      <td><a href="{% url 'lager:artikel' p.artikel_id %}">{{ p.artikel.nummer }}</a> {{ p.artikel.bezeichnung|truncatechars:40 }}</td>
+      <td class="zahl">{{ p.menge|floatformat:"-3" }}</td>
+      <td class="zahl">{{ p.ek_bestellt|floatformat:"2g" }}</td><td class="zahl">{{ p.ek|floatformat:"2g" }}</td>
+      <td class="zahl" style="color:{% if p.diff_stueck > 0 %}var(--warn){% else %}var(--ok){% endif %}">{% if p.diff_stueck > 0 %}+{% endif %}{{ p.diff_stueck|floatformat:"2g" }}</td>
+      <td class="zahl">{% if p.diff_prozent is not None %}{% if p.diff_prozent > 0 %}+{% endif %}{{ p.diff_prozent|floatformat:"1" }} %{% endif %}</td>
+      <td class="zahl"><strong>{% if p.diff_gesamt > 0 %}+{% endif %}{{ p.diff_gesamt|floatformat:"2g" }}</strong></td>
+    </tr>{% endfor %}</tbody>
+    <tfoot><tr><th colspan="10">Summe (+ teurer, − günstiger als bestellt)</th><th class="zahl">{% if preis_summe > 0 %}+{% endif %}{{ preis_summe|floatformat:"2g" }} €</th></tr></tfoot>
+  </table></div>
+  {% else %}<p>Keine Preisabweichungen im Zeitraum.</p>{% endif %}
+</div>
+
+<div class="karte" id="menge">
+  <h2>Mengenabweichungen</h2>
+  <h3>Mehr geliefert als bestellt</h3>
+  {% if mehr %}
+  <div class="scroll"><table data-teil="mehr">
+    <thead><tr><th>Bestelldatum</th><th>Bestellung</th><th>Lieferant</th><th>Artikel</th><th class="zahl">bestellt</th><th class="zahl">geliefert</th><th class="zahl">mehr</th><th class="zahl">Wert (EK)</th></tr></thead>
+    <tbody>{% for p in mehr %}<tr>
+      <td>{{ p.bestellung.datum|date:"d.m.Y" }}</td>
+      <td><a href="{% url 'einkauf:bestellung' p.bestellung_id %}">{{ p.bestellung.nummer|default:"–" }}</a></td>
+      <td>{{ p.bestellung.lieferant.kurz }}</td><td>{{ p.nummer }} {{ p.bezeichnung|truncatechars:40 }}</td>
+      <td class="zahl">{{ p.menge|floatformat:"-3" }}</td><td class="zahl">{{ p.geliefert|floatformat:"-3" }}</td>
+      <td class="zahl"><strong>+{{ p.mehr|floatformat:"-3" }}</strong></td><td class="zahl">{{ p.mehr_wert|floatformat:"2g" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>Keine Überlieferungen im Zeitraum.</p>{% endif %}
+  <h3>Rest nicht geliefert (gestrichen)</h3>
+  {% if weniger %}
+  <div class="scroll"><table data-teil="weniger">
+    <thead><tr><th>gestrichen am</th><th>Bestellung</th><th>Lieferant</th><th>gestrichener Rest</th></tr></thead>
+    <tbody>{% for z in weniger %}<tr>
+      <td>{{ z.datum|date:"d.m.Y" }}</td>
+      <td><a href="{% url 'einkauf:bestellung' z.bestellung.pk %}">{{ z.bestellung.nummer|default:"–" }}</a></td>
+      <td>{{ z.bestellung.lieferant.kurz }}</td><td>{{ z.gestrichen }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>Keine gestrichenen Restmengen im Zeitraum.</p>{% endif %}
+</div>
+
+<div class="karte" id="rechnung">
+  <h2>Rechnung ↔ Wareneingang</h2>
+  {% if rechnung %}
+  <div class="scroll"><table data-teil="rechnung">
+    <thead><tr><th>Rechnungsdatum</th><th>Rechnung</th><th>Lieferant</th><th class="zahl">Netto Rechnung</th><th class="zahl">Netto Wareneingang</th><th class="zahl">Differenz</th><th>Stand</th></tr></thead>
+    <tbody>{% for r in rechnung %}<tr>
+      <td>{{ r.datum|date:"d.m.Y" }}</td>
+      <td><a href="{% url 'einkauf:rechnung' r.pk %}">{{ r.rechnungsnummer }}</a></td>
+      <td>{{ r.lieferant.kurz }}</td>
+      <td class="zahl">{{ r.netto|floatformat:"2g" }}</td><td class="zahl">{{ r.abgleich_daten.wareneingang_netto|floatformat:"2g" }}</td>
+      <td class="zahl"><strong>{% if r.abgleich_daten.differenz > 0 %}+{% endif %}{{ r.abgleich_daten.differenz|floatformat:"2g" }}</strong></td>
+      <td>{% if r.abgleich_daten.offen %}<span class="marke gesperrt">offen</span>{% else %}<span class="marke">bestätigt</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+    <tfoot><tr><th colspan="5">Summe (+ Rechnung höher als Wareneingang)</th><th class="zahl">{% if rechnung_summe > 0 %}+{% endif %}{{ rechnung_summe|floatformat:"2g" }} €</th><th></th></tr></tfoot>
+  </table></div>
+  {% else %}<p>Keine Abweichungen zwischen Rechnung und Wareneingang im Zeitraum.</p>{% endif %}
+</div>
+{% endblock %}

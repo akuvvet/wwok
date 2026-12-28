@@ -9,6 +9,7 @@
     <a class="knopf leise" href="{% url 'einkauf:bestellungen' %}?status=bestellt">Bestellt</a>
     <a class="knopf leise" href="{% url 'einkauf:bestellungen' %}?status=alle">Alle</a>
     <a class="knopf" href="{% url 'einkauf:bestellpositionen_offen' %}">Offene Positionen</a>
+    <a class="knopf leise" href="{% url 'einkauf:abweichungen' %}">Abweichungen</a>
   </p>
   <form method="get" class="zeile" data-livefilter>
     <div><label for="q">Artikel, Bezeichnung oder Bestellnr.</label><input id="q" name="q" value="{{ q }}" size="28" autocomplete="off" autofocus></div>
