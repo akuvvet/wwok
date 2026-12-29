@@ -48,6 +48,11 @@ def belege_drucken(request):
             "druck": True, "uebrig": [b for b in druckbar if b.pk not in fehlend],
             "zeilen": [{"beleg_id": b.pk, "nummer": belegauswahl.bezeichnung(b), "kunde": b.kunde.name1, "ok": False,
                         "text": grund} for b, grund in gesperrt]})
+    from apps.shop.status import rechnung_ausgegeben
+    nicht = {b.pk for b, _ in gesperrt}
+    for b in druckbar:
+        if b.pk not in nicht:
+            rechnung_ausgegeben(b)  # Shop-Bestellung: Lieferstatus „Versandt“
     antwort = HttpResponse(pdf, content_type="application/pdf")
     antwort["Content-Disposition"] = f'inline; filename="belege_{timezone.localdate():%Y%m%d}.pdf"'
     return antwort

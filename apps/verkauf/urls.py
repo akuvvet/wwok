@@ -45,6 +45,7 @@ urlpatterns = [
     path("beleg/<int:beleg_id>/proforma-storno/", views.beleg_proforma_storno, name="beleg_proforma_storno"),
     path("beleg/<int:beleg_id>/lieferschein-pdf/", views.beleg_lieferschein_pdf, name="beleg_lieferschein_pdf"),
     path("beleg/<int:beleg_id>/pdf/", views.beleg_pdf_ansicht, name="beleg_pdf"),
+    path("beleg/<int:beleg_id>/gedruckt/", views.beleg_gedruckt, name="beleg_gedruckt"),
     path("beleg/<int:beleg_id>/ansicht/", views.beleg_ansicht, name="beleg_ansicht"),
     path("beleg/<int:beleg_id>/xrechnung/", views.beleg_xrechnung, name="beleg_xrechnung"),
     path("beleg/<int:beleg_id>/versand/", views.beleg_versand, name="beleg_versand"),

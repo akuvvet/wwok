@@ -230,7 +230,7 @@ def status_nachziehen(sb, b: dict):
             sb.im_shop_storniert_am = timezone.now()
             felder.append("im_shop_storniert_am")
         transaktion = (b.get("transactions") or [{}])[0] or {}
-        if not sb.zahlung_gebucht and g(transaktion, "stateMachineState", "technicalName") == "paid" and sb.beleg_id:
+        if not sb.zahlung_gebucht and not sb.zahlung_gemeldet and g(transaktion, "stateMachineState", "technicalName") == "paid" and sb.beleg_id:
             zahlart_name = g(transaktion, "paymentMethod", "name")
             try:
                 if schon_bezahlt(sb.beleg):
@@ -277,17 +277,37 @@ def _in_bearbeitung_melden(shop, client, ergebnis):
         ergebnis["statusfehler"] = "; ".join(t for t in (ergebnis.get("statusfehler"), "In Bearbeitung setzen: " + "; ".join(fehler)) if t)
 
 
-def berechnet(auftrag) -> bool:
-    """Ist die Shop-Bestellung in wwok vollständig berechnet? Nichts mehr offen und im Vorgang (auch über Lieferschein oder
-    Sammelrechnung) steht eine abgeschlossene Rechnung."""
-    if auftrag is None or auftrag.offene_mengen():
-        return False
+def vorgang_ids(auftrag) -> set:
+    """IDs der Bestellung und aller Folgebelege, auch über Lieferschein und Sammelrechnung."""
     ids, neu = {auftrag.pk}, {auftrag.pk}
     while neu:
         neu = (set(Beleg.objects.filter(vorgaenger_id__in=neu).values_list("pk", flat=True))
                | set(Beleg.objects.filter(lieferscheine__in=neu).values_list("pk", flat=True))) - ids
         ids |= neu
-    return Beleg.objects.filter(pk__in=ids, art=Belegart.RECHNUNG, abgeschlossen=True).exists()
+    return ids
+
+
+def berechnet(auftrag) -> bool:
+    """Ist die Shop-Bestellung in wwok vollständig berechnet? Nichts mehr offen, im Vorgang (auch über Lieferschein oder
+    Sammelrechnung) steht eine abgeschlossene Rechnung, und nichts steckt noch in einem Rechnungsentwurf, einem nicht
+    abgerechneten Lieferschein oder einer wartenden Proforma."""
+    # Eine in die Rechnung umgewandelte Bestellung ist derselbe Beleg: nichts mehr zu übernehmen
+    if auftrag is None or (auftrag.art == Belegart.AUFTRAG and auftrag.offene_mengen()):
+        return False
+    from apps.finanzen.anzahlung import wartet
+    belege = list(Beleg.objects.filter(pk__in=vorgang_ids(auftrag), mandant_id=auftrag.mandant_id, kunde_id=auftrag.kunde_id))
+    rechnungen = {b.pk for b in belege if b.art == Belegart.RECHNUNG and b.abgeschlossen}
+    if not rechnungen:
+        return False
+    for b in belege:
+        if b.pk in rechnungen or b.art not in (Belegart.RECHNUNG, Belegart.LIEFERSCHEIN, Belegart.PROFORMA) or not b.positionen.exists():
+            continue
+        if b.art == Belegart.RECHNUNG or (b.art == Belegart.PROFORMA and wartet(b)):
+            return False
+        if b.art == Belegart.LIEFERSCHEIN and b.vorgaenger_id not in rechnungen and not (
+                Beleg.objects.filter(art=Belegart.RECHNUNG, abgeschlossen=True).filter(Q(vorgaenger=b) | Q(lieferscheine=b)).exists()):
+            return False
+    return True
 
 
 ABSCHLUSS_TAGE = 180  # so lange nach dem Import wird geprüft, ob die Bestellung in wwok berechnet wurde
@@ -367,16 +387,23 @@ def bestellungen_abrufen(shop, client=None) -> dict:
         seite += 1
     _offene_nachziehen(shop, client, ergebnis)
     _in_bearbeitung_melden(shop, client, ergebnis)
+    from .status import status_melden
+    status_melden(shop, client, ergebnis)  # Zahlung und Lieferung
     _abschluss_melden(shop, client, ergebnis)
+    from .bewertung import bewertungen_erbitten
+    bewertungen_erbitten(shop, client, ergebnis)
     if not ergebnis["fehler"]:  # bei Fehlern bleibt der Zeitpunkt stehen, damit die Bestellung erneut versucht wird
         shop.letzter_bestellimport = start
         shop.save(update_fields=["letzter_bestellimport"])
     SyncProtokoll.objects.create(
         shop=shop, art="bestellungen", erfolgreich=not ergebnis["fehler"],
-        meldung=f"{ergebnis['neu']} neu, {ergebnis['bekannt']} bereits bekannt"
+        meldung=(f"{ergebnis['neu']} neu, {ergebnis['bekannt']} bereits bekannt"
         + (f", im Shop auf „In Bearbeitung“ gesetzt: {ergebnis['in_bearbeitung']}" if ergebnis.get("in_bearbeitung") else "")
+        + (f", im Shop auf „Bezahlt“ gesetzt: {ergebnis['bezahlt']}" if ergebnis.get("bezahlt") else "")
+        + (f", im Shop auf „Versandt“ gesetzt: {ergebnis['versandt']}" if ergebnis.get("versandt") else "")
         + (f", im Shop auf „Abgeschlossen“ gesetzt: {ergebnis['abgeschlossen']}" if ergebnis.get("abgeschlossen") else "")
-        + (f", Statusabfrage fehlgeschlagen: {ergebnis['statusfehler']}"[:150] if ergebnis.get("statusfehler") else "") + (f", Fehler: {'; '.join(ergebnis['fehler'])}"[:350] if ergebnis["fehler"] else ""))
+        + (f", Bewertungsmails: {ergebnis['bewertungen']}" if ergebnis.get("bewertungen") else "")
+        + (f", Statusabfrage fehlgeschlagen: {ergebnis['statusfehler']}"[:150] if ergebnis.get("statusfehler") else "") + (f", Fehler: {'; '.join(ergebnis['fehler'])}"[:350] if ergebnis["fehler"] else ""))[:500])
     return ergebnis
 
 

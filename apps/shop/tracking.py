@@ -62,6 +62,8 @@ def tracking_melden(versand, client=None, entfernen=False):
         text = f"{bezug}: Sendungsnummer {nummer} nicht {'entfernt' if entfernen else 'gemeldet'}: {fehler}"
         ok = False
     if sb is not None:
+        if not ok and not entfernen:
+            ShopBestellung.objects.filter(pk=sb.pk).update(tracking_offen=True)  # der nächste Bestellabruf holt es nach (status.py)
         SyncProtokoll.objects.create(shop=sb.shop, art="versand", erfolgreich=ok, meldung=text[:500])
     return ok, text
 
