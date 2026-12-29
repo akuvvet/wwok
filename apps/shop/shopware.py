@@ -94,9 +94,24 @@ class ShopwareClient:
             seite += 1
 
     # -- Fachfunktionen -----------------------------------------------------------------------------
-    def bestellungen(self, seit=None, seite: int = 1, limit: int = 50, ids=None) -> dict:
+    def unerledigte_bestellungen(self) -> list:
+        """Alle Bestellungen „Offen“/„In Bearbeitung“ sowie bezahlte, deren Lieferung noch nicht „Versandt“ ist."""
+        def ist(feld, *werte):
+            return {"type": "equalsAny", "field": f"{feld}stateMachineState.technicalName", "value": "|".join(werte)}
+        filter_ = [{"type": "multi", "operator": "or", "queries": [
+            ist("", "open", "in_progress"),
+            {"type": "multi", "operator": "and", "queries": [ist("transactions.", "paid"), ist("deliveries.", "open", "shipped_partially")]}]}]
+        ergebnis, seite = {}, 1
+        while True:
+            daten = self.bestellungen(seite=seite, limit=100, filter_=filter_).get("data") or []
+            ergebnis.update({b["id"]: b for b in daten})
+            if len(daten) < 100:
+                return list(ergebnis.values())
+            seite += 1
+
+    def bestellungen(self, seit=None, seite: int = 1, limit: int = 50, ids=None, filter_=None) -> dict:
         """ids: nur diese Bestellungen (zum Nachziehen von Zahl- und Stornostatus bereits importierter)."""
-        filter_ = [{"type": "range", "field": "createdAt", "parameters": {"gte": seit.strftime("%Y-%m-%dT%H:%M:%S+00:00")}}] if seit else []
+        filter_ = filter_ or ([{"type": "range", "field": "createdAt", "parameters": {"gte": seit.strftime("%Y-%m-%dT%H:%M:%S+00:00")}}] if seit else [])
         if ids:
             filter_ = [{"type": "equalsAny", "field": "id", "value": "|".join(ids)}]
         adresse = {"associations": {"country": {}}}
@@ -109,9 +124,9 @@ class ShopwareClient:
                 "deliveries": {"associations": {"shippingOrderAddress": adresse, "shippingMethod": {}, "stateMachineState": {}}},
                 "transactions": {"associations": {"paymentMethod": {}, "stateMachineState": {}}}}})
 
-    def bestellstatus_setzen(self, bestell_id: str, aktion: str):
+    def bestellstatus_setzen(self, bestell_id: str, aktion: str, mail: bool = True):
         """Statuswechsel der Bestellung im Shop, z. B. aktion „process“: Offen → In Bearbeitung."""
-        self.api("POST", f"/api/_action/order/{bestell_id}/state/{aktion}", {})
+        self.api("POST", f"/api/_action/order/{bestell_id}/state/{aktion}", {} if mail else {"sendMail": False})
 
     def zahlungsstatus_setzen(self, zahlung_id: str, aktion: str, mail: bool = True):
         """Statuswechsel der Zahlung (order_transaction), z. B. „paid“. mail=False: Der Shop schickt dem Kunden dazu keine Mail."""
