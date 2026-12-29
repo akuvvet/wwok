@@ -1412,6 +1412,15 @@ def beleg_ansicht(request, beleg_id):
 
 
 @mit_mandant
+@require_POST
+def beleg_gedruckt(request, beleg_id):
+    """Meldet die Druckansicht beim Klick auf „Drucken“: Bei Rechnungen aus dem Shop folgt daraus der Lieferstatus „Versandt“."""
+    from apps.shop.status import rechnung_ausgegeben
+    rechnung_ausgegeben(beleg_holen(request, beleg_id))
+    return HttpResponse(status=204)
+
+
+@mit_mandant
 @xframe_options_sameorigin
 def beleg_pdf_ansicht(request, beleg_id):
     from apps.lager.services import druckhindernis

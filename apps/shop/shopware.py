@@ -17,6 +17,32 @@ class ShopFehler(Exception):
         self.status = status
 
 
+def hauptlieferung(bestellung: dict):
+    """Lieferung (order_delivery) einer Bestellung: die Hauptlieferung, sonst die mit den höchsten Versandkosten (Shopware legt
+    für Versandrabatte weitere Lieferungen an); None ohne Lieferung."""
+    lieferungen = [d for d in (bestellung.get("deliveries") or []) if d and d.get("id")]
+    if not lieferungen:
+        return None
+    haupt = bestellung.get("primaryOrderDeliveryId")
+    return next((d for d in lieferungen if d["id"] == haupt), None) or max(
+        lieferungen, key=lambda d: (d.get("shippingCosts") or {}).get("totalPrice") or 0)
+
+
+def zahlung_der_bestellung(bestellung: dict):
+    """Maßgebende Zahlung (order_transaction): eine bezahlte, sonst die Hauptzahlung, sonst die jüngste nicht abgebrochene.
+    Shopware legt bei jedem neuen Zahlungsversuch eine weitere an. None ohne Zahlung."""
+    zahlungen = sorted((t for t in (bestellung.get("transactions") or []) if t and t.get("id")), key=lambda t: t.get("createdAt") or "")
+    if not zahlungen:
+        return None
+
+    def zustand(t):
+        return (t.get("stateMachineState") or {}).get("technicalName")
+    haupt = bestellung.get("primaryOrderTransactionId")
+    offen = [t for t in zahlungen if zustand(t) not in ("cancelled", "failed")]
+    return (next((t for t in zahlungen if zustand(t) == "paid"), None) or next((t for t in zahlungen if t["id"] == haupt), None)
+            or (offen or zahlungen)[-1])
+
+
 class ShopwareClient:
     def __init__(self, shop):
         self.shop = shop
@@ -80,23 +106,27 @@ class ShopwareClient:
             "associations": {
                 "lineItems": {}, "orderCustomer": {}, "currency": {}, "stateMachineState": {},
                 "addresses": adresse,
-                "deliveries": {"associations": {"shippingOrderAddress": adresse, "shippingMethod": {}}},
+                "deliveries": {"associations": {"shippingOrderAddress": adresse, "shippingMethod": {}, "stateMachineState": {}}},
                 "transactions": {"associations": {"paymentMethod": {}, "stateMachineState": {}}}}})
 
     def bestellstatus_setzen(self, bestell_id: str, aktion: str):
         """Statuswechsel der Bestellung im Shop, z. B. aktion „process“: Offen → In Bearbeitung."""
         self.api("POST", f"/api/_action/order/{bestell_id}/state/{aktion}", {})
 
+    def zahlungsstatus_setzen(self, zahlung_id: str, aktion: str, mail: bool = True):
+        """Statuswechsel der Zahlung (order_transaction), z. B. „paid“. mail=False: Der Shop schickt dem Kunden dazu keine Mail."""
+        self.api("POST", f"/api/_action/order_transaction/{zahlung_id}/state/{aktion}", {} if mail else {"sendMail": False})
+
+    def lieferstatus_setzen(self, lieferung_id: str, aktion: str, mail: bool = True):
+        """Statuswechsel der Lieferung (order_delivery), z. B. „ship“: Offen → Versandt. mail wie bei der Zahlung."""
+        self.api("POST", f"/api/_action/order_delivery/{lieferung_id}/state/{aktion}", {} if mail else {"sendMail": False})
+
     def lieferung_zur_bestellung(self, bestell_id: str) -> tuple:
-        """(ID, vorhandene trackingCodes) der Lieferung (order_delivery) einer Bestellung: die Hauptlieferung, sonst die mit
-        den höchsten Versandkosten (Shopware legt für Versandrabatte weitere Lieferungen an)."""
+        """(ID, vorhandene trackingCodes) der Lieferung einer Bestellung, siehe hauptlieferung."""
         daten = self.bestellungen(ids=[bestell_id]).get("data") or []
-        lieferungen = [d for d in ((daten[0].get("deliveries") or []) if daten else []) if d and d.get("id")]
-        if not lieferungen:
+        lieferung = hauptlieferung(daten[0]) if daten else None
+        if lieferung is None:
             raise ShopFehler("Die Bestellung hat im Shop keine Lieferung (oder ist dort nicht mehr vorhanden).")
-        haupt = daten[0].get("primaryOrderDeliveryId")
-        lieferung = next((d for d in lieferungen if d["id"] == haupt), None) or max(
-            lieferungen, key=lambda d: (d.get("shippingCosts") or {}).get("totalPrice") or 0)
         return lieferung["id"], list(lieferung.get("trackingCodes") or [])
 
     def sendungsnummern_setzen(self, lieferung_id: str, codes: list):

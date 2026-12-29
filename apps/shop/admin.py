@@ -50,6 +50,7 @@ class ShopAdmin(admin.ModelAdmin):
         ("Zugang", {"fields": ["client_id", "geheimnis"]}),
         ("Abgleich", {"fields": ["bestand_puffer", "preisstufe", "preisstufe_kunden", "regel_kunden_id", "artikeldaten_takt", "verkaufskanal_id", "senden"]}),
         ("Bestellungen", {"fields": ["standard_zahlungsbedingung", "zahlungszuordnung"]}),
+        ("Bitte um Bewertung", {"fields": ["bewertung_link", "bewertung_tage"]}),
         ("Katalogartikel aus Preislisten", {"fields": ["katalog_takt"]}),
         ("Filtermerkmale im Shop", {"fields": ["filter_kategorien"]}),
     ]
@@ -77,7 +78,7 @@ class NurLesen(admin.ModelAdmin):
 
 @admin.register(ShopBestellung)
 class ShopBestellungAdmin(NurLesen):
-    list_display = ["importiert_am", "shop", "bestellnummer", "beleg", "hinweis"]
+    list_display = ["importiert_am", "shop", "bestellnummer", "beleg", "zahlung_gebucht", "zahlung_gemeldet", "versand_gemeldet_am", "bewertung_mail_am", "hinweis"]
     list_filter = ["shop"]
 
 

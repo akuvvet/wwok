@@ -56,6 +56,12 @@ STANDARD = {
                          "{anrede},\n\nam {datum} haben wir Ihnen unser Angebot {nummer} erstellt und wollten kurz nachfragen, ob es "
                          "Ihren Vorstellungen entspricht. Sie finden es noch einmal im Anhang.\n\nHaben Sie Fragen oder wünschen Sie "
                          "Änderungen? Wir helfen gerne.\n\n" + GRUSS),
+    Mailart.BEWERTUNG: ("Wie zufrieden sind Sie mit Ihrer Bestellung {bestellnummer}?",
+                        "{anrede},\n\nvielen Dank für Ihre Bestellung {bestellnummer} und Ihr Vertrauen. Wir hoffen, dass alles gut "
+                        "angekommen ist und Sie zufrieden sind.\n\nÜber eine kurze Bewertung würden wir uns sehr freuen. Sie hilft uns "
+                        "und anderen Kunden:\n{bewertungslink}\n\nWar etwas nicht in Ordnung? Dann antworten Sie bitte einfach auf diese "
+                        "E-Mail, wir kümmern uns gerne darum. Auch wenn Sie keine solchen Nachrichten mehr möchten, genügt eine kurze "
+                        "Antwort.\n\n" + GRUSS),
 }
 BELEG_WERTE = ("anrede", "art", "art_mit_artikel", "nummer", "firma", "kunde", "datum", "faelligkeit", "zahlungstext", "betrag", "bezahlt", "downloads")
 REPARATUR_WERTE = ("anrede", "geraet", "nummer", "status", "firma", "kunde", "statuslink")
@@ -73,9 +79,10 @@ PLATZHALTER = {
     Mailart.REPARATUR_LAEUFT: REPARATUR_WERTE,
     Mailart.REPARATUR_FERTIG: REPARATUR_WERTE,
     Mailart.NACHFASSEN: BELEG_WERTE,
+    Mailart.BEWERTUNG: BELEG_WERTE + ("bestellnummer", "bewertungslink", "shop"),
 }
 PLATZHALTER = {art: werte + ("benutzer",) for art, werte in PLATZHALTER.items()}  # {benutzer} gilt in jeder Vorlage
-PFLICHT = {Mailart.ESD: ("keys",)}  # ohne diesen Platzhalter wäre die Mail nutzlos
+PFLICHT = {Mailart.ESD: ("keys",), Mailart.BEWERTUNG: ("bewertungslink",)}  # ohne diesen Platzhalter wäre die Mail nutzlos
 FORMATFEHLER = (ValueError, IndexError, KeyError, AttributeError, TypeError)
 
 
@@ -279,4 +286,6 @@ def beleg_senden(beleg, an: str, betreff: str, text: str, benutzer=None) -> Mail
     bilder, hinweise = anhaenge(beleg, len(pdf))
     versand = senden(beleg, an, betreff, text, pdf, f"{beleg.nummer}.pdf", benutzer, bilder)
     versand.bildhinweise = hinweise
+    from apps.shop.status import rechnung_ausgegeben
+    rechnung_ausgegeben(beleg)  # Shop-Bestellung: Lieferstatus „Versandt“
     return versand

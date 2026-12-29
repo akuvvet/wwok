@@ -14,7 +14,7 @@ from apps.kern.models import Mandant
 from apps.kern.test_logo import png
 from apps.stammdaten.models import Anrede, Ansprechpartner, Kunde
 
-from .mail import ausfuellen, senden_an, vorlage_fehler, vorschlag
+from .mail import PFLICHT, ausfuellen, senden_an, vorlage_fehler, vorschlag
 from .mail_html import benutzername, kontakt_email, mail_html
 from .models import Beleg, Belegart, Mailart, Mailvorlage
 
@@ -59,7 +59,7 @@ class MailHtmlTest(TestCase):
 
     def test_platzhalter_benutzer_ist_in_jeder_vorlage_erlaubt(self):
         for art in Mailart:
-            self.assertEqual(vorlage_fehler(art, "Betreff", "{keys} Text {benutzer}" if art == Mailart.ESD else "Text {benutzer}"), "", art)
+            self.assertEqual(vorlage_fehler(art, "Betreff", "".join("{%s} " % n for n in PFLICHT.get(art, ())) + "Text {benutzer}"), "", art)
 
     def test_visitenkarte(self):
         html = mail_html(self.m, "Hallo <b>, siehe https://example.test/x\n\nMit freundlichen Grüßen\nA. Kunze\n\nPS: Nachsatz", self.benutzer)

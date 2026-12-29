@@ -33,6 +33,13 @@ class Shop(Zeitstempel):
     zahlungszuordnung = models.JSONField(
         "Zuordnung Zahlart → Zahlungsbedingung", default=dict, blank=True,
         help_text='z. B. {"Vorkasse": 8, "PayPal": 10, "Lastschrift": 12}: Name der Zahlart im Shop → Nummer der Zahlungsbedingung')
+    bewertung_link = models.URLField(
+        "Bewertungslink", max_length=500, blank=True,
+        help_text="z. B. Google oder Trustpilot. Mit Link bekommt der Kunde einmal je Bestellung eine Bitte um Bewertung, sobald die "
+                  "Bestellung im Shop abgeschlossen, bezahlt und versandt ist; leer = keine Mail. Bewertungsanfragen gelten als Werbung: "
+                  "vorher klären, ob dafür eine Einwilligung vorliegt. Text: Verwaltung → Mailvorlagen.")
+    bewertung_tage = models.PositiveSmallIntegerField("Bewertungsmail: Tage nach dem Versand", default=7,
+                                                      help_text="0 = sofort. Sinnvoll sind einige Tage, damit das Paket schon da ist.")
     letzter_bestellimport = models.DateTimeField(null=True, blank=True, editable=False)
     letzter_abgleich = models.DateTimeField(null=True, blank=True, editable=False)
     artikeldaten_takt = models.PositiveIntegerField(
@@ -89,6 +96,17 @@ class ShopBestellung(models.Model):
     abschluss_gemeldet = models.BooleanField(
         "Abschluss im Shop gesetzt", default=False,
         help_text="Ist die Bestellung in wwok vollständig berechnet (Rechnung abgeschlossen), setzt wwok sie im Shop auf „Abgeschlossen“ (einmal).")
+    zahlung_gemeldet = models.BooleanField(
+        "Zahlung an den Shop gemeldet", default=False,
+        help_text="Ist die Bestellung in wwok vollständig bezahlt, setzt wwok die Zahlung im Shop auf „Bezahlt“ (einmal).")
+    versand_gemeldet_am = models.DateTimeField(
+        "Versand an den Shop gemeldet am", null=True, blank=True,
+        help_text="Ist die Rechnung gedruckt oder gemailt, setzt wwok die Lieferung im Shop auf „Versandt“ (einmal).")
+    tracking_offen = models.BooleanField(
+        "Sendungsnummer noch zu melden", default=False,
+        help_text="Die Sendungsnummer kam nicht im Shop an; der nächste Bestellabruf versucht es erneut.")
+    bewertung_mail_am = models.DateTimeField("Bewertungsmail gesendet am", null=True, blank=True)
+    bewertung_versuche = models.PositiveSmallIntegerField("Versuche der Bewertungsmail", default=0)
 
     class Meta:
         verbose_name = "Shop-Bestellung"
@@ -98,6 +116,20 @@ class ShopBestellung(models.Model):
 
     def __str__(self):
         return f"{self.shop.name} {self.bestellnummer}"
+
+
+class RechnungAusgabe(models.Model):
+    """Rechnung zu einer Shop-Bestellung wurde gedruckt oder gemailt: Danach meldet wwok dem Shop „Versandt“ (status.py)."""
+
+    beleg = models.OneToOneField("verkauf.Beleg", on_delete=models.CASCADE, related_name="shop_ausgabe")
+    am = models.DateTimeField("zuerst gedruckt/gemailt am", default=timezone.now)
+
+    class Meta:
+        verbose_name = "ausgegebene Shop-Rechnung"
+        verbose_name_plural = "ausgegebene Shop-Rechnungen"
+
+    def __str__(self):
+        return f"{self.beleg}"
 
 
 class ShopArtikel(models.Model):

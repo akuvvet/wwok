@@ -67,6 +67,7 @@ class Mailart(models.TextChoices):
     REPARATUR_LAEUFT = "RR", "Gerät in Reparatur"
     REPARATUR_FERTIG = "RF", "Reparatur fertig"
     NACHFASSEN = "NF", "Angebot nachfassen"
+    BEWERTUNG = "BW", "Bitte um Bewertung (Shop)"
 
 
 # Nächste Stufe im Belegfluss ("per Klick")
