@@ -13,7 +13,7 @@
   .sammelleiste { align-items:center; gap:8px 12px; margin:6px 0 2px; }
   input.auswahl { margin:0 8px 0 0; vertical-align:middle; }
   .kopiert { color:var(--ok, #15803d) !important; }
-  #artikelvorschau { position:fixed; z-index:40; width:160px; height:160px; object-fit:contain; background:#fff; pointer-events:none;
+  #artikelvorschau { position:fixed; z-index:40; width:min(320px, 90vw); height:min(320px, 90vh); box-sizing:border-box; object-fit:contain; background:#fff; pointer-events:none;
     border:1px solid var(--rand); border-radius:8px; padding:4px; box-shadow:0 4px 14px rgba(0,0,0,.2); }
 </style>
 <img id="artikelvorschau" alt="" hidden>
@@ -61,8 +61,8 @@
       var a = e.target.closest('[data-bild]'); if (!a) return;
       var r = a.getBoundingClientRect();
       bild.src = a.dataset.bild; bild.hidden = false;
-      bild.style.left = Math.min(r.right + 10, innerWidth - 170) + 'px';
-      bild.style.top = Math.max(4, Math.min(r.top + r.height / 2 - 80, innerHeight - 164)) + 'px';
+      bild.style.left = Math.min(r.right + 10, innerWidth - bild.offsetWidth - 10) + 'px';
+      bild.style.top = Math.max(4, Math.min(r.top + r.height / 2 - bild.offsetHeight / 2, innerHeight - bild.offsetHeight - 4)) + 'px';
     }
     function weg(e) { if (e.target.closest('[data-bild]')) bild.hidden = true; }
     document.addEventListener('mouseover', zeige); document.addEventListener('focusin', zeige);

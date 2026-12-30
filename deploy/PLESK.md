@@ -89,6 +89,8 @@ location ~ ^/ {   # nicht "location /": Plesk definiert das selbst
 }
 ```
 
+Jede weitere Adresse (z. B. wawok.de) braucht in Plesk dieselben Anweisungen. Fehlen dort `/static/` und `/medien/`, landen die Anfragen beim Programm und Artikelbilder sowie die Gestaltung der Verwaltung fehlen (404).
+
 Hochgeladene Preislisten (EK-Preise) liegen bewusst nicht unter `/medien/`, sondern in `erp-daten/privat/` (Einstellung `PRIVAT_ROOT`, Standard: neben dem Medienordner). Für diesen Ordner darf es keine `location` geben.
 
 Optional zusätzlich: Zugriff nur aus dem Büro-Netz (`allow BÜRO-IP; deny all;`).
