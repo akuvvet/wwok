@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{% block titel %}wwok{% endblock %}</title>
+<title>{% block titel %}WaWOK{% endblock %}</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5cad'/%3E%3Cpath d='M6 9l4.5 14L16 13l5.5 10L26 9' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root { color-scheme: light dark; --text:#1b1f24; --grund:#f4f5f7; --karte:#fff; --rand:#d5d9df; --akzent:#0b5cad; --warn:#b42318; --hinweis:#b7791f; --ok:#067647; --feld:#fff; --feldrand:#9aa3af; }
@@ -280,15 +280,15 @@
     <div class="mehr"><span class="fein">Mandant wechseln</span>
       {% for m in alle_mandanten %}{% if m.pk != aktiver_mandant.pk %}<form method="post" action="{% url 'verkauf:start' %}">{% csrf_token %}<input type="hidden" name="mandant" value="{{ m.pk }}"><input type="hidden" name="weiter" value="{{ request.get_full_path }}"><button type="submit" class="leise">{{ m.kurzname }} – {{ m.firmenname }}</button></form>{% endif %}{% endfor %}
     </div></details>
-  {% elif aktiver_mandant %}<strong title="{{ aktiver_mandant.firmenname }}">{{ aktiver_mandant.kurzname }}</strong>{% else %}<strong>wwok</strong>{% endif %}</span>
+  {% elif aktiver_mandant %}<strong title="{{ aktiver_mandant.firmenname }}">{{ aktiver_mandant.kurzname }}</strong>{% else %}<strong>WaWOK</strong>{% endif %}</span>
   {% if seitenpfad %}<nav class="seitenpfad" aria-label="Pfad"><ol id="seitenpfad">{% for text, url in seitenpfad %}<li>{% if url %}<a href="{{ url }}">{{ text }}</a>{% elif forloop.last %}<span aria-current="page">{{ text }}</span>{% else %}<span>{{ text }}</span>{% endif %}</li>{% endfor %}</ol></nav>
   <script>
-    // Aktuelle Seite aus dem Seitentitel anhängen („B-2026-0012 – wwok“), sofern sie nicht schon der letzte Pfadteil ist
+    // Aktuelle Seite aus dem Seitentitel anhängen („B-2026-0012 – WaWOK“), sofern sie nicht schon der letzte Pfadteil ist
     (function () {
       var liste = document.getElementById('seitenpfad'), letzter = liste.lastElementChild.textContent.trim();
-      var titel = document.title.replace(/\s+–\s+wwok$/, '').trim();
+      var titel = document.title.replace(/\s+–\s+WaWOK$/, '').trim();
       if (titel.slice(-(letzter.length + 3)) === ' – ' + letzter) titel = titel.slice(0, -(letzter.length + 3)).trim();
-      if (!titel || titel === letzter || titel === 'wwok') return;
+      if (!titel || titel === letzter || titel === 'WaWOK') return;
       var alt = liste.lastElementChild.querySelector('[aria-current]'); if (alt) alt.removeAttribute('aria-current');
       var li = document.createElement('li'), span = document.createElement('span');
       span.textContent = titel; span.setAttribute('aria-current', 'page'); span.title = titel;
@@ -388,7 +388,7 @@
 </div>
 <main id="inhalt" tabindex="-1">
   {% block inhalt %}{% endblock %}
-  <footer class="fuss">wwok Version {{ wwok_version }}</footer>
+  <footer class="fuss">WaWOK Version {{ wwok_version }}</footer>
 </main>
 </div>
 <script>

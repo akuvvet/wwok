@@ -89,19 +89,19 @@ class ShopBestellung(models.Model):
         help_text="Die Zahlung wird genau einmal gebucht, sobald der Shop die Bestellung als bezahlt meldet.")
     im_shop_storniert_am = models.DateTimeField(
         "im Shop storniert am", null=True, blank=True,
-        help_text="Nur ein Hinweis: In wwok wird nichts automatisch storniert.")
+        help_text="Nur ein Hinweis: In WaWOK wird nichts automatisch storniert.")
     status_gemeldet = models.BooleanField(
         "Status im Shop gesetzt", default=False,
-        help_text="Nach dem Import setzt wwok die Bestellung im Shop von „Offen“ auf „In Bearbeitung“ (einmal).")
+        help_text="Nach dem Import setzt WaWOK die Bestellung im Shop von „Offen“ auf „In Bearbeitung“ (einmal).")
     abschluss_gemeldet = models.BooleanField(
         "Abschluss im Shop gesetzt", default=False,
-        help_text="Ist die Bestellung in wwok vollständig berechnet (Rechnung abgeschlossen), setzt wwok sie im Shop auf „Abgeschlossen“ (einmal).")
+        help_text="Ist die Bestellung in WaWOK vollständig berechnet (Rechnung abgeschlossen), setzt WaWOK sie im Shop auf „Abgeschlossen“ (einmal).")
     zahlung_gemeldet = models.BooleanField(
         "Zahlung an den Shop gemeldet", default=False,
-        help_text="Ist die Bestellung in wwok vollständig bezahlt, setzt wwok die Zahlung im Shop auf „Bezahlt“ (einmal).")
+        help_text="Ist die Bestellung in WaWOK vollständig bezahlt, setzt WaWOK die Zahlung im Shop auf „Bezahlt“ (einmal).")
     versand_gemeldet_am = models.DateTimeField(
         "Versand an den Shop gemeldet am", null=True, blank=True,
-        help_text="Ist die Rechnung gedruckt oder gemailt, setzt wwok die Lieferung im Shop auf „Versandt“ (einmal).")
+        help_text="Ist die Rechnung gedruckt oder gemailt, setzt WaWOK die Lieferung im Shop auf „Versandt“ (einmal).")
     tracking_offen = models.BooleanField(
         "Sendungsnummer noch zu melden", default=False,
         help_text="Die Sendungsnummer kam nicht im Shop an; der nächste Bestellabruf versucht es erneut.")
@@ -119,7 +119,7 @@ class ShopBestellung(models.Model):
 
 
 class RechnungAusgabe(models.Model):
-    """Rechnung zu einer Shop-Bestellung wurde gedruckt oder gemailt: Danach meldet wwok dem Shop „Versandt“ (status.py)."""
+    """Rechnung zu einer Shop-Bestellung wurde gedruckt oder gemailt: Danach meldet WaWOK dem Shop „Versandt“ (status.py)."""
 
     beleg = models.OneToOneField("verkauf.Beleg", on_delete=models.CASCADE, related_name="shop_ausgabe")
     am = models.DateTimeField("zuerst gedruckt/gemailt am", default=timezone.now)
@@ -144,11 +144,11 @@ class ShopArtikel(models.Model):
     gemeldete_regel = models.CharField(max_length=64, blank=True)
     gesendet_am = models.DateTimeField(null=True, blank=True)
     daten_stand = models.CharField(max_length=64, blank=True, help_text="Prüfsumme der zuletzt gesendeten Artikeldaten")
-    bild_ids = models.JSONField(default=list, blank=True, help_text="Von wwok gesendete Produktbilder im Shop")
+    bild_ids = models.JSONField(default=list, blank=True, help_text="Von WaWOK gesendete Produktbilder im Shop")
     bilder_stand = models.CharField(max_length=64, blank=True, help_text="Prüfsumme der zuletzt gesendeten Bilder")
-    kategorie_id = models.CharField(max_length=64, blank=True, help_text="Von wwok zugeordnete Kategorie im Shop")
-    kategorie_ids = models.JSONField(default=list, blank=True, help_text="Alle von wwok zugeordneten Kategorien im Shop (Haupt- und weitere)")
-    merkmal_ids = models.JSONField(default=list, blank=True, help_text="Von wwok gesetzte Filtermerkmale (Eigenschafts-Optionen) im Shop")
+    kategorie_id = models.CharField(max_length=64, blank=True, help_text="Von WaWOK zugeordnete Kategorie im Shop")
+    kategorie_ids = models.JSONField(default=list, blank=True, help_text="Alle von WaWOK zugeordneten Kategorien im Shop (Haupt- und weitere)")
+    merkmal_ids = models.JSONField(default=list, blank=True, help_text="Von WaWOK gesetzte Filtermerkmale (Eigenschafts-Optionen) im Shop")
     im_shop_aktiv = models.BooleanField(default=True)
 
     class Meta:
@@ -183,15 +183,15 @@ class ShopVariante(models.Model):
 
 
 class ShopKategorie(models.Model):
-    """Zuordnung Kategorie ↔ Kategorie im Shop, sobald wwok sie per Namen eindeutig gefunden hat.
-    Nur zugeordnete Shop-Kategorien schaltet wwok an oder aus; fremde bleiben unberührt."""
+    """Zuordnung Kategorie ↔ Kategorie im Shop, sobald WaWOK sie per Namen eindeutig gefunden hat.
+    Nur zugeordnete Shop-Kategorien schaltet WaWOK an oder aus; fremde bleiben unberührt."""
 
     shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name="kategorien")
     kategorie = models.ForeignKey("stammdaten.Kategorie", on_delete=models.CASCADE, related_name="shop_zuordnungen")
     kategorie_id_extern = models.CharField(max_length=64)
     im_shop_aktiv = models.BooleanField(default=True)
-    angelegt = models.BooleanField("von wwok angelegt", default=False,
-                                   help_text="Nur von wwok angelegte Shop-Kategorien werden beim Umbenennen oder Verschieben in wwok nachgezogen")
+    angelegt = models.BooleanField("von WaWOK angelegt", default=False,
+                                   help_text="Nur von WaWOK angelegte Shop-Kategorien werden beim Umbenennen oder Verschieben in WaWOK nachgezogen")
     gesendete_texte = models.JSONField(default=dict, blank=True,
                                        help_text="Zuletzt gesendete Texte (Beschreibung, Metatitel, Keywords, Meta-Description); nur Änderungen gehen raus")
 
@@ -299,7 +299,7 @@ class KatalogArtikel(models.Model):
     gemeldeter_preis = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     im_shop_aktiv = models.BooleanField(default=True)
     angelegt_am = models.DateTimeField(default=timezone.now)
-    merkmal_ids = models.JSONField(default=list, blank=True, help_text="Von wwok gesetzte Filtermerkmale (Eigenschafts-Optionen) im Shop")
+    merkmal_ids = models.JSONField(default=list, blank=True, help_text="Von WaWOK gesetzte Filtermerkmale (Eigenschafts-Optionen) im Shop")
     gesendet_am = models.DateTimeField(null=True, blank=True)
 
     class Meta:

@@ -1,4 +1,4 @@
-# wwok – Anweisungen für Claude
+# WaWOK – Anweisungen für Claude
 
 Web-Warenwirtschaft für OKAY Computer und ZONE Handel (Django 5.1, Mandantenfähig). Ersetzt die bisherige Software „Mention Warenwirtschaft“, ist aber keine Kopie davon: übersichtlich und benutzerfreundlich.
 

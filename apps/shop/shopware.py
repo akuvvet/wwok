@@ -166,7 +166,7 @@ class ShopwareClient:
         return self._alle("category", ["id", "name", "parentId", "active"])
 
     def navigationswurzel(self) -> str:
-        """Hauptnavigation des Verkaufskanals: Unter ihr legt wwok fehlende Kategorien an."""
+        """Hauptnavigation des Verkaufskanals: Unter ihr legt WaWOK fehlende Kategorien an."""
         kanal = self.verkaufskanal()
         daten = self.api("POST", "/api/search/sales-channel", {
             "ids": [kanal], "includes": {"sales_channel": ["id", "navigationCategoryId"]}}).get("data", [])

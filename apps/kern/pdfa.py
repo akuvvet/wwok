@@ -113,13 +113,13 @@ def xmp(titel: str, autor: str, zeit: datetime, mit_facturx: bool) -> bytes:
    <dc:creator><rdf:Seq><rdf:li>{a}</rdf:li></rdf:Seq></dc:creator>
   </rdf:Description>
   <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/">
-   <xmp:CreatorTool>wwok</xmp:CreatorTool>
+   <xmp:CreatorTool>WaWOK</xmp:CreatorTool>
    <xmp:CreateDate>{d}</xmp:CreateDate>
    <xmp:ModifyDate>{d}</xmp:ModifyDate>
    <xmp:MetadataDate>{d}</xmp:MetadataDate>
   </rdf:Description>
   <rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">
-   <pdf:Producer>wwok (reportlab, pypdf)</pdf:Producer>
+   <pdf:Producer>WaWOK (reportlab, pypdf)</pdf:Producer>
   </rdf:Description>{facturx}
  </rdf:RDF>
 </x:xmpmeta>
@@ -169,7 +169,7 @@ def pdfa3(pdf: bytes, titel: str, autor: str, xml: bytes | None = None, zeit: da
     wurzel[NameObject("/Metadata")] = schreiber._add_object(meta)
 
     # Info-Angaben müssen zu den XMP-Werten passen (PDF/A)
-    schreiber.add_metadata({"/Title": titel, "/Author": autor, "/Creator": "wwok", "/Producer": "wwok (reportlab, pypdf)",
+    schreiber.add_metadata({"/Title": titel, "/Author": autor, "/Creator": "WaWOK", "/Producer": "WaWOK (reportlab, pypdf)",
                             "/CreationDate": _pdf_datum(zeit), "/ModDate": _pdf_datum(zeit)})
     info = schreiber._info.get_object() if schreiber._info is not None else None
     for schluessel in ("/Subject", "/Keywords", "/Trapped"):

@@ -203,7 +203,7 @@ def _neu_anlegen(shop, client, e, regel, lauf) -> str:
         merkmale.gruppen_senden(shop, client, werte, lauf)
         eintrag["properties"] = [{"id": i} for i in merkmal_ids]
     # Erst merken, dann senden: Scheitert das Senden, findet der nächste Lauf das Produkt nicht im Shop und legt es neu an;
-    # gelingt es, ist es nie ein Produkt ohne Zuordnung, das wwok nicht mehr abschalten könnte
+    # gelingt es, ist es nie ein Produkt ohne Zuordnung, das WaWOK nicht mehr abschalten könnte
     KatalogArtikel.objects.update_or_create(shop=shop, nummer=nummer, defaults={
         "preislistenartikel": e, "regel": regel, "produkt_id": produkt_id, "gemeldeter_bestand": eintrag["stock"],
         "gemeldeter_preis": brutto(netto, lauf["steuer"]), "im_shop_aktiv": True, "gesendet_am": timezone.now(),

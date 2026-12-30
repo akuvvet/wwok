@@ -1,4 +1,4 @@
-"""Zahlung und Lieferung im Shop nachziehen: „Bezahlt“ bei Zahlung in wwok, „Versandt“ nach Druck/Mail der Rechnung."""
+"""Zahlung und Lieferung im Shop nachziehen: „Bezahlt“ bei Zahlung in WaWOK, „Versandt“ nach Druck/Mail der Rechnung."""
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock

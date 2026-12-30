@@ -48,7 +48,7 @@ class KategorieTexteTest(TestCase):
         leer = Kategorie.objects.create(name="Leer", online=True)
         ShopKategorie.objects.create(shop=self.shop, kategorie=leer, kategorie_id_extern="k-leer")
         d = self.sw()
-        self.assertEqual(services.kategorie_texte_senden(self.shop, d), 0)  # nie Texte in wwok: Shop bleibt, wie er ist
+        self.assertEqual(services.kategorie_texte_senden(self.shop, d), 0)  # nie Texte in WaWOK: Shop bleibt, wie er ist
 
     def test_offline_und_im_shop_geloescht_werden_nicht_gesendet(self):
         Kategorie.objects.filter(pk=self.k.pk).update(online=False)

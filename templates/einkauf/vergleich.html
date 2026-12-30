@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titel %}Lieferantenvergleich – wwok{% endblock %}
+{% block titel %}Lieferantenvergleich – WaWOK{% endblock %}
 {% block inhalt %}
 <a href="{% if position %}{% url 'einkauf:bestellung' position.bestellung_id %}{% else %}{% url 'einkauf:bestellungen' %}{% endif %}" data-escape style="display:none">zurück</a>
 <div class="karte">

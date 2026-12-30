@@ -1,11 +1,11 @@
 """
 Shopware-Varianten für PC-Systeme mit Gehäuseauswahl (Entscheidung des Nutzers 17.12.2026, Version 0.62.23).
 
-Das System bleibt das Hauptprodukt (Nummer wie in wwok); darunter legt wwok je Gehäuse eine Variante an:
+Das System bleibt das Hauptprodukt (Nummer wie in WaWOK); darunter legt WaWOK je Gehäuse eine Variante an:
 - „<Nummer>-S“: Standardgehäuse zum Systempreis,
 - „<Nummer>-G<Gehäusenummer>“: gewähltes Gehäuse mit Aufpreis und dem Hauptbild des Gehäuseartikels.
 Eigenschaft im Shop: „Gehäuse“, je Gehäuse eine Option. Bestand je Variante: kleinster Lieferantenbestand mit diesem Gehäuse
-abzüglich Sicherheitsbestand. Aktiv/inaktiv erben die Varianten vom Hauptprodukt. Entfällt die Auswahl, löscht wwok seine
+abzüglich Sicherheitsbestand. Aktiv/inaktiv erben die Varianten vom Hauptprodukt. Entfällt die Auswahl, löscht WaWOK seine
 Varianten wieder; der Bestellabruf findet System und Gehäuse über die Nummer (ShopVariante).
 """
 import hashlib

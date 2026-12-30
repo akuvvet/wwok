@@ -643,7 +643,7 @@ class Artikel(Zeitstempel):
     nicht_aktiv = models.BooleanField("nicht aktiv", default=False)
     ohne_lieferantenupdate = models.BooleanField(
         "ohne Lieferantenupdate", default=False,
-        help_text="Unabhängig von den Lieferanten: wwok nimmt den Artikel nie automatisch offline; online und offline nur von Hand (z. B. Windows, Office, Server-Lizenzen).")
+        help_text="Unabhängig von den Lieferanten: WaWOK nimmt den Artikel nie automatisch offline; online und offline nur von Hand (z. B. Windows, Office, Server-Lizenzen).")
     mengeneinheit = models.CharField("Mengeneinheit", max_length=20, default="Stück")
     eol_datum = models.DateField("EOL-Datum (Auslauf)", null=True, blank=True)
     nachfolger = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="vorgaenger",
@@ -673,7 +673,7 @@ class Artikel(Zeitstempel):
     ek_geaendert_am = models.DateTimeField("EK geändert am", null=True, blank=True, editable=False)
     ohne_lieferant_offline_am = models.DateTimeField(
         "wegen „kein Lieferant“ offline seit", null=True, blank=True, editable=False,
-        help_text="Von wwok gesetzt (apps/einkauf/ohne_quelle.py); der Shopabgleich deaktiviert solche Artikel ohne die 50er-Grenze. "
+        help_text="Von WaWOK gesetzt (apps/einkauf/ohne_quelle.py); der Shopabgleich deaktiviert solche Artikel ohne die 50er-Grenze. "
                   "Wird der Artikel wieder online und aktiv, entfällt der Merker.")
     ohne_lieferant_grund = models.CharField("Grund für „offline“", max_length=200, blank=True, editable=False)
 
@@ -1430,7 +1430,7 @@ def _zeilen_liste(text: str) -> list:
 
 
 class Systemvorlage(Zeitstempel):
-    """Kriterien eines PC-Systems (z. B. „Einsteiger AMD“): wwok stellt daraus einen G-Artikel aus Preislistenartikeln (P) zusammen
+    """Kriterien eines PC-Systems (z. B. „Einsteiger AMD“): WaWOK stellt daraus einen G-Artikel aus Preislistenartikeln (P) zusammen
     und tauscht Komponenten aus, sobald sie nicht mehr lieferbar sind (apps/stammdaten/systeme.py)."""
 
     class Preisart(models.TextChoices):
@@ -1497,7 +1497,7 @@ class Systemvorlage(Zeitstempel):
                 fremd = fremd.exclude(komponente_id=self.montage_id)
             if fremd.exists() and not Systemvorlage.objects.filter(pk=self.pk, artikel_id=self.artikel_id).exists():
                 raise ValidationError({"artikel": "Dieser Gruppenartikel hat schon eigene Komponenten. Bitte leer lassen "
-                                                  "(wwok legt einen neuen an) oder einen Gruppenartikel ohne Komponenten wählen."})
+                                                  "(WaWOK legt einen neuen an) oder einen Gruppenartikel ohne Komponenten wählen."})
         # Muster: nur bekannte Platzhalter, sonst stünde z. B. „{Ryzen 3}“ wörtlich in der Bezeichnung (Fall 25010, 14.12.2026)
         if "{" in (self.name or "") or "}" in (self.name or ""):
             raise ValidationError({"name": "Der Name ist reiner Text ohne Platzhalter; {CPU}, {OS} … gehören ins Feld „Bezeichnung (Muster)“."})

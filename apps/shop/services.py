@@ -222,7 +222,7 @@ def schon_bezahlt(beleg) -> bool:
 
 def status_nachziehen(sb, b: dict):
     """Zahl- und Stornostatus einer schon importierten Bestellung nachziehen. Bezahlt: die Zahlung wird genau einmal auf die
-    Bestellung gebucht. Im Shop storniert: wwok storniert nichts, es wird nur ein Hinweis gespeichert (Entscheidung Nutzer)."""
+    Bestellung gebucht. Im Shop storniert: WaWOK storniert nichts, es wird nur ein Hinweis gespeichert (Entscheidung Nutzer)."""
     with transaction.atomic():
         sb = ShopBestellung.objects.select_for_update().select_related("beleg").get(pk=sb.pk)  # Sperre gegen doppelte Zahlungsbuchung
         felder = []
@@ -252,7 +252,7 @@ def status_nachziehen(sb, b: dict):
 
 def _in_bearbeitung_melden(shop, client, ergebnis):
     """Importierte Bestellungen im Shop von „Offen“ auf „In Bearbeitung“ setzen (Wunsch des Nutzers 11.12.2026), damit im Shop
-    sichtbar ist, dass wwok sie übernommen hat. Jede Bestellung einmal; schlägt der Aufruf fehl, folgt der nächste Versuch beim
+    sichtbar ist, dass WaWOK sie übernommen hat. Jede Bestellung einmal; schlägt der Aufruf fehl, folgt der nächste Versuch beim
     nächsten Abruf. Steht sie im Shop schon anders (in Bearbeitung, abgeschlossen, storniert), bleibt sie unverändert."""
     ids = list(ShopBestellung.objects.filter(
         shop=shop, status_gemeldet=False, importiert_am__gte=timezone.now() - timedelta(days=NACHZIEHEN_TAGE))
@@ -288,7 +288,7 @@ def vorgang_ids(auftrag) -> set:
 
 
 def berechnet(auftrag) -> bool:
-    """Ist die Shop-Bestellung in wwok vollständig berechnet? Nichts mehr offen, im Vorgang (auch über Lieferschein oder
+    """Ist die Shop-Bestellung in WaWOK vollständig berechnet? Nichts mehr offen, im Vorgang (auch über Lieferschein oder
     Sammelrechnung) steht eine abgeschlossene Rechnung, und nichts steckt noch in einem Rechnungsentwurf, einem nicht
     abgerechneten Lieferschein oder einer wartenden Proforma."""
     # Eine in die Rechnung umgewandelte Bestellung ist derselbe Beleg: nichts mehr zu übernehmen
@@ -310,11 +310,11 @@ def berechnet(auftrag) -> bool:
     return True
 
 
-ABSCHLUSS_TAGE = 180  # so lange nach dem Import wird geprüft, ob die Bestellung in wwok berechnet wurde
+ABSCHLUSS_TAGE = 180  # so lange nach dem Import wird geprüft, ob die Bestellung in WaWOK berechnet wurde
 
 
 def _abschluss_melden(shop, client, ergebnis):
-    """Bestellungen, die in wwok zur Rechnung geworden sind, im Shop auf „Abgeschlossen“ setzen (Wunsch des Nutzers 11.12.2026).
+    """Bestellungen, die in WaWOK zur Rechnung geworden sind, im Shop auf „Abgeschlossen“ setzen (Wunsch des Nutzers 11.12.2026).
     Shopware erlaubt „Abgeschlossen“ nur aus „In Bearbeitung“: eine noch offene Bestellung wird erst in Bearbeitung gesetzt.
     Schon abgeschlossene oder stornierte bleiben unverändert. Bei einem Fehler folgt der nächste Versuch beim nächsten Abruf."""
     kandidaten = [sb for sb in ShopBestellung.objects.filter(shop=shop, abschluss_gemeldet=False, im_shop_storniert_am__isnull=True,
@@ -486,7 +486,7 @@ def regel_pruefen(shop, client) -> bool:
 
 
 def nicht_mehr_online(shop, client, alle=False, nummer="") -> list:
-    """Zuvor gemeldete Artikel, die offline sind, im Shop deaktivieren. Gelöscht wird nichts; Artikel, die wwok nie
+    """Zuvor gemeldete Artikel, die offline sind, im Shop deaktivieren. Gelöscht wird nichts; Artikel, die WaWOK nie
     gemeldet hat, bleiben unberührt, auch wenn sie im Shop stehen. Mit 'nummer' nur dieser Artikel, und zwar auch dann
     erneut, wenn er schon als deaktiviert gilt (im Shop kann er von Hand wieder eingeschaltet worden sein)."""
     sichtbar = Artikel.objects.shop_sichtbar().filter(typ__in=["A", "G"]).values("pk")
@@ -496,7 +496,7 @@ def nicht_mehr_online(shop, client, alle=False, nummer="") -> list:
         return []
     # Bewusst über Offline-Kategorien abgeschaltet (alle Kategorien des Artikels offline): kein Importfehler, die Schutzgrenze gilt dafür nicht
     wegen_ids = set(Artikel.objects.wegen_kategorie_offline().filter(pk__in=[z.artikel_id for z in zuordnungen]).values_list("pk", flat=True))
-    # ebenso von wwok selbst abgeschaltet, weil kein Lieferant den Artikel mehr führt (Entscheidung des Nutzers 06.12.2026)
+    # ebenso von WaWOK selbst abgeschaltet, weil kein Lieferant den Artikel mehr führt (Entscheidung des Nutzers 06.12.2026)
     wegen_ids |= {z.artikel_id for z in zuordnungen if z.artikel.ohne_lieferant_offline_am}
     wegen_kategorie = [z for z in zuordnungen if z.artikel_id in wegen_ids]
     sonstige = [z for z in zuordnungen if z not in wegen_kategorie]
@@ -518,8 +518,8 @@ def nicht_mehr_online(shop, client, alle=False, nummer="") -> list:
 
 def verwaiste_entfernen(shop, vorhandene_ids) -> list:
     """Zuordnungen entfernen, deren Kategorie im Shop gelöscht wurde (Entscheidung des Nutzers 10.12.2026). Danach entscheidet der
-    Online-Haken in wwok: Online-Kategorien mit Online-Artikeln ordnet bzw. legt der nächste Artikeldaten-Lauf über den Pfad neu an;
-    soll eine Kategorie im Shop wegbleiben, wird sie in wwok offline gestellt. Gibt die Namen der entfernten Kategorien zurück."""
+    Online-Haken in WaWOK: Online-Kategorien mit Online-Artikeln ordnet bzw. legt der nächste Artikeldaten-Lauf über den Pfad neu an;
+    soll eine Kategorie im Shop wegbleiben, wird sie in WaWOK offline gestellt. Gibt die Namen der entfernten Kategorien zurück."""
     vorhandene_ids = set(vorhandene_ids)
     if not vorhandene_ids:  # leere Antwort des Shops (z. B. Fehler): nichts entfernen
         return []
@@ -534,7 +534,7 @@ def verwaiste_entfernen(shop, vorhandene_ids) -> list:
 
 
 def kategorien_abgleichen(shop, client) -> int:
-    """Shop-Kategorien an den Online-Status der Kategorien in wwok anpassen. Nur Kategorien, die wwok zugeordnet hat;
+    """Shop-Kategorien an den Online-Status der Kategorien in WaWOK anpassen. Nur Kategorien, die WaWOK zugeordnet hat;
     fremde Shop-Kategorien bleiben unberührt. Gibt die Zahl der umgeschalteten Kategorien zurück."""
     offline = Kategorie.offline_ids()
     bekannt = set(ShopKategorie.objects.filter(shop=shop).values_list("kategorie_id", flat=True))
@@ -576,7 +576,7 @@ def kategorie_texte(kategorie) -> dict:
 
 def kategorie_texte_senden(shop, client) -> int:
     """Kurzbeschreibung, Metatitel, Keywords und Meta-Description der zugeordneten Online-Kategorien an den Shop. Nur Änderungen
-    gehen raus; ein in wwok geleertes Feld, das wwok vorher gesendet hat, wird im Shop geleert, Fremdes bleibt unberührt."""
+    gehen raus; ein in WaWOK geleertes Feld, das WaWOK vorher gesendet hat, wird im Shop geleert, Fremdes bleibt unberührt."""
     offline = Kategorie.offline_ids()
     payload, geaendert = [], []
     for z in ShopKategorie.objects.filter(shop=shop).exclude(kategorie_id__in=offline).select_related("kategorie"):
@@ -719,7 +719,7 @@ def bestandteile(artikel) -> str:
 
 
 def produktdaten(artikel) -> dict:
-    """Felder fürs Produkt. Was in wwok leer ist, fehlt hier und bleibt im Shop, wie es ist."""
+    """Felder fürs Produkt. Was in WaWOK leer ist, fehlt hier und bleibt im Shop, wie es ist."""
     werte = {
         "name": artikel.bezeichnung, "description": beschreibung(artikel), "ean": artikel.ean,
         "manufacturerNumber": artikel.herstellernummer, "metaTitle": artikel.meta_titel[:255],
@@ -748,8 +748,8 @@ def _nach_name(eintraege) -> dict:
 class KategorieKarte:
     """Shop-Kategorien eines Laufs (Issue 59): Zuordnung über die gespeicherte Zuordnung, sonst über den Pfad ab der
     Hauptnavigation des Verkaufskanals; fehlende Kategorien werden samt fehlender Eltern angelegt. Nur online
-    Kategorien, nur beim Senden eines Online-Artikels. Umbenennen/Verschieben in wwok wird nur für Kategorien
-    nachgezogen, die wwok selbst angelegt hat; fremde Shop-Kategorien bleiben unberührt."""
+    Kategorien, nur beim Senden eines Online-Artikels. Umbenennen/Verschieben in WaWOK wird nur für Kategorien
+    nachgezogen, die WaWOK selbst angelegt hat; fremde Shop-Kategorien bleiben unberührt."""
 
     def __init__(self, shop, client, ergebnis):
         self.shop, self.client, self.ergebnis = shop, client, ergebnis
@@ -770,7 +770,7 @@ class KategorieKarte:
         n = name.casefold()
         return [i for i, e in self.eintraege.items() if e["eltern"] == eltern and e["name"].casefold() == n]
 
-    def _ueberall(self, name) -> list:  # ohne Shop-Kategorien, die schon einer anderen wwok-Kategorie gehören
+    def _ueberall(self, name) -> list:  # ohne Shop-Kategorien, die schon einer anderen WaWOK-Kategorie gehören
         n, vergeben = name.casefold(), {z.kategorie_id_extern for z in self.zuordnung.values()}
         return [i for i, e in self.eintraege.items() if e["name"].casefold() == n and i not in vergeben]
 
@@ -858,7 +858,7 @@ class KategorieKarte:
         return " › ".join(reversed(namen))
 
     def _nachziehen(self, k, ext, eltern, tiefe):
-        """Von wwok angelegte Kategorie: Name und Elternkategorie wie in wwok."""
+        """Von WaWOK angelegte Kategorie: Name und Elternkategorie wie in WaWOK."""
         eltern_ext = self.id_fuer(eltern, tiefe + 1) if eltern else self.wurzel()
         if not eltern_ext:
             return
@@ -954,7 +954,7 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
     """Sendet einen Artikel und gibt zurück, was geschehen ist (Schlüssel im Ergebnis des Laufs)."""
     if produkt_id and produkt_id in lauf.get("katalog_ids", ()):
         # Die Nummer gehört im Shop einem Katalogartikel (z. B. Kosatec-Herstellernummer 25021 = PC-System 25021, Meldung des
-        # Nutzers 18.12.2026): sonst überschriebe wwok das fremde Produkt und erbte dessen Bilder, Hersteller und Kategorie.
+        # Nutzers 18.12.2026): sonst überschriebe WaWOK das fremde Produkt und erbte dessen Bilder, Hersteller und Kategorie.
         # Der Katalog darf diese Nummer ohnehin nicht führen (gewuenscht() schließt Artikelnummern aus): Produkt löschen, neu anlegen.
         from .models import KatalogArtikel
         client.produkt_loeschen(produkt_id)
@@ -966,7 +966,7 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
         lauf["ergebnis"].setdefault("katalog_ersetzt", []).append(a.nummer)
         produkt_id = None
     nummer_geaendert = False
-    if not produkt_id and z and client.produkt_vorhanden(z.produkt_id):  # Artikelnummer wurde in wwok geändert
+    if not produkt_id and z and client.produkt_vorhanden(z.produkt_id):  # Artikelnummer wurde in WaWOK geändert
         produkt_id, nummer_geaendert = z.produkt_id, True
     anderes_produkt = bool(z) and z.produkt_id != produkt_id  # im Shop gelöscht oder neu angelegt: seine Bilder sind weg
     daten = produktdaten(a)
@@ -1051,7 +1051,7 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
             eintrag["stock"] = bestand_da
         if preis_brutto is not None:
             eintrag["price"] = produktpreis(a, preis_netto, preis_brutto)
-        if preis_kunde:  # fremder Preis mit Regel im Shop bleibt unberührt, dann kein Kundenpreis von wwok
+        if preis_kunde:  # fremder Preis mit Regel im Shop bleibt unberührt, dann kein Kundenpreis von WaWOK
             belegt = any(p["id"] != preis_kunde["id"] for p in client.produktpreise([produkt_id]))
             if not belegt:
                 eintrag["prices"] = [preis_kunde]
@@ -1093,7 +1093,7 @@ def _artikel_senden(shop, client, a, z, produkt_id, lauf, alle) -> str:
     bisherige = list(dict.fromkeys(([bisherige_kategorie] if bisherige_kategorie else []) + (list(z.kategorie_ids) if z else [])))
     if unklar:  # nichts entfernen und die bisherigen merken: der nächste Lauf entscheidet mit vollständiger Zuordnung
         kategorie_ids = list(dict.fromkeys(kategorie_ids + bisherige))
-    elif kategorie_ids:  # nur die entfernen, die wwok selbst zugeordnet hat und die nicht mehr gelten
+    elif kategorie_ids:  # nur die entfernen, die WaWOK selbst zugeordnet hat und die nicht mehr gelten
         for alt in bisherige:
             if alt not in kategorie_ids:
                 client.kategorie_entfernen(eintrag["id"], alt)
@@ -1123,7 +1123,7 @@ def _offline_einzeln(shop, client, nummer) -> dict:
     if not Artikel.objects.filter(nummer=nummer).exists():
         raise ShopFehler(f"Artikel {nummer} gibt es nicht.")
     if not ShopArtikel.objects.filter(shop=shop, artikel__nummer=nummer).exists():
-        raise ShopFehler(f"Artikel {nummer} ist nicht online. wwok hat ihn nie an diesen Shop gemeldet; steht er dort, bitte im Shop deaktivieren.")
+        raise ShopFehler(f"Artikel {nummer} ist nicht online. WaWOK hat ihn nie an diesen Shop gemeldet; steht er dort, bitte im Shop deaktivieren.")
     try:
         vorhanden = nicht_mehr_online(shop, client, nummer=nummer)
     except ShopFehler as fehler:

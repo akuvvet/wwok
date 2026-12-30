@@ -49,7 +49,7 @@ def gruppieren(eintraege, nummer_von, firma_von, modell, fehler, nummernwort="Ku
         if schluessel not in neue:
             vorhanden = list(modell.objects.filter(name1__iexact=" ".join(firma.split())).values_list("nummer", flat=True)[:3])
             if len(vorhanden) > 1:
-                fehler.append(f"Zeile {eintrag[0]}: „{firma}“ gibt es in wwok mehrfach ({', '.join(vorhanden)}) – bitte die "
+                fehler.append(f"Zeile {eintrag[0]}: „{firma}“ gibt es in WaWOK mehrfach ({', '.join(vorhanden)}) – bitte die "
                               f"Nummer angeben.")
                 neue[schluessel] = None
                 continue

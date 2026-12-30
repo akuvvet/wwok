@@ -228,7 +228,7 @@ def importieren(dateiname: str, inhalt: bytes) -> dict:
                     raise ValueError(f"Kundenart unbekannt: '{erster('kundenart')}' (EK, GK oder GH)")
                 k.kundenart = art
             if erster("preisstufe"):
-                k.preisstufe = min(max(_ganzzahl(erster("preisstufe"), "Preisstufe"), 1), 3)  # Mention 1–6, wwok VK1–VK3
+                k.preisstufe = min(max(_ganzzahl(erster("preisstufe"), "Preisstufe"), 1), 3)  # Mention 1–6, WaWOK VK1–VK3
             if erster("steuerart"):
                 steuer = _ganzzahl(erster("steuerart"), "Steuerart")
                 if steuer not in (1, 2, 3):

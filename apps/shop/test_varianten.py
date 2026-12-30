@@ -221,7 +221,7 @@ class KatalogNummerKonfliktTest(GehaeuseauswahlBasis):
         self.kat.online = True
         self.kat.save()
         KatalogArtikel.objects.create(shop=self.shop, nummer=self.g.nummer, produkt_id="kat1")
-        ShopArtikel.objects.create(shop=self.shop, artikel=self.g, produkt_id="kat1")  # wwok hatte das Katalogprodukt übernommen
+        ShopArtikel.objects.create(shop=self.shop, artikel=self.g, produkt_id="kat1")  # WaWOK hatte das Katalogprodukt übernommen
         self.client_ = VariantenClient(self.shop, produkte={self.g.nummer: "kat1"})
 
     def test_artikeldaten_loescht_katalogprodukt_und_legt_neu_an(self):

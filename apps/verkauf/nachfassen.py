@@ -1,4 +1,4 @@
-"""Angebote nachfassen (Wunsch des Inhabers 24.12.2026): wwok stellt liegengebliebene Angebote zusammen, gesendet wird nur auf
+"""Angebote nachfassen (Wunsch des Inhabers 24.12.2026): WaWOK stellt liegengebliebene Angebote zusammen, gesendet wird nur auf
 Klick. Dass nachgefasst oder abgewinkt wurde, steht im unveränderlichen Mailprotokoll (verkauf.MailVersand).
 
 Ein in eine Bestellung umgewandeltes Angebot ist derselbe Datensatz mit anderer Belegart und fällt damit von selbst heraus;

@@ -1,4 +1,4 @@
-# Schickt neue Kontoauszug-Dateien (CSV oder CAMT-XML) aus dem Exportordner der Banksoftware an wwok.
+# Schickt neue Kontoauszug-Dateien (CSV oder CAMT-XML) aus dem Exportordner der Banksoftware an WaWOK.
 # Die Datei enthaelt bewusst keine Umlaute: Windows PowerShell 5.1 liest Skripte ohne BOM nicht als UTF-8.
 #
 #   bank_upload.ps1 -Einrichten   fragt Adresse, Mandant, Exportordner und Schluessel ab (je Mandant einmal aufrufen)
@@ -47,10 +47,10 @@ if ($Einrichten) {
     $bisher = ""
     $konten = @()
     if ($konfig) { $bisher = $konfig.adresse; $konten = @($konfig.konten) }
-    $adresse = (Read-Host "Adresse von wwok, z. B. https://erp.example.de [$bisher]").Trim().TrimEnd("/")
+    $adresse = (Read-Host "Adresse von WaWOK, z. B. https://erp.example.de [$bisher]").Trim().TrimEnd("/")
     if (-not $adresse) { $adresse = $bisher }
     if (-not (Test-Adresse $adresse)) { throw "Die Adresse muss mit https:// beginnen." }
-    $mandant = (Read-Host "Mandant (Kurzname wie in wwok, z. B. OKAY)").Trim()
+    $mandant = (Read-Host "Mandant (Kurzname wie in WaWOK, z. B. OKAY)").Trim()
     if (-not $mandant) { throw "Mandant fehlt." }
     $ordner = (Read-Host "Exportordner der Banksoftware fuer diesen Mandanten").Trim().Trim('"')
     if (-not (Test-Path -LiteralPath $ordner -PathType Container)) { throw "Ordner nicht gefunden: $ordner" }
@@ -119,18 +119,18 @@ foreach ($konto in @($konfig.konten)) {
                 Write-Protokoll "$($konto.mandant): $($datei.Name) zu gross (Status 413, Ordner 'fehler'). Export in der Banksoftware auf einen kuerzeren Zeitraum stellen."
                 Move-Erledigt $datei "fehler"
             } elseif ($status -eq 422) {
-                # wwok kann die Datei nicht lesen: ein neuer Versuch hilft nicht
+                # WaWOK kann die Datei nicht lesen: ein neuer Versuch hilft nicht
                 Write-Protokoll "$($konto.mandant): $($datei.Name) nicht lesbar (Status 422, Ordner 'fehler'). Spalten in der Banksoftware pruefen."
                 Move-Erledigt $datei "fehler"
             } elseif ($status -eq 409) {
                 # Konto der Datei gehoert nicht zu diesem Mandanten: liegen lassen (gemeinsamer Ordner: die andere Firma nimmt sie)
                 $fehler--
-                Write-Protokoll "$($konto.mandant): $($datei.Name) gehoert zu einem Konto, das bei $($konto.mandant) nicht eingetragen ist. Die Datei bleibt liegen (falscher Ordner? Sonst Konto in wwok eintragen: Verwaltung, Mandanten, Konten)."
+                Write-Protokoll "$($konto.mandant): $($datei.Name) gehoert zu einem Konto, das bei $($konto.mandant) nicht eingetragen ist. Die Datei bleibt liegen (falscher Ordner? Sonst Konto in WaWOK eintragen: Verwaltung, Mandanten, Konten)."
             } elseif ($status -eq 403) {
                 Write-Protokoll "$($konto.mandant): Zugriff verweigert. Schluessel und Mandant pruefen; die Dateien bleiben liegen."
                 break
             } elseif ($status -eq 0) {
-                Write-Protokoll "$($konto.mandant): wwok nicht erreichbar: $meldung. Naechster Versuch folgt."
+                Write-Protokoll "$($konto.mandant): WaWOK nicht erreichbar: $meldung. Naechster Versuch folgt."
                 break
             } else {
                 # Fehler bei dieser einen Datei: die uebrigen trotzdem senden, diese beim naechsten Lauf erneut

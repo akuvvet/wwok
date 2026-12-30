@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% load l10n %}
-{% block titel %}{% if b.vorlaeufig %}Bestellung (nicht gespeichert){% else %}{{ b.nummer }}{% endif %} – wwok{% endblock %}
+{% block titel %}{% if b.vorlaeufig %}Bestellung (nicht gespeichert){% else %}{{ b.nummer }}{% endif %} – WaWOK{% endblock %}
 
 {% block skript %}
 {% if b.status != 'storniert' and b.status != 'geliefert' %}
@@ -263,7 +263,7 @@
 <div class="karte tabinhalt" id="tab-texte" hidden>
   <form method="post" action="{% url 'einkauf:bestellung_kopf' b.pk %}">{% csrf_token %}<input type="hidden" name="tab" value="texte">
     <div><label for="bemerkung">Text für den Lieferanten (steht auf dem PDF)</label><textarea id="bemerkung" name="bemerkung" rows="4" style="width:100%">{{ b.bemerkung }}</textarea></div>
-    <div style="margin-top:10px"><label for="notiz">Interne Notiz (nur in wwok)</label><textarea id="notiz" name="notiz" rows="3" style="width:100%">{{ b.notiz }}</textarea></div>
+    <div style="margin-top:10px"><label for="notiz">Interne Notiz (nur in WaWOK)</label><textarea id="notiz" name="notiz" rows="3" style="width:100%">{{ b.notiz }}</textarea></div>
     <p><button type="submit"{% if b.status == 'storniert' %} disabled{% endif %}>Speichern</button></p>
   </form>
 </div>

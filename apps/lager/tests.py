@@ -202,7 +202,7 @@ class UebersichtKategorieUndBetragTest(TestCase):
     def test_betrag_mit_tausenderpunkt_titel_und_spaltenkopf(self):
         r = self.client.get(reverse("lager:uebersicht"))
         self.assertContains(r, "12.345,67")
-        self.assertContains(r, "<title>Artikel &amp; Bestand – wwok</title>", html=False)
+        self.assertContains(r, "<title>Artikel &amp; Bestand – WaWOK</title>", html=False)
         self.assertContains(r, '<th class="zahl" title="Reparaturbestand"><a class="sortierkopf" href="?sort=rep">Rep. </a></th>')
 
     def test_eingabefeld_value_ohne_tausenderpunkt(self):

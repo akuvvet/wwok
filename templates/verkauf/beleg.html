@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load telefon %}
 {% load l10n %}
-{% block titel %}{{ beleg }} – wwok{% endblock %}
+{% block titel %}{{ beleg }} – WaWOK{% endblock %}
 {% block inhalt %}
 <a href="{% url 'verkauf:kunde' beleg.kunde.pk %}" data-escape style="display:none">zurück</a>
 {% if beleg.vorlaeufig %}{% with zu=beleg.gehoert_zu_vorgang ziel=beleg.offenes_ziel %}{% if zu %}<div class="warnung vorlaeufig-balken" id="vorlaeufigbalken" role="status"><strong>Nicht gespeichert.</strong> Dieses Angebot gehört zu <a href="{% url 'verkauf:beleg' zu.pk %}">{{ zu.get_art_display }} (nicht gespeichert)</a>: Es bekommt seine Nummer, sobald dieser Beleg gespeichert wird, und wird mit ihm verworfen.</div>{% else %}{% if ziel %}<div class="warnung vorlaeufig-balken" id="zielbalken" role="status" data-bleibt><strong>Daraus ist <a href="{% url 'verkauf:beleg' ziel.pk %}">{{ ziel.get_art_display }} (nicht gespeichert)</a> entstanden.</strong> Das Angebot bekommt seine Nummer, sobald dieser Beleg gespeichert wird; wird er verworfen, bleibt das Angebot unverändert. Verwerfen geht erst, wenn der Beleg gespeichert oder verworfen ist.</div>{% endif %}{% endif %}{% endwith %}{% endif %}

@@ -19,7 +19,7 @@ Bei PC-Systemen (Typ G aus einer Systemvorlage) kann der Kunde im Shop statt des
    - Jede Variante hat eigene Nummer (z. B. `25018-G2`), eigenen Preis, das Bild des Gehäuses und eigenen Bestand.
    - Bestand je Variante: kleinster Lieferantenbestand der Teile mit diesem Gehäuse (Regel wie beim System selbst).
 4. **Bestellung**
-   - wwok erkennt die Variante an der Nummer und tauscht im Auftrag das Gehäuse in der Systemposition aus.
+   - WaWOK erkennt die Variante an der Nummer und tauscht im Auftrag das Gehäuse in der Systemposition aus.
    - EK, Lager und Bestellung beim Lieferanten stimmen dann.
 5. **Später**
    - Dasselbe Prinzip für RAM, SSD und Grafikkarte möglich.
@@ -29,7 +29,7 @@ Bei PC-Systemen (Typ G aus einer Systemvorlage) kann der Kunde im Shop statt des
 1. Höchstens 6 Gehäuse je System wählbar.
 2. Auswahlliste je Formfaktor (ATX/mATX), damit nur passende Gehäuse wählbar sind.
 3. Nur Aufpreise: Der Standard ist immer das günstigste Gehäuse, kein Abschlag.
-4. Gehäusebilder: der Nutzer hat eigene Bilder, sie hängen schon an den Gehäuseartikeln in wwok. Die Variante nimmt das Hauptbild des Gehäuseartikels.
+4. Gehäusebilder: der Nutzer hat eigene Bilder, sie hängen schon an den Gehäuseartikeln in WaWOK. Die Variante nimmt das Hauptbild des Gehäuseartikels.
 
 ## Betroffene Teile (zur Orientierung)
 - `apps/stammdaten/systeme.py` (Zusammenstellen, Preis, Bestand je Variante)

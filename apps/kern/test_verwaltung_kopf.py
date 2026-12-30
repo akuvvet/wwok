@@ -16,7 +16,7 @@ class VerwaltungKopfTest(TestCase):
         self.assertIn("#container { height:100vh;", html)
         self.assertIn("knopf.textContent = 'Speichern'", html)
         self.assertIn('name="_save"', html)  # Ziel des Knopfs bleibt Djangos eigener Speichern-Knopf
-        self.assertIn('wwok Warenwirtschaft', html)  # Kopf aus admin.site.site_header bleibt
+        self.assertIn('WaWOK Warenwirtschaft', html)  # Kopf aus admin.site.site_header bleibt
 
     def test_anmeldung_ohne_brotleiste(self):
         self.client.logout()

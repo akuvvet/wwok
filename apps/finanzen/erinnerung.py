@@ -1,4 +1,4 @@
-"""Freundliche Zahlungserinnerung vor der ersten Mahnung (Wunsch des Inhabers 24.12.2026): wwok stellt die fälligen Rechnungen
+"""Freundliche Zahlungserinnerung vor der ersten Mahnung (Wunsch des Inhabers 24.12.2026): WaWOK stellt die fälligen Rechnungen
 zusammen, gesendet wird nur auf Klick. Dass erinnert wurde, steht im unveränderlichen Mailprotokoll (verkauf.MailVersand)."""
 from django.db import models, transaction
 from django.utils import timezone

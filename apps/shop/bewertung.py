@@ -1,6 +1,6 @@
 """Bewertungsmail nach einer erledigten Shop-Bestellung (Wunsch des Nutzers 29.12.2026).
 
-Steht die Bestellung im Shop auf „Abgeschlossen“, „Bezahlt“ und „Versandt“, bittet wwok den Kunden einmal höflich um eine Bewertung.
+Steht die Bestellung im Shop auf „Abgeschlossen“, „Bezahlt“ und „Versandt“, bittet WaWOK den Kunden einmal höflich um eine Bewertung.
 Eingeschaltet ist das je Shop erst mit einem Bewertungslink; der Text steht unter Mailvorlagen (Art „Bitte um Bewertung“).
 Maßgebend ist der Stand im Shop zum Zeitpunkt des Versands: Erstattet, zurückgeschickt oder storniert heißt keine Mail. Ebenso keine
 Mail bei einer Gutschrift im Vorgang oder einem gesperrten Kunden."""

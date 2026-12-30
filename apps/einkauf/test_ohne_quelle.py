@@ -149,7 +149,7 @@ class GruppenTest(OhneQuelleTest):
         s.save()
         r = self.client.get(reverse("stammdaten:ohne_lieferant"))
         # 3 und 4 sind „nicht aktiv“ und stecken in keinem Gruppenartikel: erledigt, nicht mehr gemeldet (Entscheidung 08.12.2026)
-        self.assertContains(r, "Von wwok offline genommen (2)")
+        self.assertContains(r, "Von WaWOK offline genommen (2)")
         self.assertContains(r, "Komponente tauschen:")
         self.assertContains(r, "(nicht aktiv)")
         self.assertContains(self.client.get(reverse("lager:uebersicht")), "Ohne Lieferant (2)")
@@ -172,7 +172,7 @@ class GruppenTest(OhneQuelleTest):
         s["mandant_id"] = self.m.pk
         s.save()
         r = self.client.get(reverse("stammdaten:ohne_lieferant"))
-        self.assertContains(r, "Von wwok offline genommen (3)")
+        self.assertContains(r, "Von WaWOK offline genommen (3)")
         self.assertContains(r, "Kein Lieferant führt den Artikel (Herstellernummer in keiner Preisliste).")
         self.pc_gut.nicht_aktiv = True  # Gruppe selbst erledigt: dann auch die Komponente
         self.pc_gut.save()

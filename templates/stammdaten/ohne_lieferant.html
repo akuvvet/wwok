@@ -1,17 +1,17 @@
 {% extends "base.html" %}
-{% block titel %}Ohne Lieferant – wwok{% endblock %}
+{% block titel %}Ohne Lieferant – WaWOK{% endblock %}
 {% block inhalt %}
 <div class="karte">
   <h1>Ohne Lieferant</h1>
   <p style="opacity:.8">Ein Artikel bleibt nur online, wenn mindestens ein Lieferant ihn in seiner Preisliste führt (auch mit Bestand 0).
-    Nach jedem Preislistenabruf nimmt wwok die übrigen offline und setzt sie „nicht aktiv“; Gruppenartikel gehen offline, wenn eine
+    Nach jedem Preislistenabruf nimmt WaWOK die übrigen offline und setzt sie „nicht aktiv“; Gruppenartikel gehen offline, wenn eine
     Komponente kein Lieferant mehr führt oder sie nicht aktiv ist. Ausgenommen: Haken „ohne Lieferantenupdate“ (Reiter Online &amp; Texte)
     und Artikel mit eigenem Lagerbestand. Wieder online stellen geht nur von Hand. Ein „nicht aktiver“ Artikel wird hier nicht mehr
     gemeldet, außer er steckt noch in einem aktiven Gruppenartikel.</p>
   <p><a class="knopf leise" href="{% url 'lager:uebersicht' %}">← Artikel &amp; Bestand</a></p>
   {% if not aktuell.0 %}<p class="gefahr-text">Automatische Prüfung derzeit ausgesetzt: {{ aktuell.1 }}.</p>{% endif %}
 
-  <h2>Von wwok offline genommen ({{ zeilen|length }})</h2>
+  <h2>Von WaWOK offline genommen ({{ zeilen|length }})</h2>
   {% if zeilen %}
   <div class="scroll"><table>
     <thead><tr><th>Artikel</th><th>Typ</th><th>Herstellernummer</th><th>offline seit</th><th>Grund</th></tr></thead>

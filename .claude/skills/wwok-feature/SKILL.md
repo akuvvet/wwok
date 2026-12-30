@@ -1,6 +1,6 @@
 ---
 name: wwok-feature
-description: Standardablauf für jede neue Funktion oder Änderung in wwok, von der Klärung bis zur Abnahme. Bei jedem Umsetzungsauftrag verwenden.
+description: Standardablauf für jede neue Funktion oder Änderung in WaWOK, von der Klärung bis zur Abnahme. Bei jedem Umsetzungsauftrag verwenden.
 ---
 
 # Ablauf einer Funktion

@@ -1,6 +1,6 @@
 ---
 name: wwok-fachregeln
-description: Die verbindlichen Fachregeln von wwok (Artikeltypen, Bestand, Belegfluss, Zahlungen). Vor jeder Änderung an Verkauf, Einkauf, Lager oder Finanzen lesen.
+description: Die verbindlichen Fachregeln von WaWOK (Artikeltypen, Bestand, Belegfluss, Zahlungen). Vor jeder Änderung an Verkauf, Einkauf, Lager oder Finanzen lesen.
 ---
 
 # Fachregeln

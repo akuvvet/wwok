@@ -80,7 +80,7 @@ def preislisten_aktuell(jetzt=None):
 
 
 def meldenswert(qs):
-    """Von wwok abgeschaltete Artikel, die noch gemeldet werden (Liste „Ohne Lieferant“, Info-Symbol, Zähler). Ein „nicht aktiver“
+    """Von WaWOK abgeschaltete Artikel, die noch gemeldet werden (Liste „Ohne Lieferant“, Info-Symbol, Zähler). Ein „nicht aktiver“
     A-Artikel ist erledigt, solange er in keinem aktiven Gruppenartikel steckt (Entscheidung des Nutzers 08.12.2026);
     steckt er in einer Gruppe, bleibt er gemeldet, weil die Komponente zu tauschen ist."""
     from django.db.models import Q

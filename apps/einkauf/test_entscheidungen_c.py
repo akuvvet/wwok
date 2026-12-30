@@ -89,7 +89,7 @@ class PreislisteVerknuepfungTest(TestCase):
         self.assertEqual(self.importieren("X-1;MX-100;;Maus;;12,50;1;1").artikel, self.maus)
         self.assertEqual(ArtikelLieferant.objects.count(), 1)
 
-    def test_anderer_herstellername_verknuepft(self):  # „Kaspersky Lab“ in wwok, „Kaspersky“ beim Lieferanten
+    def test_anderer_herstellername_verknuepft(self):  # „Kaspersky Lab“ in WaWOK, „Kaspersky“ beim Lieferanten
         self.assertEqual(self.importieren("X-1;mx-100;;Maus;Logitech International;12,50;1;1").artikel, self.maus)
 
     def test_kurze_herstellernummer_allein_nicht(self):

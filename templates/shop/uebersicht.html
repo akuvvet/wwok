@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titel %}Shops – wwok{% endblock %}
+{% block titel %}Shops – WaWOK{% endblock %}
 {% block inhalt %}
 <div class="karte">
   <h1>Shops · Mandant {{ request.mandant }}</h1>
@@ -52,7 +52,7 @@
   <table>
     <tr><th>Importiert</th><th>Shop</th><th>Shop-Nummer</th><th>Bestellung</th><th>Kunde</th><th>Hinweis</th></tr>
     {% for b in bestellungen %}<tr><td>{{ b.importiert_am|date:"d.m.Y H:i" }}</td><td>{{ b.shop.name }}</td><td>{{ b.bestellnummer }}</td>
-      <td>{% if b.beleg %}<a href="{% url 'verkauf:beleg' b.beleg.pk %}">{{ b.beleg }}</a>{% endif %}</td><td>{{ b.beleg.kunde.name1 }}</td><td>{{ b.hinweis }}{% if b.im_shop_storniert_am %}{% if b.hinweis %}; {% endif %}<strong style="color:var(--warn)">im Shop storniert am {{ b.im_shop_storniert_am|date:"d.m.Y H:i" }}</strong> (in wwok nichts geändert, bitte prüfen){% endif %}</td></tr>
+      <td>{% if b.beleg %}<a href="{% url 'verkauf:beleg' b.beleg.pk %}">{{ b.beleg }}</a>{% endif %}</td><td>{{ b.beleg.kunde.name1 }}</td><td>{{ b.hinweis }}{% if b.im_shop_storniert_am %}{% if b.hinweis %}; {% endif %}<strong style="color:var(--warn)">im Shop storniert am {{ b.im_shop_storniert_am|date:"d.m.Y H:i" }}</strong> (in WaWOK nichts geändert, bitte prüfen){% endif %}</td></tr>
     {% empty %}<tr><td colspan="6">Noch keine Bestellungen importiert.</td></tr>{% endfor %}
   </table>
 </div>

@@ -21,5 +21,5 @@ class Command(BaseCommand):
             raise CommandError(f"Mindestens {MINDESTLAENGE} Zeichen.")
         if getpass.getpass("Wiederholen: ") != erstes:
             raise CommandError("Die Eingaben stimmen nicht überein.")
-        self.stdout.write("Diese Zeile in die .env eintragen (einfache Anführungszeichen wegen $), dann wwok neu starten:")
+        self.stdout.write("Diese Zeile in die .env eintragen (einfache Anführungszeichen wegen $), dann WaWOK neu starten:")
         self.stdout.write(f"{UMGEBUNG}='{make_password(erstes)}'")

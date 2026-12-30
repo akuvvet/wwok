@@ -1,6 +1,6 @@
 """Zahlungs- und Lieferstatus an die Shop-Bestellung zurückmelden (Wunsch des Nutzers 29.12.2026, Shopware 6).
 
-- Bezahlt: Der Vorgang ist in wwok vollständig bezahlt (Zahlung auf Bestellung, Proforma oder Rechnung gebucht).
+- Bezahlt: Der Vorgang ist in WaWOK vollständig bezahlt (Zahlung auf Bestellung, Proforma oder Rechnung gebucht).
 - Versandt: Die Bestellung ist vollständig berechnet und jede Rechnung wurde gedruckt oder per E-Mail verschickt.
 - Sendungsnummern gehen sofort beim Versand an den Shop (tracking.py); was dort scheiterte, wird hier nachgeholt.
 
@@ -48,7 +48,7 @@ def vorgang_belege(auftrag):
 def zahlungsstand(auftrag):
     """(Zeitpunkt der letzten Zahlungsbuchung, eingegangener Betrag, vollständig bezahlt?) oder None ohne Geldeingang.
     Vollständig: Der Vorgang ist fertig berechnet und keine Rechnung mehr offen. Vorher (Vorkasse auf Bestellung oder Proforma)
-    vergleicht der Aufrufer den Betrag mit der Summe der Shop-Bestellung: Die Summen der Belege in wwok taugen dafür nicht,
+    vergleicht der Aufrufer den Betrag mit der Summe der Shop-Bestellung: Die Summen der Belege in WaWOK taugen dafür nicht,
     sie wandern mit jeder Teilübernahme weiter. Eine nur durch Gutschrift ausgeglichene Rechnung gilt nicht als bezahlt."""
     from apps.finanzen import services as fin
     from apps.finanzen.models import Anzahlungsverrechnung, Zahlung

@@ -734,7 +734,7 @@ class OfflineTest(Basis):
         self.assertEqual(services.abgleichen(self.shop, d, alle=True)["deaktiviert"], 51)
 
     def test_ohne_lieferant_abgeschaltete_gehen_ohne_grenze_raus(self):
-        # Entscheidung des Nutzers 06.12.2026: von wwok wegen „kein Lieferant“ abgeschaltet -> keine 50er-Grenze
+        # Entscheidung des Nutzers 06.12.2026: von WaWOK wegen „kein Lieferant“ abgeschaltet -> keine 50er-Grenze
         from apps.einkauf import ohne_quelle
         Artikel.objects.bulk_create([Artikel(nummer=f"M{i}", bezeichnung="x", steuersatz=self.st, vk1=D("1"), online=True) for i in range(51)])
         produkte = {f"M{i}": f"p{i}" for i in range(51)}
@@ -1071,7 +1071,7 @@ class ShopKategorieAnlegenTest(Basis):
         self.assertFalse(ShopKategorie.objects.get(kategorie=kabel).angelegt)  # vorhandene übernommen
 
     def test_hauptkategorie_mehrfach_anderswo_wird_unter_der_hauptnavigation_angelegt(self):
-        kabel = Kategorie.objects.create(name="Kabel", online=True)  # in wwok Hauptkategorie (wie aus Mention übernommen)
+        kabel = Kategorie.objects.create(name="Kabel", online=True)  # in WaWOK Hauptkategorie (wie aus Mention übernommen)
         self.a.kategorie = kabel
         self.a.save()
         c = self.shop_c([{"id": "s-netz", "name": "Netzwerk", "parentId": "wurzel"}, {"id": "s-netzkabel", "name": "Kabel", "parentId": "s-netz"},
