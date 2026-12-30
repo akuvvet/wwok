@@ -1,4 +1,4 @@
-"""Liste „Ohne Lieferant“ (Knopf in Artikel & Bestand, Entscheidung des Nutzers 06.12.2026): was wwok wegen „kein Lieferant“
+"""Liste „Ohne Lieferant“ (Knopf in Artikel & Bestand, Entscheidung des Nutzers 06.12.2026): was WaWOK wegen „kein Lieferant“
 offline genommen hat (bei Gruppenartikeln mit der Komponente, die zu tauschen ist) und was beim nächsten Lauf offline ginge.
 Regel und Abschalten: apps/einkauf/ohne_quelle.py."""
 from django.shortcuts import render

@@ -1,9 +1,9 @@
 ---
 name: wwok-test
-description: Führt die wwok-Prüfkette aus (check, Migrationen, Testsuite) und berichtet das Ergebnis. Vor jedem Commit und nach jeder Änderung verwenden.
+description: Führt die WaWOK-Prüfkette aus (check, Migrationen, Testsuite) und berichtet das Ergebnis. Vor jedem Commit und nach jeder Änderung verwenden.
 ---
 
-# wwok testen
+# WaWOK testen
 
 Im Projektordner `D:\Desktop\github\wwok`, mit dem venv (lokal SQLite, `DJANGO_DEBUG=true`, siehe README 11 und 19.5):
 

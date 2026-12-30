@@ -319,7 +319,7 @@ def gruppen_senden(shop, client, werte: dict, cache: dict):
 
 
 def entfernen(client, produkt_id, alt: list, neu: list):
-    """Nur die Optionen lösen, die wwok selbst gesetzt hat und die nicht mehr gelten; im Shop gepflegte bleiben."""
+    """Nur die Optionen lösen, die WaWOK selbst gesetzt hat und die nicht mehr gelten; im Shop gepflegte bleiben."""
     for oid in alt:
         if oid not in neu:
             client.eigenschaft_entfernen(produkt_id, oid)

@@ -1,4 +1,4 @@
-"""Nach dem Import setzt wwok die Bestellung im Shop von „Offen“ auf „In Bearbeitung“ (Wunsch des Nutzers 11.12.2026)."""
+"""Nach dem Import setzt WaWOK die Bestellung im Shop von „Offen“ auf „In Bearbeitung“ (Wunsch des Nutzers 11.12.2026)."""
 from decimal import Decimal
 
 from django.test import TestCase
@@ -56,7 +56,7 @@ class BestellstatusTest(TestCase):
 
 
 class AbschlussTest(BestellstatusTest):
-    """Ist die Shop-Bestellung in wwok zur Rechnung geworden (abgeschlossen, nichts mehr offen), wird sie im Shop „Abgeschlossen“."""
+    """Ist die Shop-Bestellung in WaWOK zur Rechnung geworden (abgeschlossen, nichts mehr offen), wird sie im Shop „Abgeschlossen“."""
 
     def importieren(self, status="open"):
         self.b = mit_status(bestellung(), status)

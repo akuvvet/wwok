@@ -44,7 +44,7 @@ class AltbestandTest(TestCase):
         text = self.lauf()
         self.assertEqual(self.aufrufe, [])
         self.assertIn("4 Bestellungen, 3 auf „Abgeschlossen“, 2 auf „Versandt“; 4 davon", text)
-        self.assertIn("nicht in wwok", text)
+        self.assertIn("nicht in WaWOK", text)
         self.assertIn("Nur Vorschau", text)
 
     def test_ausfuehren_ohne_mails(self):

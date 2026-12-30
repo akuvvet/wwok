@@ -2144,7 +2144,7 @@ class Position(Zeitstempel):
         "reservieren", default=True,
         help_text="Spalte R der Bestellung: Ohne Haken hält die Position keinen Lagerbestand fest (sie wartet auf den Wareneingang); "
                   "der Bestand ist für andere Bestellungen frei.")
-    # Gruppen „alles oder nichts“ (Entscheidung des Nutzers 14.12.2026): am Gruppenkopf, von wwok gesetzt (lager.models.gruppen_reservierung)
+    # Gruppen „alles oder nichts“ (Entscheidung des Nutzers 14.12.2026): am Gruppenkopf, von WaWOK gesetzt (lager.models.gruppen_reservierung)
     gruppe_wartet = models.BooleanField(
         "Gruppe wartet", default=False, editable=False,
         help_text="Nur am Gruppenkopf einer Bestellung/Proforma: Es fehlt mindestens eine Komponente, deshalb reserviert keine.")

@@ -1,6 +1,6 @@
 ---
 name: auftrag
-description: Setzt einen frei formulierten Text des Nutzers (Deutsch oder Türkisch) in wwok um und prüft ihn in der lokalen Testumgebung, von der Einordnung bis zum Commit. Aufruf mit /auftrag <Text>.
+description: Setzt einen frei formulierten Text des Nutzers (Deutsch oder Türkisch) in WaWOK um und prüft ihn in der lokalen Testumgebung, von der Einordnung bis zum Commit. Aufruf mit /auftrag <Text>.
 ---
 
 # Auftrag aus Text umsetzen

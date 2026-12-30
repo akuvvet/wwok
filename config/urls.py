@@ -11,8 +11,8 @@ from apps.kern import filterspeicher as kern_filter
 from apps.kern import schnellsuche as kern_schnellsuche
 from apps.kern import views as kern_views
 
-admin.site.site_header = "wwok Warenwirtschaft"
-admin.site.site_title = "wwok"
+admin.site.site_header = "WaWOK Warenwirtschaft"
+admin.site.site_title = "WaWOK"
 admin.site.index_title = "Verwaltung"
 
 # Kein Passwort-Reset per Mail: er wäre ohne Anmeldung erreichbar und liefe nicht über den Mailserver einer Firma.

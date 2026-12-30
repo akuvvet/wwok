@@ -1,5 +1,5 @@
 """
-Einstellungen für wwok – Web-Warenwirtschaft OKAY Computer / ZONE Handel.
+Einstellungen für WaWOK – Web-Warenwirtschaft OKAY Computer / ZONE Handel.
 
 Alle Zugangsdaten kommen aus der Datei .env (nie ins Repository!).
 Vorlage: .env.example

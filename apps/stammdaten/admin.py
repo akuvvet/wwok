@@ -687,7 +687,7 @@ class KategorieAdmin(StammImportMixin, admin.ModelAdmin):
 
     @admin.display(description="Kategorie im Shop")
     def im_shop(self, obj):
-        """Je Shop: von wwok angelegt oder einer vorhandenen Shop-Kategorie zugeordnet (Issue 59)."""
+        """Je Shop: von WaWOK angelegt oder einer vorhandenen Shop-Kategorie zugeordnet (Issue 59)."""
         return ", ".join(f"{z.shop.name}: {'angelegt' if z.angelegt else 'zugeordnet'} (Shop-ID {z.kategorie_id_extern})" for z in obj.shop_zuordnungen.all()) or "–"
     change_form_template = "admin/stammdaten/kategorie/change_form.html"
 

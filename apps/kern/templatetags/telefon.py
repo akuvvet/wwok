@@ -1,7 +1,7 @@
 """Rufnummern per Mausklick wählen: {{ kunde.telefon|anrufen }} bzw. {{ a.telefon|anrufen:a.durchwahl }}.
 
 Der Link (tel:) wird vom Telefonprogramm des Arbeitsplatzes gewählt, das an der FRITZ!Box als IP-Telefon angemeldet ist.
-wwok selbst spricht nicht mit der FRITZ!Box: der Server steht außerhalb des Firmennetzes und braucht keine Zugangsdaten.
+WaWOK selbst spricht nicht mit der FRITZ!Box: der Server steht außerhalb des Firmennetzes und braucht keine Zugangsdaten.
 """
 import re
 

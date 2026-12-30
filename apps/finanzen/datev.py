@@ -119,7 +119,7 @@ def export(mandant, von, bis) -> bytes:
     jetzt = timezone.now().strftime("%Y%m%d%H%M%S000")
     schreiber.writerow(["EXTF", 700, 21, "Buchungsstapel", 12, jetzt, "", "WW", "", "", mandant.datev_berater or "",
                         mandant.datev_mandant or "", von.strftime("%Y0101"), 4, von.strftime("%Y%m%d"), bis.strftime("%Y%m%d"),
-                        "wwok Export", "", 1, 0, 0, "EUR"])
+                        "WaWOK Export", "", 1, 0, 0, "EUR"])
     schreiber.writerow(SPALTEN)
     for z in zeilen:
         schreiber.writerow(z)

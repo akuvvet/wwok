@@ -186,11 +186,11 @@ class KopfUndKundenmenueTest(TestCase):
     def test_mandant_ersetzt_wwok_im_kopf(self):
         start = reverse("verkauf:start")
         r = self.client.get(start)
-        self.assertContains(r, "<strong>wwok</strong>")
+        self.assertContains(r, "<strong>WaWOK</strong>")
         self.assertContains(r, "Kein Mandant gewählt")
         self.wahl()
         r = self.client.get(start)
-        self.assertNotContains(r, "<strong>wwok</strong>")
+        self.assertNotContains(r, "<strong>WaWOK</strong>")
         self.assertContains(r, 'class="firma"')
         self.assertContains(r, 'title="OKAY Computer – Mandant wechseln">OKAY')
 

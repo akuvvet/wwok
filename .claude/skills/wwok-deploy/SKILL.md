@@ -1,6 +1,6 @@
 ---
 name: wwok-deploy
-description: Liefert dem Nutzer die Deploy-Schritte für den wwok-Server (Plesk, gunicorn) als kopierfertige Einzelblöcke. Nur auf Auftrag verwenden.
+description: Liefert dem Nutzer die Deploy-Schritte für den WaWOK-Server (Plesk, gunicorn) als kopierfertige Einzelblöcke. Nur auf Auftrag verwenden.
 ---
 
 # Deploy auf erp.okaycomputer.de

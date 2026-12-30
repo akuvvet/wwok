@@ -1,7 +1,7 @@
 """
 Katalogregeln für CPUs und Arbeitsspeicher anlegen (Auftrag 17.12.2026): je Typ, Sockel bzw. Speichertyp und Lieferant eine Regel.
 
-Kategorie im Shop wie vom Nutzer vorgegeben (Nummern der wwok-Kategorien):
+Kategorie im Shop wie vom Nutzer vorgegeben (Nummern der WaWOK-Kategorien):
   Komponenten › CPUs › CPU-INTEL › CPU-SKT-1200 (10410111) / CPU-SKT-1700 (10410112)
   Komponenten › CPUs › CPU-AMD › CPU-SKT-AM4 (10410124) / CPU-SKT-AM5 (10410126)
   Komponenten › Speichermodule › DDR4 (1041114) / DDR5 (1041115); Notebook-RAM (SO-DIMM) hat eine eigene Kategorie
@@ -94,7 +94,7 @@ def kategorien():
     gefunden = {k.nummer: k for k in Kategorie.objects.filter(nummer__in=KAT.values())}
     fehlt = [n for n in KAT.values() if n not in gefunden]
     if fehlt:
-        raise CommandError(f"Kategorien fehlen in wwok: {', '.join(fehlt)}")
+        raise CommandError(f"Kategorien fehlen in WaWOK: {', '.join(fehlt)}")
     return gefunden
 
 

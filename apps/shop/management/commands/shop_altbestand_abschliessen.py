@@ -27,7 +27,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--shop", type=int, help="ID des Shops; nur nötig bei mehreren aktiven Shops")
         parser.add_argument("--bis", type=date.fromisoformat, help="nur Bestellungen bis zu diesem Tag (JJJJ-MM-TT)")
-        parser.add_argument("--nur-berechnete", action="store_true", help="nur Bestellungen, die in wwok fertig berechnet sind")
+        parser.add_argument("--nur-berechnete", action="store_true", help="nur Bestellungen, die in WaWOK fertig berechnet sind")
         parser.add_argument("--ausfuehren", action="store_true", help="wirklich ändern")
 
     def handle(self, shop=None, bis=None, nur_berechnete=False, ausfuehren=False, **opts):
@@ -58,9 +58,9 @@ class Command(BaseCommand):
             zahlen["unberechnet"] += not fertig
             self.stdout.write(f"{b.get('orderNumber', '?')}  {tag}  {b.get('amountTotal')} €  "
                               + " + ".join(t for t, an in (("Abgeschlossen", abschluss), ("Versandt", versand)) if an)
-                              + ("" if fertig else "  ACHTUNG: in wwok nicht berechnet" if sb else "  ACHTUNG: nicht in wwok"))
+                              + ("" if fertig else "  ACHTUNG: in WaWOK nicht berechnet" if sb else "  ACHTUNG: nicht in WaWOK"))
         self.stdout.write(f"{shops[0].name}: {len(plan)} Bestellungen, {zahlen['abschluss']} auf „Abgeschlossen“, {zahlen['versand']} auf "
-                          f"„Versandt“; {zahlen['unberechnet']} davon in wwok nicht (fertig) berechnet.")
+                          f"„Versandt“; {zahlen['unberechnet']} davon in WaWOK nicht (fertig) berechnet.")
         if not ausfuehren:
             self.stdout.write("Nur Vorschau, nichts geändert. Mit --ausfuehren wirklich ändern.")
             return

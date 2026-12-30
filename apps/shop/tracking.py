@@ -1,6 +1,6 @@
 """Sendungsnummer an die Shop-Bestellung zurückmelden (Shopware 6: trackingCodes an der order_delivery).
 
-Nur für Belege, die aus einer Shop-Bestellung stammen. Ein Fehler blockiert den Versand in wwok nie: er wird im
+Nur für Belege, die aus einer Shop-Bestellung stammen. Ein Fehler blockiert den Versand in WaWOK nie: er wird im
 Shop-Protokoll festgehalten und als Text zurückgegeben."""
 from apps.verkauf.models import Beleg, Belegart, Versand
 

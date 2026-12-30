@@ -116,7 +116,7 @@ def aktiver_mandant(request):
 
 
 def ohne_lieferant_hinweis(request):
-    """Info-Symbol in der Kopfzeile (Wunsch des Nutzers 06.12.2026): von wwok wegen „kein Lieferant“ offline genommene Artikel der
+    """Info-Symbol in der Kopfzeile (Wunsch des Nutzers 06.12.2026): von WaWOK wegen „kein Lieferant“ offline genommene Artikel der
     letzten 7 Tage und Gruppenartikel, deren Komponente noch zu tauschen ist. Zwei einfache Zählungen; nur für angemeldete Benutzer."""
     benutzer = getattr(request, "user", None)
     if benutzer is None or not benutzer.is_authenticated:

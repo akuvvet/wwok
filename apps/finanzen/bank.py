@@ -116,7 +116,7 @@ def lese_csv(inhalt: bytes) -> list:
         umsaetze.append({"datum": tag(z[i["datum"]]), "betrag": zahl(z[i["betrag"]]), "name": wert("name"),
                          "iban": wert("iban").replace(" ", ""), "zweck": zweck or wert("zweck"),
                          "konto": z[eigen].strip() if eigen is not None else "",
-                         "zweck_bisher": wert("zweck")})  # so hat wwok bis 0.61.11 gelesen (Dublettenerkennung)
+                         "zweck_bisher": wert("zweck")})  # so hat WaWOK bis 0.61.11 gelesen (Dublettenerkennung)
     return umsaetze
 
 
