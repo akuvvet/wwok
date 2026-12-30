@@ -161,6 +161,7 @@ class ArtikellisteTest(TestCase):
     def test_vorschaubild_und_bearbeiten_per_klick(self):
         r = self.client.get(reverse("lager:uebersicht"))
         self.assertContains(r, 'data-bild="/medien/artikel/maus.png"', count=1)  # nur Artikel mit Bild
+        self.assertContains(r, "width:min(320px, 90vw); height:min(320px, 90vh)")  # Vorschau groß, nie größer als das Fenster
         self.assertContains(r, 'data-modal="%s"' % reverse("stammdaten:artikel_bearbeiten", args=[self.b.pk]))
         self.assertContains(r, 'class="artikellink"', count=4)
 
