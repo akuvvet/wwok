@@ -92,3 +92,21 @@ class KurznummerTest(TestCase):
         r = self.rechnung("RE2026-519098")
         self.assertEqual(bank.vorschlaege_nachbuchen(self.m), 1)
         self.assertEqual(services.offen(r), D("0.00"))
+
+    def test_hinweis_nennt_den_grund_fuer_den_vorschlag(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        r = self.rechnung("RE2026-519101")
+        self.einlesen(("Rechnung RE2026-519101 vom 10.12.2026", "28,56"))  # gebucht
+        self.einlesen(("RE2026-519101", "28,56"))  # derselbe Betrag noch einmal: Rechnung ist schon bezahlt
+        self.client.force_login(get_user_model().objects.create_superuser("chef", password="x"))
+        sitzung = self.client.session
+        sitzung["mandant_id"] = self.m.pk
+        sitzung.save()
+        seite = self.client.get(reverse("finanzen:bank"))
+        self.assertContains(seite, "RE2026-519101 ist schon bezahlt")
+        self.assertNotContains(seite, "weicht davon ab")
+        offen = self.rechnung("RE2026-519102")
+        self.einlesen(("519102", "20,00"))
+        self.assertContains(self.client.get(reverse("finanzen:bank")), "RE2026-519102 ist mit 28,56 € offen")
+        self.assertEqual(services.offen(r), D("0.00"))

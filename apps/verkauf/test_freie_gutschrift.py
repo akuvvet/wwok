@@ -230,7 +230,8 @@ class GutschriftAuszahlenTest(TestCase):
         self.client.post(self.url, {"betrag": "20,00", "datum": heute, "zahlart": "ba"})
         self.assertEqual(Kassenbuch.objects.order_by("-nummer").first().art, Kassenbuch.AUSGABE)
         self.m.datev_zahlungen = True  # Zahlungen im Export eingeschaltet (seit 25.11.2026 aus als Standard)
-        text = datev.export(self.m, date(2026, 1, 1), date(2026, 12, 31)).decode("cp1252")
+        jahr = timezone.localdate().year  # Zeitraum des laufenden Jahres: mit festem 2026 schlug der Test ab 01.01.2027 fehl
+        text = datev.export(self.m, date(jahr, 1, 1), date(jahr, 12, 31)).decode("cp1252")
         self.assertIn(f"20,00;H;EUR;;;;", text)
 
     def test_fremder_mandant_und_rechnung_nicht_ueber_diesen_weg(self):

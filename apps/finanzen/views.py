@@ -601,6 +601,8 @@ def bank(request):
     for u in seite:
         u.lieferanten_auswahl = bank_lieferanten.auswahl(u, abgleich) if u.status == "offen" and u.betrag < 0 else []
         u.lieferanten_vorschlag = any(v for _, _, v in u.lieferanten_auswahl)
+        # warum nur Vorschlag: offener Betrag der vorgeschlagenen Rechnung (0 = schon bezahlt, z. B. doppelte Zahlung)
+        u.vorschlag_offen = services.offen(u.vorschlag) if u.status == "offen" and u.betrag > 0 and u.vorschlag_id else None
         u.lieferanten_zuordnung = bank_lieferanten.zuordnung(u) if u.status == "zugeordnet" and u.betrag < 0 else []
         u.gutschrift_vorschlag = {g.pk for g, _ in bankmodul.gutschrift_treffer(u, gutschriften)} if u.status == "offen" else set()
         u.gutschrift_auswahl = [g for g in gutschriften if g.restguthaben >= u.betrag] if u.status == "offen" and u.betrag > 0 else []

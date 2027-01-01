@@ -44,7 +44,7 @@
           {% endif %}
           <button type="submit" name="aktion" value="ignorieren" class="leise" data-frage="Diesen Umsatz ignorieren?">Ignorieren</button>
         </form>
-        {% if u.vorschlag %}<small style="color:var(--warn)">Vorschlag: Rechnungsnummer gefunden, der Betrag passt nicht genau – prüfen und buchen</small>{% endif %}
+        {% if u.vorschlag %}<small style="color:var(--warn)">{% if u.vorschlag_offen is None %}Vorschlag: prüfen und buchen{% elif u.vorschlag_offen <= 0 %}Achtung: {{ u.vorschlag.nummer }} ist schon bezahlt (doppelte Zahlung oder neuer Eingang nach einer Rückbuchung?) – „Buchen“ bucht den Betrag als Überzahlung{% else %}Vorschlag: {{ u.vorschlag.nummer }} ist mit {{ u.vorschlag_offen|floatformat:"2g" }} € offen, der Eingang weicht davon ab – prüfen und buchen{% endif %}</small>{% endif %}
         {% if u.lieferanten_auswahl %}
         <form method="post" action="{% url 'finanzen:bank_zuordnen' u.pk %}" class="zeile" style="margin-top:4px">{% csrf_token %}
           <select name="lieferantenzahlung" aria-label="Lieferantenrechnung" title="Abbuchung als Zahlung einer Lieferantenrechnung buchen; ist der Betrag kleiner als der offene Betrag, wird eine Teilzahlung gebucht">

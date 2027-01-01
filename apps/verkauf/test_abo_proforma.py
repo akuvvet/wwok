@@ -40,14 +40,17 @@ class AboProformaTest(TestCase):
                                  naechster_termin=date(2026, 10, 1), ende=date(2027, 4, 1))
         AboPosition.objects.create(abo=abo, bezeichnung="Wartungspauschale", menge=1, einzelpreis=Decimal("100"))
         ausgabe = StringIO()
-        call_command("wiederkehrende_rechnungen", stdout=ausgabe)
+        # fester Stichtag: der Test hing am echten Datum und schlug ab dem 01.01.2027 fehl (nächster Termin dann schon fällig)
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2026, 12, 15)):
+            call_command("wiederkehrende_rechnungen", stdout=ausgabe)
         abo.refresh_from_db()
         ab = Beleg.objects.get(art=Belegart.AUFTRAG)
         self.assertEqual((ab.abgeschlossen, ab.vorlaeufig, ab.abo_id), (False, False, abo.pk))  # Bestellung mit Nummer, nicht vorläufig
         self.assertTrue(ab.nummer.startswith("AB"))
         self.assertEqual((ab.summe_netto, ab.positionen.count()), (Decimal("100.00"), 1))
         self.assertEqual(abo.naechster_termin, date(2027, 1, 1))
-        call_command("wiederkehrende_rechnungen", stdout=StringIO())
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2026, 12, 15)):
+            call_command("wiederkehrende_rechnungen", stdout=StringIO())
         self.assertEqual(Beleg.objects.filter(art=Belegart.AUFTRAG).count(), 1)  # noch nicht fällig
         abo.naechster_termin = date(2027, 4, 1)
         abo.save()
